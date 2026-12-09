@@ -41,6 +41,7 @@
 #include <QMessageBox>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -71,6 +72,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
 {
     setWindowTitle(core::applicationName());
     resize(960, 600);
+    m_bookmarks = m_settings.bookmarks();
 
     m_diskModel->setReadOnly(true);
     m_proxy->setSourceModel(m_model);
@@ -98,6 +100,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
 
     createActions();
+    createPlaceActions();
     createMenus();
     createToolBar();
 
@@ -264,6 +267,7 @@ void MainWindow::commit(const core::Location &target, Move move)
     m_address->setText(core::addressText(location()));
     syncTree();
     updateActions();
+    recordHistory();
 }
 
 void MainWindow::syncTree()
@@ -729,9 +733,12 @@ QWidget *MainWindow::createSidePanel()
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    // PeaZip's side bar groups, in its order; Filesystem first shown.
     m_sideSelector->setObjectName(QStringLiteral("sidePanelSelector"));
-    m_sideSelector->addItem(tr("Filesystem"));
+    m_sideSelector->addItems({tr("Bookmarks"), tr("Filesystem"), tr("History")});
     layout->addWidget(m_sideSelector);
+    m_sidePages = new QStackedWidget(panel);
+    layout->addWidget(m_sidePages);
 
     m_treeModel->setReadOnly(true);
     m_treeModel->setFilter(QDir::Dirs | QDir::NoDotAndDotDot);
@@ -747,7 +754,14 @@ QWidget *MainWindow::createSidePanel()
     };
     connect(m_tree, &QTreeView::clicked, this, openFolder);
     connect(m_tree, &QTreeView::activated, this, openFolder);
-    layout->addWidget(m_tree);
+
+    m_sidePages->addWidget(createBookmarkList());
+    m_sidePages->addWidget(m_tree);
+    m_sidePages->addWidget(createHistoryList());
+    connect(m_sideSelector, &QComboBox::currentIndexChanged, m_sidePages,
+            &QStackedWidget::setCurrentIndex);
+    m_sideSelector->setCurrentIndex(1);
+    m_sidePages->setCurrentIndex(1);
     return panel;
 }
 
@@ -766,6 +780,12 @@ void MainWindow::createMenus()
     goMenu->addAction(m_upAction);
     goMenu->addSeparator();
     goMenu->addAction(m_flatAction);
+    goMenu->addSeparator();
+    goMenu->addAction(m_clearHistoryAction);
+
+    m_bookmarksMenu = menuBar()->addMenu(tr("&Bookmarks"));
+    m_bookmarksMenu->setObjectName(QStringLiteral("bookmarksMenu"));
+    connect(m_bookmarksMenu, &QMenu::aboutToShow, this, &MainWindow::fillBookmarksMenu);
 
     QMenu *archiveMenu = menuBar()->addMenu(tr("&Archive"));
     archiveMenu->addAction(m_testAction);
@@ -774,6 +794,7 @@ void MainWindow::createMenus()
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
+    optionsMenu->addAction(m_saveHistoryAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));

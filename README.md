@@ -67,7 +67,12 @@ browses folders and archives in one list:
 - *Back*, *Forward* and *Up* (Alt+Left, Alt+Right, Alt+Up or Backspace)
   move around; the address bar takes a path to go to (Ctrl+L), including
   a folder inside an archive (`~/photos.zip/2026/summer`).
-- The side panel shows the folder tree of the disk.
+- The side panel switches between *Bookmarks*, *Filesystem* (the folder
+  tree of the disk) and *History* (the last eight archives and folders
+  you opened). *Bookmarks > Add to Bookmarks* (Ctrl+D) bookmarks the
+  place shown, including a folder inside an archive and its view;
+  right-click a bookmark to remove it. *Go > Clear history* empties the
+  history, and *Options > Save history data* stops recording it.
 - Inside an archive, *Flat view* (F6) lists every item with its path
   instead of one folder at a time. Extract, Extract selected and Test act
   on the archive shown.
@@ -78,13 +83,16 @@ browses folders and archives in one list:
 
 ### Settings and languages
 
-CeaZip keeps its settings in `~/.config/CeaZip/CeaZip.conf`. The first
-time it starts, it imports what it can use from PeaZip's settings
-(`~/.config/peazip/conf.txt`), if PeaZip has been used on the machine:
-for now the language, what extraction does with existing files, whether
-packages and disk images are browsed, and the browse or flat view. When
-a newer CeaZip learns to import more settings, it imports just those on
-its next start, keeping any value already set.
+CeaZip keeps its settings in `~/.config/CeaZip/CeaZip.conf`. When it
+starts, it imports what it can use from PeaZip's settings
+(`~/.config/peazip/conf.txt`) and has not imported yet, if PeaZip has
+been used on the machine: for now the language, what extraction does
+with existing files, whether packages and disk images are browsed, the
+browse or flat view, the history of recent archives and folders, and
+the bookmarks (from `bookmarks.txt` beside `conf.txt`, when CeaZip has
+none of its own). A value already set in CeaZip is never replaced.
+Without PeaZip, CeaZip starts with your home folder and your desktop's
+user folders (Documents, Downloads...) as bookmarks.
 
 CeaZip's interface is in English. It can show other languages using
 PeaZip's language files, chosen under *Options > Language* (the change

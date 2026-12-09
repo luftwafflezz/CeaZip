@@ -5,6 +5,7 @@
 
 #include "app/MainWindow.h"
 
+#include "core/Bookmarks.h"
 #include "core/Location.h"
 #include "core/Settings.h"
 #include "core/backends/SevenZipLocator.h"
@@ -16,6 +17,8 @@
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QProcess>
 #include <QSignalSpy>
@@ -23,6 +26,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QUrl>
 
 #include <unistd.h>
@@ -428,9 +432,155 @@ private slots:
     {
         auto *selector = m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"));
         QVERIFY(selector);
-        QCOMPARE(selector->count(), 1);
-        QCOMPARE(selector->itemText(0), QStringLiteral("Filesystem"));
+        QCOMPARE(selector->count(), 3);
+        QCOMPARE(selector->itemText(0), QStringLiteral("Bookmarks"));
+        QCOMPARE(selector->itemText(1), QStringLiteral("Filesystem"));
+        QCOMPARE(selector->itemText(2), QStringLiteral("History"));
+        QCOMPARE(selector->currentIndex(), 1);
         QVERIFY(tree());
+        QVERIFY(tree()->isVisible());
+        selector->setCurrentIndex(0);
+        QVERIFY(bookmarkList()->isVisible());
+        QVERIFY(!tree()->isVisible());
+        selector->setCurrentIndex(2);
+        QVERIFY(historyList()->isVisible());
+        QVERIFY(!bookmarkList()->isVisible());
+    }
+
+    void addingBookmarkKeepsOnePerPlace()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("addBookmark");
+        trigger("addBookmark");
+        QCOMPARE(m_settings->bookmarks().size(), 1);
+        QCOMPARE(m_settings->bookmarks().first().location, diskLocation(home("folder")));
+        QVERIFY(m_settings->bookmarks().first().created.isValid());
+        QCOMPARE(bookmarkList()->topLevelItemCount(), 1);
+        QCOMPARE(bookmarkList()->topLevelItem(0)->text(0), QStringLiteral("folder"));
+        QCOMPARE(bookmarkList()->topLevelItem(0)->toolTip(0), home("folder"));
+    }
+
+    void bookmarkOpensInItsView()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->navigate(archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        flatAction()->setChecked(true);
+        trigger("addBookmark");
+        flatAction()->setChecked(false);
+        m_window->navigate(diskLocation(m_home));
+
+        activate(bookmarkList(), bookmarkList()->topLevelItem(0));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        QVERIFY(flatAction()->isChecked());
+        QCOMPARE(m_settings->bookmarks().first().uses, 1);
+        QVERIFY(m_settings->bookmarks().first().lastUsed.isValid());
+    }
+
+    void removingBookmark()
+    {
+        trigger("addBookmark");
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("addBookmark");
+        QCOMPARE(bookmarkList()->topLevelItemCount(), 2);
+        bookmarkList()->setCurrentItem(bookmarkList()->topLevelItem(0));
+        trigger("removeBookmark");
+        QCOMPARE(m_settings->bookmarks().size(), 1);
+        QCOMPARE(m_settings->bookmarks().first().location, diskLocation(home("folder")));
+        QCOMPARE(bookmarkList()->topLevelItemCount(), 1);
+    }
+
+    void bookmarksMenuOpensThem()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("addBookmark");
+        m_window->navigate(diskLocation(m_home));
+        auto *menu = m_window->findChild<QMenu *>(QStringLiteral("bookmarksMenu"));
+        QVERIFY(menu);
+        emit menu->aboutToShow();
+        QAction *open = nullptr;
+        for (QAction *action : menu->actions()) {
+            if (action->text() == QStringLiteral("folder"))
+                open = action;
+        }
+        QVERIFY(open);
+        open->trigger();
+        QCOMPARE(m_window->location(), diskLocation(home("folder")));
+    }
+
+    void historyRecordsArchivesAndFolders()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        // Moving inside an archive records nothing more.
+        m_window->navigate(archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        QCOMPARE(m_settings->recentArchives(), QStringList{home("plain.7z")});
+        QCOMPARE(m_settings->recentFolders().first(), home("folder"));
+        QVERIFY(!m_settings->recentFolders().contains(QStringLiteral("dir")));
+
+        QCOMPARE(historyList()->topLevelItemCount(), 2);
+        QTreeWidgetItem *archives = historyList()->topLevelItem(0);
+        QCOMPARE(archives->text(0), QStringLiteral("Recent archives"));
+        QCOMPARE(archives->childCount(), 1);
+        QCOMPARE(archives->child(0)->text(0), QStringLiteral("plain.7z"));
+        QCOMPARE(archives->child(0)->toolTip(0), home("plain.7z"));
+        QCOMPARE(historyList()->topLevelItem(1)->text(0), QStringLiteral("Recent folders"));
+        QCOMPARE(historyList()->topLevelItem(1)->child(0)->text(0), QStringLiteral("folder"));
+    }
+
+    void historyOpensPlaces()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->navigate(diskLocation(home("folder")));
+        m_window->navigate(diskLocation(m_home));
+        activate(historyList(), historyList()->topLevelItem(0)->child(0));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTreeWidgetItem *folders = historyList()->topLevelItem(1);
+        QTreeWidgetItem *folder = nullptr;
+        for (int i = 0; i < folders->childCount(); ++i) {
+            if (folders->child(i)->toolTip(0) == home("folder"))
+                folder = folders->child(i);
+        }
+        QVERIFY(folder);
+        activate(historyList(), folder);
+        QCOMPARE(m_window->location(), diskLocation(home("folder")));
+    }
+
+    void clickingHistoryReordersIt()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        m_window->navigate(diskLocation(m_home));
+        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(2);
+        QTreeWidgetItem *folders = historyList()->topLevelItem(1);
+        QCOMPARE(folders->child(1)->toolTip(0), home("folder"));
+        // A real click: the list is rebuilt by the move it starts.
+        const QRect rect = historyList()->visualItemRect(folders->child(1));
+        QTest::mouseClick(historyList()->viewport(), Qt::LeftButton, {}, rect.center());
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+        QTRY_COMPARE(historyList()->topLevelItem(1)->child(0)->toolTip(0), home("folder"));
+    }
+
+    void clearingHistory()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("clearHistory");
+        QVERIFY(m_settings->recentArchives().isEmpty());
+        QVERIFY(m_settings->recentFolders().isEmpty());
+        QCOMPARE(historyList()->topLevelItem(0)->childCount(), 0);
+        QCOMPARE(historyList()->topLevelItem(1)->childCount(), 0);
+    }
+
+    void historyCanBeSwitchedOff()
+    {
+        auto *save = m_window->findChild<QAction *>(QStringLiteral("saveHistory"));
+        QVERIFY(save);
+        QVERIFY(save->isChecked());
+        save->setChecked(false);
+        QVERIFY(!m_settings->saveHistory());
+        m_window->navigate(diskLocation(home("folder")));
+        QVERIFY(m_settings->recentFolders().isEmpty());
     }
 
     void treeFollowsLocation()
@@ -505,6 +655,36 @@ private slots:
     }
 
 private:
+    QTreeWidget *bookmarkList() const
+    {
+        return m_window->findChild<QTreeWidget *>(QStringLiteral("bookmarkList"));
+    }
+
+    QTreeWidget *historyList() const
+    {
+        return m_window->findChild<QTreeWidget *>(QStringLiteral("historyList"));
+    }
+
+    QAction *flatAction() const
+    {
+        return m_window->findChild<QAction *>(QStringLiteral("flatView"));
+    }
+
+    void trigger(const char *name) const
+    {
+        auto *action = m_window->findChild<QAction *>(QLatin1String(name));
+        QVERIFY2(action, name);
+        action->trigger();
+    }
+
+    // As a click or Enter in the list does.
+    static void activate(QTreeWidget *list, QTreeWidgetItem *item)
+    {
+        QVERIFY(list && item);
+        list->setCurrentItem(item);
+        emit list->itemActivated(item, 0);
+    }
+
     QTreeView *tree() const
     {
         auto *found = m_window->findChild<QTreeView *>(QStringLiteral("folderTree"));

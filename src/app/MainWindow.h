@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "core/Bookmarks.h"
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 
@@ -22,6 +23,9 @@ class QFileSystemWatcher;
 class QLineEdit;
 class QMenu;
 class QModelIndex;
+class QStackedWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
 class QTreeView;
 
 namespace ceazip::core {
@@ -119,6 +123,21 @@ private:
     QWidget *createSidePanel();
     // Shows the folder of the location (or of the archive) in the tree.
     void syncTree();
+
+    // Bookmarks and history (MainWindowPlaces.cpp).
+    QWidget *createBookmarkList();
+    QWidget *createHistoryList();
+    void createPlaceActions();
+    void addBookmark();
+    void removeBookmark();
+    void openBookmark(int index);
+    void saveBookmarks();
+    void showBookmarks();
+    void fillBookmarksMenu();
+    void recordHistory();
+    void clearHistory();
+    void showHistory();
+
     void setFlatView(bool flat);
     void updateActions();
     void showAbout();
@@ -169,6 +188,11 @@ private:
     QFileSystemModel *m_treeModel = nullptr;
     QTreeView *m_tree = nullptr;
     QComboBox *m_sideSelector = nullptr;
+    QStackedWidget *m_sidePages = nullptr;
+    QTreeWidget *m_bookmarkList = nullptr;
+    QTreeWidget *m_historyList = nullptr;
+    QMenu *m_bookmarksMenu = nullptr;
+    QList<core::Bookmark> m_bookmarks;
 
     core::NavigationHistory m_history;
     std::optional<PendingListing> m_pending;
@@ -186,6 +210,10 @@ private:
     QAction *m_upAction = nullptr;
     QAction *m_flatAction = nullptr;
     QAction *m_browsePackagesAction = nullptr;
+    QAction *m_addBookmarkAction = nullptr;
+    QAction *m_removeBookmarkAction = nullptr;
+    QAction *m_clearHistoryAction = nullptr;
+    QAction *m_saveHistoryAction = nullptr;
 };
 
 } // namespace ceazip::app
