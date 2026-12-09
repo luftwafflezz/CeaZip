@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for core/backends/SevenZipListParser
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+//
+// The files in data/7z are output of 7-Zip 26.06 for small test archives.
+
+#include "core/backends/SevenZipListParser.h"
+
+#include <QFile>
+#include <QTest>
+
+using namespace ceazip::core;
+
+namespace {
+
+QString readData(const char *name)
+{
+    QFile file(QStringLiteral(CEAZIP_TEST_DATA_DIR "/7z/") + QLatin1StringView(name));
+    if (!file.open(QIODevice::ReadOnly))
+        qFatal("cannot open test data %s", name);
+    return QString::fromUtf8(file.readAll());
+}
+
+const ArchiveEntry *findEntry(const ArchiveListing &listing, const QString &path)
+{
+    for (const ArchiveEntry &e : listing.entries) {
+        if (e.path == path)
+            return &e;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+class TestSevenZipListParser : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void sevenZipArchive()
+    {
+        const ArchiveListing listing = parseSevenZipTechnicalListing(readData("list-7z.txt"));
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.type, QStringLiteral("7z"));
+        QCOMPARE(listing.method, QStringLiteral("LZMA2:12"));
+        QVERIFY(!listing.encrypted);
+        QVERIFY(listing.errors.isEmpty());
+        QCOMPARE(listing.entries.size(), 3);
+        QCOMPARE(listing.folderCount, 1);
+        QCOMPARE(listing.fileCount, 2);
+        QCOMPARE(listing.totalSize, quint64(5));
+
+        const ArchiveEntry *dir = findEntry(listing, QStringLiteral("dir"));
+        QVERIFY(dir);
+        QVERIFY(dir->isFolder);
+        QVERIFY(dir->extension.isEmpty());
+        QVERIFY(dir->checksum.isEmpty());
+
+        const ArchiveEntry *file = findEntry(listing, QStringLiteral("dir/a.txt"));
+        QVERIFY(file);
+        QVERIFY(!file->isFolder);
+        QCOMPARE(file->name, QStringLiteral("a.txt"));
+        QCOMPARE(file->extension, QStringLiteral(".txt"));
+        QCOMPARE(file->size, std::optional<quint64>(3));
+        // Solid block: packed size is reported only for the first file.
+        QCOMPARE(file->packedSize, std::nullopt);
+        QCOMPARE(file->modified, QStringLiteral("2026-12-09 12:21:10.1792624"));
+        QCOMPARE(file->attributes, QStringLiteral("A -rw-r--r--"));
+        QCOMPARE(file->checksum, QStringLiteral("ED6F7A7A"));
+        QCOMPARE(file->method, QStringLiteral("LZMA2:12"));
+
+        // A name with characters that mean something to a shell or to 7z.
+        const ArchiveEntry *odd = findEntry(listing, QStringLiteral("-dash%.txt"));
+        QVERIFY(odd);
+        QCOMPARE(odd->packedSize, std::optional<quint64>(9));
+    }
+
+    void encryptedHeaders()
+    {
+        const ArchiveListing listing =
+            parseSevenZipTechnicalListing(readData("list-7z-encrypted-headers.txt"));
+        QVERIFY(listing.valid);
+        QVERIFY(listing.encrypted);
+        QCOMPARE(listing.method, QStringLiteral("LZMA2:12 7zAES"));
+        QCOMPARE(listing.entries.size(), 3);
+    }
+
+    void encryptedZipEntries()
+    {
+        const ArchiveListing listing =
+            parseSevenZipTechnicalListing(readData("list-zip-encrypted.txt"));
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.type, QStringLiteral("zip"));
+        QVERIFY(listing.encrypted);
+        const ArchiveEntry *file = findEntry(listing, QStringLiteral("dir/a.txt"));
+        QVERIFY(file);
+        QVERIFY(file->encrypted);
+        QCOMPARE(file->method, QStringLiteral("AES-256 Store"));
+        const ArchiveEntry *dir = findEntry(listing, QStringLiteral("dir"));
+        QVERIFY(dir);
+        QVERIFY(dir->isFolder);
+        QVERIFY(!dir->encrypted);
+    }
+
+    void encryptedFlagWithoutAesMethod()
+    {
+        // ZipCrypto: only the "Encrypted = +" line says the item is encrypted.
+        const QString text = QStringLiteral("--\nType = zip\n\n----------\n"
+                                            "Path = a.txt\nEncrypted = +\nMethod = ZipCrypto Deflate\n\n"
+                                            "Path = b.txt\nEncrypted = -\nMethod = Deflate\n\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(text);
+        QVERIFY(listing.encrypted);
+        QVERIFY(findEntry(listing, QStringLiteral("a.txt"))->encrypted);
+        QVERIFY(!findEntry(listing, QStringLiteral("b.txt"))->encrypted);
+    }
+
+    void wrongPasswordIsNotValid()
+    {
+        const ArchiveListing out =
+            parseSevenZipTechnicalListing(readData("list-wrong-password.stdout.txt"));
+        QVERIFY(!out.valid);
+        QVERIFY(out.entries.isEmpty());
+        // 7z writes the error itself to stderr.
+        const ArchiveListing err =
+            parseSevenZipTechnicalListing(readData("list-wrong-password.stderr.txt"));
+        QCOMPARE(err.errors,
+                 QStringList{QStringLiteral("enc.7z : Cannot open encrypted archive. Wrong password?")});
+    }
+
+    void notAnArchive()
+    {
+        QVERIFY(!parseSevenZipTechnicalListing(readData("list-not-archive.stdout.txt")).valid);
+        const ArchiveListing err =
+            parseSevenZipTechnicalListing(readData("list-not-archive.stderr.txt"));
+        QCOMPARE(err.errors,
+                 QStringList{QStringLiteral("src/dir/a.txt : Cannot open the file as archive")});
+    }
+
+    void windowsLineEndings()
+    {
+        QString text = readData("list-7z.txt");
+        text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+        const ArchiveListing listing = parseSevenZipTechnicalListing(text);
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.entries.size(), 3);
+        QCOMPARE(findEntry(listing, QStringLiteral("dir/a.txt"))->checksum,
+                 QStringLiteral("ED6F7A7A"));
+    }
+
+    void duplicateFoldersDropped()
+    {
+        const QString text = QStringLiteral("--\nType = tar\n\n----------\n"
+                                            "Path = Dir\nFolder = +\n\n"
+                                            "Path = dir\nFolder = +\n\n"
+                                            "Path = dir/x\nSize = 1\n\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(text);
+        QCOMPARE(listing.entries.size(), 2);
+        QCOMPARE(listing.folderCount, 1);
+        QCOMPARE(listing.fileCount, 1);
+    }
+
+    void headerWarningsAndErrors()
+    {
+        const QString text = QStringLiteral("--\nType = zip\nERRORS:\nHeaders Error\n"
+                                            "WARNINGS:\nThere are data after the end of archive\n"
+                                            "\n----------\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(text);
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.errors, QStringList{QStringLiteral("Headers Error")});
+        QCOMPARE(listing.warnings,
+                 QStringList{QStringLiteral("There are data after the end of archive")});
+    }
+
+    void valueContainingEquals()
+    {
+        const QString text =
+            QStringLiteral("--\nType = 7z\n\n----------\nPath = a = b.txt\nSize = 1\n\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(text);
+        QCOMPARE(listing.entries.size(), 1);
+        QCOMPARE(listing.entries.first().path, QStringLiteral("a = b.txt"));
+    }
+
+    void emptyOutput()
+    {
+        const ArchiveListing listing = parseSevenZipTechnicalListing(QString());
+        QVERIFY(!listing.valid);
+        QVERIFY(listing.entries.isEmpty());
+    }
+};
+
+QTEST_GUILESS_MAIN(TestSevenZipListParser)
+#include "tst_sevenziplistparser.moc"

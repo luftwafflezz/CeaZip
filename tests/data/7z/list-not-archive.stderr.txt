@@ -1,0 +1,4 @@
+
+ERROR: src/dir/a.txt : Cannot open the file as archive
+
+

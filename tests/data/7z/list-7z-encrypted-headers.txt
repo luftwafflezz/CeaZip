@@ -1,0 +1,51 @@
+
+7-Zip 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit locale=en_GB.UTF-8 Threads:12 OPEN_MAX:1048576, ASM
+
+Scanning the drive for archives:
+1 file, 254 bytes (1 KiB)
+
+Listing archive: enc.7z
+
+
+Enter password:
+--
+Path = enc.7z
+Type = 7z
+Physical Size = 254
+Headers Size = 238
+Method = LZMA2:12 7zAES
+Solid = +
+Blocks = 1
+
+----------
+Path = dir
+Size = 0
+Packed Size = 0
+Modified = 2026-12-09 12:21:10.1792624
+Attributes = D drwxr-xr-x
+CRC = 
+Encrypted = -
+Method = 
+Block = 
+
+Path = -dash%.txt
+Size = 2
+Packed Size = 16
+Modified = 2026-12-09 12:21:10.1792624
+Attributes = A -rw-r--r--
+CRC = 46EA081F
+Encrypted = +
+Method = LZMA2:12 7zAES:19
+Block = 0
+
+Path = dir/a.txt
+Size = 3
+Packed Size = 
+Modified = 2026-12-09 12:21:10.1792624
+Attributes = A -rw-r--r--
+CRC = ED6F7A7A
+Encrypted = +
+Method = LZMA2:12 7zAES:19
+Block = 0
+

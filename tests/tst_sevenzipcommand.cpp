@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for core/backends/SevenZipCommand
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "core/backends/SevenZipCommand.h"
+
+#include <QTest>
+
+using namespace ceazip::core;
+
+class TestSevenZipCommand : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void list()
+    {
+        const QStringList expected{"l", "-slt", "-bb0", "-bsp0", "--", "-odd name.7z"};
+        QCOMPARE(sevenZipListArguments(QStringLiteral("-odd name.7z")), expected);
+    }
+
+    void test()
+    {
+        const QStringList expected{"t", "-bb1", "-bse1", "-bsp2", "--", "/tmp/a.zip"};
+        QCOMPARE(sevenZipTestArguments(QStringLiteral("/tmp/a.zip")), expected);
+    }
+
+    void extractDefaults()
+    {
+        SevenZipExtractOptions options;
+        options.outputDirectory = QStringLiteral("/home/u/out");
+        const QStringList expected{"x",    "-aos",  "-o/home/u/out", "-bb1",
+                                   "-bse1", "-bsp2", "--",           "a.7z"};
+        QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options), expected);
+    }
+
+    void extractWithoutPaths()
+    {
+        SevenZipExtractOptions options;
+        options.keepPaths = false;
+        QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options).first(),
+                 QStringLiteral("e"));
+    }
+
+    void extractNoOutputDirectory()
+    {
+        const QStringList args =
+            sevenZipExtractArguments(QStringLiteral("a.7z"), SevenZipExtractOptions());
+        for (const QString &arg : args)
+            QVERIFY2(!arg.startsWith(QStringLiteral("-o")), qPrintable(arg));
+    }
+
+    void overwritePolicy_data()
+    {
+        QTest::addColumn<OverwritePolicy>("policy");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("skip") << OverwritePolicy::Skip << "-aos";
+        QTest::newRow("rename extracted") << OverwritePolicy::RenameExtracted << "-aou";
+        QTest::newRow("rename existing") << OverwritePolicy::RenameExisting << "-aot";
+        QTest::newRow("overwrite") << OverwritePolicy::Overwrite << "-aoa";
+    }
+
+    void overwritePolicy()
+    {
+        QFETCH(OverwritePolicy, policy);
+        QFETCH(QString, expected);
+        SevenZipExtractOptions options;
+        options.overwrite = policy;
+        QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options).at(1), expected);
+    }
+
+    void outputDirectoryIsCleaned_data()
+    {
+        QTest::addColumn<QString>("dir");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("trailing slash") << "/home/u/out/" << "-o/home/u/out";
+        QTest::newRow("dot segments") << "/home/u/./x/../out" << "-o/home/u/out";
+        QTest::newRow("root stays whole") << "/" << "-o/";
+    }
+
+    void outputDirectoryIsCleaned()
+    {
+        QFETCH(QString, dir);
+        QFETCH(QString, expected);
+        SevenZipExtractOptions options;
+        options.outputDirectory = dir;
+        QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options).at(2), expected);
+    }
+
+    void selectedItemsBecomeIncludeFilters()
+    {
+        SevenZipExtractOptions options;
+        options.items = {QStringLiteral("dir"), QStringLiteral("dir two/a b.txt")};
+        const QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        const qsizetype end = args.indexOf(QStringLiteral("--"));
+        QVERIFY(end > 0);
+        QVERIFY(args.indexOf(QStringLiteral("-i!dir")) >= 0);
+        QVERIFY(args.indexOf(QStringLiteral("-i!dir")) < end);
+        QVERIFY(args.indexOf(QStringLiteral("-i!dir two/a b.txt")) >= 0);
+        QVERIFY(args.indexOf(QStringLiteral("-i!dir two/a b.txt")) < end);
+        QCOMPARE(args.last(), QStringLiteral("a.7z"));
+    }
+
+    void passwordInput()
+    {
+        QCOMPARE(sevenZipPasswordInput(QStringLiteral("secret")), QByteArray("secret\n"));
+        QCOMPARE(sevenZipPasswordInput(QString()), QByteArray("default\n"));
+        QCOMPARE(sevenZipPasswordInput(QStringLiteral("pässwörd")),
+                 QStringLiteral("pässwörd\n").toUtf8());
+    }
+
+    void wrongPassword()
+    {
+        QVERIFY(sevenZipOutputReportsWrongPassword(
+            QStringLiteral("ERROR: a.7z : Cannot open encrypted archive. Wrong password?")));
+        QVERIFY(sevenZipOutputReportsWrongPassword(
+            QStringLiteral("ERROR: Wrong password : dir/a.txt")));
+        QVERIFY(!sevenZipOutputReportsWrongPassword(
+            QStringLiteral("ERROR: a.txt : Cannot open the file as archive")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestSevenZipCommand)
+#include "tst_sevenzipcommand.moc"
