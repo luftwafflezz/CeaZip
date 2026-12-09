@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+#
+# CeaZip: build and test on Linux, Windows and macOS
+# Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Distribution Qt (6.4 on Ubuntu 24.04): the oldest Qt we support.
+          - name: Linux (GCC, system Qt)
+            os: ubuntu-24.04
+            system-qt: true
+          - name: Windows (MSVC, Qt 6.8)
+            os: windows-latest
+          - name: macOS (Clang, Qt 6.8)
+            os: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      - name: Install Qt and tools (Linux)
+        if: matrix.system-qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev
+
+      - name: Install Qt (Windows, macOS)
+        if: ${{ !matrix.system-qt }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          cache: true
+
+      - name: Set up MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCEAZIP_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

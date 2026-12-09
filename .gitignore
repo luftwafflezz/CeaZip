@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Build trees
+/build*/
+/out/
+CMakeUserPresets.json
+CMakeLists.txt.user*
+compile_commands.json
+.cache/
+# Editors
+.vscode/
+.idea/
+*.swp
+.DS_Store

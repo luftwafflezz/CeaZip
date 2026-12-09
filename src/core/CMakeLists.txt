@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+#
+# CeaZip: core library (QtCore only, no GUI code)
+# Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+configure_file(BuildInfo.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/core/BuildInfo.h @ONLY)
+
+add_library(ceazip_core STATIC
+    AppInfo.h
+    AppInfo.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/core/BuildInfo.h
+)
+add_library(CeaZip::Core ALIAS ceazip_core)
+
+# Headers are included as "core/Foo.h".
+target_include_directories(ceazip_core
+    PUBLIC
+        ${PROJECT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_BINARY_DIR}/generated
+)
+
+target_link_libraries(ceazip_core
+    PUBLIC Qt6::Core
+    PRIVATE ceazip_options
+)
