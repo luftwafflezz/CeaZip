@@ -10,33 +10,40 @@
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
+#include "core/ArchiveTree.h"
+#include "core/FileTypes.h"
+#include "core/LanguageFile.h"
 #include "core/PathUtils.h"
+#include "core/Settings.h"
 #include "core/StringUtils.h"
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
-#include "core/Settings.h"
-#include "core/FileTypes.h"
-#include "core/LanguageFile.h"
 #include "core/backends/SevenZipLocator.h"
 #include "launcher/TaskRunner.h"
 
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFileSystemModel>
+#include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QIcon>
 #include <QInputDialog>
 #include <QKeySequence>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QSortFilterProxyModel>
+#include <QShortcut>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
+#include <QUrl>
+#include <QVBoxLayout>
 
 namespace ceazip::app {
 
@@ -49,105 +56,415 @@ QStringList openArchiveFilters()
 MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     : QMainWindow(parent)
     , m_settings(settings)
+    , m_diskModel(new QFileSystemModel(this))
     , m_model(new ArchiveModel(this))
     , m_proxy(new FoldersFirstProxy(this))
     , m_view(new QTreeView(this))
-    , m_lister(new launcher::TaskRunner(this))
+    , m_address(new QLineEdit(this))
+    , m_watcher(new QFileSystemWatcher(this))
+    , m_history(core::diskLocation(QDir::homePath()))
 {
     setWindowTitle(core::applicationName());
     resize(960, 600);
 
+    m_diskModel->setReadOnly(true);
     m_proxy->setSourceModel(m_model);
     m_proxy->setSortRole(ArchiveModel::SortRole);
 
-    m_view->setModel(m_proxy);
+    m_view->setObjectName(QStringLiteral("list"));
     m_view->setRootIsDecorated(false);
+    m_view->setItemsExpandable(false);
     m_view->setUniformRowHeights(true);
     m_view->setAlternatingRowColors(true);
     m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_view->setSortingEnabled(true);
-    m_view->sortByColumn(ArchiveModel::NameColumn, Qt::AscendingOrder);
     m_view->header()->setStretchLastSection(false);
-    m_view->header()->setSectionResizeMode(ArchiveModel::NameColumn, QHeaderView::Stretch);
-    setCentralWidget(m_view);
+    connect(m_view, &QTreeView::activated, this, &MainWindow::activate);
 
-    connect(m_lister, &launcher::TaskRunner::finished, this, &MainWindow::onListed);
-    connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this,
-            &MainWindow::updateActions);
+    m_address->setObjectName(QStringLiteral("addressBar"));
+    connect(m_address, &QLineEdit::returnPressed, this, &MainWindow::onAddressEntered);
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &MainWindow::onFolderChanged);
+    connect(m_diskModel, &QFileSystemModel::directoryLoaded, this, [this](const QString &path) {
+        if (!m_pendingSelect.isEmpty() && !location().isInArchive() && path == location().folder) {
+            selectByName(m_pendingSelect);
+            m_pendingSelect.clear();
+        }
+    });
 
     createActions();
     createMenus();
     createToolBar();
+
+    auto *central = new QWidget(this);
+    auto *layout = new QVBoxLayout(central);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(createNavigationBar());
+    layout->addWidget(m_view);
+    setCentralWidget(central);
+
+    // Up with Backspace only in the list, so the address bar keeps it.
+    auto *upKey = new QShortcut(QKeySequence(Qt::Key_Backspace), m_view);
+    upKey->setContext(Qt::WidgetShortcut);
+    connect(upKey, &QShortcut::activated, this, &MainWindow::goUp);
+    auto *cancelKey = new QShortcut(QKeySequence(Qt::Key_Escape), m_view);
+    cancelKey->setContext(Qt::WidgetShortcut);
+    connect(cancelKey, &QShortcut::activated, this, [this]() {
+        if (isReading()) {
+            cancelReading();
+            refuse(tr("Reading cancelled."));
+        }
+    });
+    auto *addressKey = new QShortcut(QKeySequence(tr("Ctrl+L")), this);
+    connect(addressKey, &QShortcut::activated, this, [this]() {
+        m_address->setFocus();
+        m_address->selectAll();
+    });
+
+    showDiskFolder(location().folder, QString());
+    m_address->setText(core::addressText(location()));
     updateActions();
-    statusBar()->showMessage(tr("Open an archive to see its contents."));
 }
+
+MainWindow::~MainWindow() = default;
 
 void MainWindow::openArchive(const QString &path)
 {
-    if (m_lister->isRunning()) {
-        statusBar()->showMessage(tr("Still opening %1.").arg(QFileInfo(m_pendingPath).fileName()));
+    go(core::archiveLocation(QFileInfo(path).absoluteFilePath()), Move::Visit);
+}
+
+void MainWindow::navigate(const core::Location &location)
+{
+    go(location, Move::Visit);
+}
+
+void MainWindow::showTarget(const core::Target &target)
+{
+    go(target.location, Move::Visit, target.selected);
+}
+
+void MainWindow::goBack()
+{
+    if (const std::optional<core::Location> target = m_history.backTarget())
+        go(*target, Move::Back);
+}
+
+void MainWindow::goForward()
+{
+    if (const std::optional<core::Location> target = m_history.forwardTarget())
+        go(*target, Move::Forward);
+}
+
+void MainWindow::goUp()
+{
+    const core::Location here = location();
+    const core::Location up = core::parent(here);
+    if (up == here)
+        return;
+    // Select where we came from.
+    QString select;
+    if (here.isInArchive())
+        select = here.folder.isEmpty() ? QFileInfo(here.archive).fileName()
+                                       : here.folder.section(QLatin1Char('/'), -1);
+    else
+        select = QFileInfo(here.folder).fileName();
+    go(up, Move::Visit, select);
+}
+
+core::Location MainWindow::location() const
+{
+    return m_history.current();
+}
+
+bool MainWindow::isReading() const
+{
+    return m_pending.has_value();
+}
+
+QString MainWindow::archivePath() const
+{
+    return location().archive;
+}
+
+bool MainWindow::browsePackages() const
+{
+    return m_settings.browsePackages();
+}
+
+void MainWindow::go(const core::Location &target, Move move, const QString &select)
+{
+    cancelReading();
+    if (target.isInArchive()) {
+        const bool shown = location().isInArchive() && location().archive == target.archive;
+        if (shown || listingIsCurrent(target.archive)) {
+            if (!m_model->tree().contains(target.folder)) {
+                refuse(tr("%1 was not found.").arg(core::addressText(target)));
+                return;
+            }
+            m_password = m_listed.password;
+            showArchiveFolder(target, select);
+            commit(target, move);
+            return;
+        }
+        m_pending = PendingListing{nullptr, 0, target, move, select, QString()};
+        startListing();
         return;
     }
-    clearArchive();
-    m_pendingPath = QFileInfo(path).absoluteFilePath();
-    m_pendingPassword.clear();
-    startListing();
+
+    const QFileInfo info(target.folder);
+    if (!info.isDir()) {
+        refuse(tr("%1 was not found.").arg(target.folder));
+        return;
+    }
+    if (!info.isReadable() || !info.isExecutable()) {
+        refuse(tr("%1 cannot be opened: permission denied.").arg(target.folder));
+        return;
+    }
+    showDiskFolder(target.folder, select);
+    commit(target, move);
+}
+
+void MainWindow::commit(const core::Location &target, Move move)
+{
+    switch (move) {
+    case Move::Visit:
+        m_history.visit(target);
+        break;
+    case Move::Back:
+        m_history.goBack();
+        break;
+    case Move::Forward:
+        m_history.goForward();
+        break;
+    }
+    m_address->setText(core::addressText(location()));
+    updateActions();
+}
+
+void MainWindow::refuse(const QString &message)
+{
+    statusBar()->showMessage(message);
+    m_address->setText(core::addressText(location()));
+    updateActions();
+}
+
+bool MainWindow::listingIsCurrent(const QString &archive) const
+{
+    if (m_listed.path != archive)
+        return false;
+    const QFileInfo info(archive);
+    return info.exists() && info.lastModified() == m_listed.modified && info.size() == m_listed.size;
+}
+
+void MainWindow::setListModel(QAbstractItemModel *model)
+{
+    if (m_view->model() == model)
+        return;
+    QItemSelectionModel *old = m_view->selectionModel();
+    // The root index belongs to the old model.
+    m_view->setRootIndex(QModelIndex());
+    m_view->setModel(model);
+    delete old;
+    connect(m_view->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+            &MainWindow::updateActions);
+    m_view->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+}
+
+void MainWindow::showDiskFolder(const QString &folder, const QString &select)
+{
+    setListModel(m_diskModel);
+    m_diskModel->setRootPath(folder);
+    m_view->setRootIndex(m_diskModel->index(folder));
+    if (!m_watcher->directories().isEmpty())
+        m_watcher->removePaths(m_watcher->directories());
+    m_watcher->addPath(folder);
+    const QString name = QFileInfo(folder).fileName();
+    setWindowTitle(QStringLiteral("%1 - %2").arg(name.isEmpty() ? folder : name,
+                                                 core::applicationName()));
+    m_pendingSelect = select;
+    if (!select.isEmpty() && selectByName(select))
+        m_pendingSelect.clear();
+}
+
+void MainWindow::showArchiveFolder(const core::Location &target, const QString &select)
+{
+    setListModel(m_proxy);
+    m_view->setRootIndex(QModelIndex());
+    if (!m_watcher->directories().isEmpty())
+        m_watcher->removePaths(m_watcher->directories());
+    m_pendingSelect.clear();
+    m_model->showFolder(target.folder);
+    if (m_settings.archiveView() == core::ArchiveView::Flat)
+        m_model->showFlat();
+    setWindowTitle(QStringLiteral("%1 - %2").arg(QFileInfo(target.archive).fileName(),
+                                                 core::applicationName()));
+    showListingStatus(m_model->listing());
+    if (!select.isEmpty())
+        selectByName(select);
+}
+
+bool MainWindow::selectByName(const QString &name)
+{
+    const QAbstractItemModel *model = m_view->model();
+    const QModelIndex root = m_view->rootIndex();
+    for (int row = 0; row < model->rowCount(root); ++row) {
+        const QModelIndex index = model->index(row, 0, root);
+        if (index.data().toString() == name) {
+            m_view->selectionModel()->setCurrentIndex(
+                index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            m_view->scrollTo(index);
+            return true;
+        }
+    }
+    return false;
+}
+
+void MainWindow::activate(const QModelIndex &index)
+{
+    if (!index.isValid())
+        return;
+    if (m_view->model() == m_proxy) {
+        const core::ArchiveEntry &entry = m_model->entry(m_proxy->mapToSource(index).row());
+        if (entry.isFolder) {
+            go(core::archiveLocation(location().archive, core::ArchiveTree::normalized(entry.path)),
+               Move::Visit);
+        } else {
+            statusBar()->showMessage(tr("Extract %1 to open it.").arg(entry.name));
+        }
+        return;
+    }
+
+    const QString path = m_diskModel->filePath(index);
+    const QFileInfo info(path);
+    if (info.isDir()) {
+        go(core::diskLocation(path), Move::Visit);
+    } else if (core::canBrowse(path, browsePackages())) {
+        go(core::archiveLocation(path), Move::Visit);
+    } else if (core::opensAsArchive(path, browsePackages())) {
+        statusBar()->showMessage(
+            tr("CeaZip cannot open %1 yet: this type of archive needs a program other than 7-Zip.")
+                .arg(info.fileName()));
+    } else {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    }
+}
+
+void MainWindow::onAddressEntered()
+{
+    const QString text = m_address->text();
+    const std::optional<core::Target> target = core::parseAddress(
+        text, QDir::homePath(), core::probeDisk,
+        [this](const QString &path) { return core::canBrowse(path, browsePackages()); });
+    if (!target) {
+        refuse(tr("%1 was not found.").arg(text));
+        return;
+    }
+    go(target->location, Move::Visit, target->selected);
+}
+
+void MainWindow::onFolderChanged(const QString &)
+{
+    const core::Location here = location();
+    if (here.isInArchive() || QFileInfo(here.folder).isDir())
+        return;
+    // The folder shown is gone: go to the nearest folder still there.
+    QString folder = here.folder;
+    while (folder != QStringLiteral("/") && !QFileInfo(folder).isDir())
+        folder = QFileInfo(folder).path();
+    go(core::diskLocation(folder), Move::Visit);
 }
 
 void MainWindow::startListing()
 {
-    m_sevenZip = sevenZipProgram();
-    if (m_sevenZip.isEmpty()) {
-        m_pendingPath.clear();
-        updateActions();
+    const QString program = sevenZipProgram();
+    if (program.isEmpty()) {
+        m_pending.reset();
+        refuse(QString());
         return;
     }
-    statusBar()->showMessage(tr("Opening %1...").arg(QFileInfo(m_pendingPath).fileName()));
-    m_lister->start(m_sevenZip, core::sevenZipListArguments(m_pendingPath),
-                    core::sevenZipPasswordInput(m_pendingPassword));
+    auto *runner = new launcher::TaskRunner(this);
+    const int generation = ++m_generation;
+    m_pending->runner = runner;
+    m_pending->generation = generation;
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, runner, generation](const launcher::TaskResult &result) {
+                runner->deleteLater();
+                // A listing cancelled by moving elsewhere: ignore it.
+                if (m_pending && m_pending->generation == generation)
+                    onListed(result);
+            });
+    const QString archive = m_pending->target.archive;
+    statusBar()->showMessage(tr("Reading %1...").arg(QFileInfo(archive).fileName()));
+    runner->start(program, core::sevenZipListArguments(archive),
+                  core::sevenZipPasswordInput(m_pending->password));
     updateActions();
 }
 
 void MainWindow::onListed(const launcher::TaskResult &result)
 {
-    const QString name = QFileInfo(m_pendingPath).fileName();
+    const QString name = QFileInfo(m_pending->target.archive).fileName();
     const core::ArchiveListing listing =
         core::sevenZipListingFromRun(result.output, result.errorOutput);
 
     if (listing.needsPassword) {
-        const QString prompt = m_pendingPassword.isEmpty()
+        const QString prompt = m_pending->password.isEmpty()
             ? tr("%1 is encrypted. Enter its password:").arg(name)
             : tr("Wrong password for %1. Enter its password:").arg(name);
-        if (askPassword(prompt, &m_pendingPassword)) {
+        const int generation = m_pending->generation;
+        QString password = m_pending->password;
+        const bool answered = askPassword(prompt, &password);
+        // The user may have gone elsewhere while the dialog was open.
+        if (!m_pending || m_pending->generation != generation)
+            return;
+        if (answered) {
+            m_pending->password = password;
             startListing();
             return;
         }
-        m_pendingPath.clear();
-        statusBar()->showMessage(tr("Opening %1 cancelled.").arg(name));
-        updateActions();
+        m_pending.reset();
+        refuse(tr("Opening %1 cancelled.").arg(name));
         return;
     }
 
     if (!listing.valid) {
         const QString details =
             listing.errors.isEmpty() ? result.message : listing.errors.join(QLatin1Char('\n'));
-        m_pendingPath.clear();
-        statusBar()->showMessage(tr("Could not open %1.").arg(name));
-        updateActions();
+        m_pending.reset();
+        refuse(tr("Could not open %1.").arg(name));
         QMessageBox::warning(this, tr("Cannot open archive"),
                              tr("%1 could not be opened.").arg(name) + QStringLiteral("\n\n")
                                  + details);
         return;
     }
 
-    m_archivePath = m_pendingPath;
-    m_password = m_pendingPassword;
-    m_pendingPath.clear();
+    const PendingListing done = *m_pending;
+    m_pending.reset();
+    if (!core::ArchiveTree(listing).contains(done.target.folder)) {
+        refuse(tr("%1 was not found.").arg(core::addressText(done.target)));
+        return;
+    }
     m_model->setListing(listing);
-    m_model->showFlat();
-    setWindowTitle(QStringLiteral("%1 - %2").arg(name, core::applicationName()));
+    const QFileInfo info(done.target.archive);
+    m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.password};
+    m_password = done.password;
+    showArchiveFolder(done.target, done.select);
+    commit(done.target, done.move);
+}
 
+void MainWindow::cancelReading()
+{
+    if (!m_pending)
+        return;
+    if (m_pending->runner)
+        m_pending->runner->stop();
+    m_pending.reset();
+    updateActions();
+}
+
+void MainWindow::showListingStatus(const core::ArchiveListing &listing)
+{
+    const QString name = QFileInfo(m_listed.path).fileName();
     QString status = tr("%1: %2 files, %3 folders, %4")
                          .arg(listing.type.isEmpty() ? name : listing.type)
                          .arg(listing.fileCount)
@@ -159,29 +476,21 @@ void MainWindow::onListed(const launcher::TaskResult &result)
     if (!problems.isEmpty())
         status += QStringLiteral(" (") + problems.join(QStringLiteral("; ")) + QLatin1Char(')');
     statusBar()->showMessage(status);
-    updateActions();
-}
-
-void MainWindow::clearArchive()
-{
-    m_model->clear();
-    m_archivePath.clear();
-    m_password.clear();
-    setWindowTitle(core::applicationName());
-    updateActions();
 }
 
 void MainWindow::testArchive()
 {
-    if (m_archivePath.isEmpty() || !ensureContentsPassword())
+    const QString archive = archivePath();
+    if (archive.isEmpty() || !ensureContentsPassword())
         return;
-    runTask(tr("Testing %1").arg(QFileInfo(m_archivePath).fileName()),
-            core::sevenZipTestArguments(m_archivePath), QString());
+    runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
+            core::sevenZipTestArguments(archive), QString());
 }
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
 {
-    if (m_archivePath.isEmpty())
+    const QString archive = archivePath();
+    if (archive.isEmpty())
         return;
     core::SevenZipExtractOptions options;
     options.overwrite = m_settings.overwritePolicy();
@@ -194,15 +503,9 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     }
     if (!ensureContentsPassword())
         return;
-    options.outputDirectory =
-        QDir(parentFolder).filePath(core::extractionFolderName(m_archivePath));
-    runTask(tr("Extracting %1").arg(QFileInfo(m_archivePath).fileName()),
-            core::sevenZipExtractArguments(m_archivePath, options), options.outputDirectory);
-}
-
-QString MainWindow::archivePath() const
-{
-    return m_archivePath;
+    options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
+    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+            core::sevenZipExtractArguments(archive, options), options.outputDirectory);
 }
 
 bool MainWindow::askPassword(const QString &prompt, QString *password)
@@ -220,9 +523,12 @@ bool MainWindow::ensureContentsPassword()
 {
     if (!m_model->listing().encrypted || !m_password.isEmpty())
         return true;
-    return askPassword(
-        tr("%1 has encrypted contents. Enter its password:").arg(QFileInfo(m_archivePath).fileName()),
-        &m_password);
+    if (!askPassword(tr("%1 has encrypted contents. Enter its password:")
+                         .arg(QFileInfo(archivePath()).fileName()),
+                     &m_password))
+        return false;
+    m_listed.password = m_password;
+    return true;
 }
 
 QString MainWindow::sevenZipProgram()
@@ -256,6 +562,8 @@ void MainWindow::runTask(const QString &title, const QStringList &arguments,
 QStringList MainWindow::selectedPaths() const
 {
     QStringList paths;
+    if (m_view->model() != m_proxy)
+        return paths;
     const QModelIndexList rows = m_view->selectionModel()->selectedRows();
     for (const QModelIndex &row : rows)
         paths << row.data(ArchiveModel::PathRole).toString();
@@ -264,8 +572,8 @@ QStringList MainWindow::selectedPaths() const
 
 void MainWindow::chooseArchive()
 {
-    const QString start =
-        m_archivePath.isEmpty() ? QDir::homePath() : QFileInfo(m_archivePath).absolutePath();
+    const core::Location here = location();
+    const QString start = here.isInArchive() ? QFileInfo(here.archive).absolutePath() : here.folder;
     // The archive filter lists some 240 patterns; show only its name.
     const QString path = QFileDialog::getOpenFileName(
         this, tr("Open archive"), start, openArchiveFilters().join(QStringLiteral(";;")), nullptr,
@@ -276,10 +584,10 @@ void MainWindow::chooseArchive()
 
 void MainWindow::chooseExtractFolder(bool selectedOnly)
 {
-    if (m_archivePath.isEmpty())
+    if (archivePath().isEmpty())
         return;
     const QString folder = QFileDialog::getExistingDirectory(
-        this, tr("Extract to"), QFileInfo(m_archivePath).absolutePath());
+        this, tr("Extract to"), QFileInfo(archivePath()).absolutePath());
     if (!folder.isEmpty())
         extractArchive(folder, selectedOnly);
 }
@@ -305,6 +613,34 @@ void MainWindow::createActions()
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
     connect(m_extractSelectedAction, &QAction::triggered, this,
             [this]() { chooseExtractFolder(true); });
+
+    // PeaZip's texts: "Back", "Forward", "Up".
+    m_backAction = new QAction(QIcon::fromTheme(QStringLiteral("go-previous")), tr("Back"), this);
+    m_backAction->setObjectName(QStringLiteral("back"));
+    m_backAction->setShortcut(QKeySequence::Back);
+    connect(m_backAction, &QAction::triggered, this, &MainWindow::goBack);
+
+    m_forwardAction = new QAction(QIcon::fromTheme(QStringLiteral("go-next")), tr("Forward"), this);
+    m_forwardAction->setObjectName(QStringLiteral("forward"));
+    m_forwardAction->setShortcut(QKeySequence::Forward);
+    connect(m_forwardAction, &QAction::triggered, this, &MainWindow::goForward);
+
+    m_upAction = new QAction(QIcon::fromTheme(QStringLiteral("go-up")), tr("Up"), this);
+    m_upAction->setObjectName(QStringLiteral("up"));
+    m_upAction->setShortcut(QKeySequence(tr("Alt+Up")));
+    connect(m_upAction, &QAction::triggered, this, &MainWindow::goUp);
+}
+
+QWidget *MainWindow::createNavigationBar()
+{
+    auto *bar = new QToolBar(this);
+    bar->setObjectName(QStringLiteral("navigationBar"));
+    bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    bar->addAction(m_backAction);
+    bar->addAction(m_forwardAction);
+    bar->addAction(m_upAction);
+    bar->addWidget(m_address);
+    return bar;
 }
 
 void MainWindow::createMenus()
@@ -315,6 +651,11 @@ void MainWindow::createMenus()
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
+
+    QMenu *goMenu = menuBar()->addMenu(tr("&Go"));
+    goMenu->addAction(m_backAction);
+    goMenu->addAction(m_forwardAction);
+    goMenu->addAction(m_upAction);
 
     QMenu *archiveMenu = menuBar()->addMenu(tr("&Archive"));
     archiveMenu->addAction(m_testAction);
@@ -371,12 +712,14 @@ void MainWindow::createToolBar()
 
 void MainWindow::updateActions()
 {
-    const bool busy = m_lister->isRunning();
-    const bool open = !m_archivePath.isEmpty() && !busy;
-    m_openAction->setEnabled(!busy);
-    m_testAction->setEnabled(open);
-    m_extractAction->setEnabled(open);
-    m_extractSelectedAction->setEnabled(open && m_view->selectionModel()->hasSelection());
+    const bool inArchive = location().isInArchive();
+    const bool selection = m_view->selectionModel() && m_view->selectionModel()->hasSelection();
+    m_testAction->setEnabled(inArchive);
+    m_extractAction->setEnabled(inArchive);
+    m_extractSelectedAction->setEnabled(inArchive && selection);
+    m_backAction->setEnabled(m_history.backTarget().has_value());
+    m_forwardAction->setEnabled(m_history.forwardTarget().has_value());
+    m_upAction->setEnabled(core::parent(location()) != location());
 }
 
 void MainWindow::showAbout()
