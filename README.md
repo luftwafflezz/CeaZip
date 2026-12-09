@@ -1,12 +1,66 @@
 # CeaZip
 
-CeaZip is a cross-platform archive manager written in C++ with Qt 6. It is a
+CeaZip is an archive manager for Linux written in C++ with Qt 6. It is a
 translation of [PeaZip](https://github.com/peazip/PeaZip), Giorgio Tani's
 free archive manager written in Free Pascal/Lazarus.
 
 The work is at its start: see [docs/translation-plan.md](docs/translation-plan.md)
 for how PeaZip's sources map to CeaZip and the order the translation will
 follow.
+
+For now CeaZip targets Linux only. Windows and macOS support may come later.
+
+## Building
+
+CeaZip needs:
+
+- CMake 3.21 or later and a C++20 compiler (GCC 11+ or Clang 14+)
+- Qt 6.4 or later, with the Core, Gui, Widgets and Concurrent modules
+  (and Test, for the unit tests)
+- Ninja is recommended but not required
+
+Configure, build and run the tests:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The program is `build/src/app/ceazip`.
+
+Build options:
+
+| Option | Default | Effect |
+|---|---|---|
+| `CEAZIP_BUILD_TESTS` | `ON` | Build the Qt Test unit tests in `tests/`. |
+| `CEAZIP_WARNINGS_AS_ERRORS` | `OFF` | Fail the build on compiler warnings (CI turns it on). |
+
+### Installing the dependencies
+
+On Debian or Ubuntu (24.04 or later):
+
+```sh
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools
+```
+
+On Fedora:
+
+```sh
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel
+```
+
+### Source layout
+
+| Directory | Contents |
+|---|---|
+| `src/core/` | `ceazip_core` library: QtCore-only logic (no GUI code). |
+| `src/app/` | The `ceazip` Qt Widgets application. |
+| `tests/` | Qt Test unit tests, one per core module. |
+| `cmake/` | Shared CMake settings (warnings, Qt defines). |
+
+More modules (`pea/`, `crypto/`, `launcher/`, `platform/`) are added as
+their translation starts; see the plan's "Target layout".
 
 ## License
 

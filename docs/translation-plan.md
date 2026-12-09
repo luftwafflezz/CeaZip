@@ -38,6 +38,14 @@ PEA format and the file tools, which PeaZip implements itself.
 Test programs (`t_*.pas`), `.bat` build scripts and Inno Setup installer
 scripts are not part of the plan.
 
+## Platform scope
+
+CeaZip targets **Linux only for now**. The build, CI and packaging cover
+Linux; PeaZip's Windows- and macOS-specific parts (console code page
+handling, the Windows shell extension, dark mode patches, macOS services)
+are deferred and may be picked up later. The plan below still lists them so
+the mapping stays complete.
+
 ## Target layout
 
 The C++ code is split so that logic does not live in window classes, which
@@ -138,8 +146,8 @@ maps LCL controls to Qt widgets as a starting point.
 
 ## Order of work
 
-1. **Skeleton.** CMake project, Qt 6, CI on Linux, Windows and macOS, test
-   target, header template, `LICENSES/` layout.
+1. **Skeleton.** CMake project, Qt 6, CI on Linux, test target, header
+   template, `LICENSES/` layout.
 2. **Core logic with tests.** `list_utils`, `rfs_utils`, settings and
    language file parsing. Test each against PeaZip's behaviour on the same
    inputs.
@@ -157,8 +165,8 @@ maps LCL controls to Qt widgets as a starting point.
    filters, image tools, web search.
 8. **Themes, layout options, settings screen.**
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
-   AppImage, Windows shell extension and installer, macOS bundle and
-   services.
+   AppImage. (Windows shell extension and installer, macOS bundle and
+   services: deferred, see "Platform scope".)
 
 ## Do not translate, or check first
 
