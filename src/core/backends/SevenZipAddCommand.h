@@ -49,6 +49,14 @@ struct SevenZipAddOptions
     qint64 volumeSize = 0;   // Bytes per volume; 0 for a single file.
 };
 
+// A named set of options, kept to be used again; never with a password
+// (encrypt is always false when read back).
+struct CreatePreset
+{
+    QString name;
+    SevenZipAddOptions options;
+};
+
 // Arguments for 7z (without the program) creating archive from inputs
 // (absolute paths), in compose_archive_cl's order; see the design in
 // docs/superpowers/specs/2026-12-09-create-archives-design.md.

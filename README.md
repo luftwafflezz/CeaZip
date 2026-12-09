@@ -81,7 +81,10 @@ browses folders and archives in one list:
   folders selected: 7z, zip, tar, gzip, bzip2, xz or wim, with a
   compression level and method, a password (and, for 7z, encrypted file
   names), and splitting into volumes. An existing archive is never added
-  to: the new one gets a free name (`notes - 1.7z`).
+  to: the new one gets a free name (`notes - 1.7z`). The dialog shows the
+  7-Zip command it will run and can save it as a shell script (in
+  `~/.local/share/CeaZip/Scripts`; a password is asked when the script
+  runs), and keeps named presets of its options (never the password).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   Archives that need a program other than 7-Zip (PEA, ZPAQ, FreeArc...)

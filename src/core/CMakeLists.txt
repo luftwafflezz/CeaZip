@@ -24,6 +24,8 @@ add_library(ceazip_core STATIC
     NavigationHistory.cpp
     ArchiveTree.h
     ArchiveTree.cpp
+    CommandScript.h
+    CommandScript.cpp
     Bookmarks.h
     Bookmarks.cpp
     History.h

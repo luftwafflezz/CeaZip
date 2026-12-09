@@ -9,21 +9,27 @@
 
 #include "CreateArchiveDialog.h"
 
+#include "core/CommandScript.h"
 #include "core/Settings.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QVBoxLayout>
 
 namespace ceazip::app {
@@ -158,7 +164,30 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_problem->setObjectName(QStringLiteral("problem"));
     m_problem->setWordWrap(true);
 
+    m_preset = new QComboBox(this);
+    m_preset->setObjectName(QStringLiteral("preset"));
+    auto *savePresetButton = new QPushButton(tr("Save preset..."), this);
+    auto *deletePresetButton = new QPushButton(tr("Delete preset"), this);
+    connect(savePresetButton, &QPushButton::clicked, this, &CreateArchiveDialog::askPresetName);
+    connect(deletePresetButton, &QPushButton::clicked, this, [this]() {
+        if (m_preset->currentIndex() > 0)
+            deletePreset(m_preset->currentText());
+    });
+    auto *presetRow = new QHBoxLayout;
+    presetRow->addWidget(m_preset, 1);
+    presetRow->addWidget(savePresetButton);
+    presetRow->addWidget(deletePresetButton);
+
+    // PeaZip's console tab: the command the task will run.
+    m_command = new QPlainTextEdit(this);
+    m_command->setObjectName(QStringLiteral("command"));
+    m_command->setReadOnly(true);
+    m_command->setMaximumHeight(70);
+    auto *scriptButton = new QPushButton(tr("Save as script..."), this);
+    connect(scriptButton, &QPushButton::clicked, this, &CreateArchiveDialog::askScriptPath);
+
     auto *form = new QFormLayout;
+    form->addRow(tr("Preset"), presetRow);
     form->addRow(tr("Add"), items);
     form->addRow(tr("Folder"), folderRow);
     form->addRow(tr("Name"), nameRow);
@@ -171,6 +200,8 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     form->addRow(QString(), m_encryptNames);
     form->addRow(QString(), m_zipAes);
     form->addRow(tr("Split"), splitRow);
+    form->addRow(tr("Command"), m_command);
+    form->addRow(QString(), scriptButton);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->button(QDialogButtonBox::Ok)->setText(tr("Create"));
@@ -193,9 +224,21 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     if (method >= 0)
         m_method->setCurrentIndex(method);
 
+    showPresets(QString());
+    connect(m_preset, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::applyPreset);
     connect(m_type, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::onTypeChanged);
     connect(m_split, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateEnabled);
     connect(m_password, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
+
+    // The command follows every choice.
+    for (QLineEdit *edit : {m_folder, m_name, m_password})
+        connect(edit, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateCommand);
+    for (QComboBox *box : {m_type, m_level, m_method, m_split, m_volumeUnit})
+        connect(box, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateCommand);
+    for (QCheckBox *check : {m_solid, m_encryptNames, m_zipAes})
+        connect(check, &QCheckBox::toggled, this, &CreateArchiveDialog::updateCommand);
+    connect(m_volumeSize, &QSpinBox::valueChanged, this, &CreateArchiveDialog::updateCommand);
+    updateCommand();
 }
 
 core::ArchiveType CreateArchiveDialog::type() const
@@ -311,6 +354,143 @@ void CreateArchiveDialog::accept()
         m_settings.setCreateMethod(m_method->currentText());
     m_settings.sync();
     QDialog::accept();
+}
+
+void CreateArchiveDialog::setProgram(const QString &program)
+{
+    m_program = program;
+    updateCommand();
+}
+
+void CreateArchiveDialog::updateCommand()
+{
+    if (!m_command)
+        return;
+    m_command->setPlainText(core::commandLine(
+        m_program, core::sevenZipAddArguments(archivePath(), m_inputs, options())));
+}
+
+bool CreateArchiveDialog::saveScript(const QString &path) const
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    const QByteArray script = core::commandScript(
+        m_program, core::sevenZipAddArguments(archivePath(), m_inputs, options())).toUtf8();
+    if (file.write(script) != script.size())
+        return false;
+    file.close();
+    return file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeUser);
+}
+
+QString CreateArchiveDialog::scriptFolder()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/Scripts");
+}
+
+void CreateArchiveDialog::askScriptPath()
+{
+    QDir().mkpath(scriptFolder());
+    const QString path = QFileDialog::getSaveFileName(
+        this, tr("Save as script"), scriptFolder() + QLatin1Char('/') + m_name->text()
+            + QStringLiteral(".sh"),
+        tr("Shell scripts (*.sh)"));
+    if (path.isEmpty())
+        return;
+    m_problem->setText(saveScript(path) ? QString() : tr("%1 could not be written.").arg(path));
+}
+
+void CreateArchiveDialog::savePreset(const QString &name)
+{
+    if (name.trimmed().isEmpty())
+        return;
+    QList<core::CreatePreset> presets = m_settings.createPresets();
+    core::CreatePreset preset{name.trimmed(), options()};
+    preset.options.encrypt = false; // Never a password.
+    bool replaced = false;
+    for (core::CreatePreset &existing : presets) {
+        if (existing.name == preset.name) {
+            existing = preset;
+            replaced = true;
+        }
+    }
+    if (!replaced)
+        presets << preset;
+    m_settings.setCreatePresets(presets);
+    m_settings.sync();
+    showPresets(preset.name);
+}
+
+void CreateArchiveDialog::deletePreset(const QString &name)
+{
+    QList<core::CreatePreset> presets = m_settings.createPresets();
+    presets.removeIf([&name](const core::CreatePreset &preset) { return preset.name == name; });
+    m_settings.setCreatePresets(presets);
+    m_settings.sync();
+    showPresets(QString());
+}
+
+void CreateArchiveDialog::askPresetName()
+{
+    bool ok = false;
+    const QString current = m_preset->currentIndex() > 0 ? m_preset->currentText() : QString();
+    const QString name = QInputDialog::getText(this, tr("Save preset"), tr("Name of the preset:"),
+                                               QLineEdit::Normal, current, &ok);
+    if (ok)
+        savePreset(name);
+}
+
+void CreateArchiveDialog::showPresets(const QString &current)
+{
+    const QSignalBlocker blocker(m_preset);
+    m_preset->clear();
+    m_preset->addItem(tr("No preset"));
+    for (const core::CreatePreset &preset : m_settings.createPresets())
+        m_preset->addItem(preset.name);
+    m_preset->setCurrentIndex(qMax(0, m_preset->findText(current)));
+}
+
+void CreateArchiveDialog::applyPreset(int index)
+{
+    if (index <= 0)
+        return;
+    const QString name = m_preset->itemText(index);
+    for (const core::CreatePreset &preset : m_settings.createPresets()) {
+        if (preset.name == name)
+            setOptions(preset.options);
+    }
+}
+
+void CreateArchiveDialog::setOptions(const core::SevenZipAddOptions &options)
+{
+    m_type->setCurrentIndex(m_type->findData(int(options.type)));
+    onTypeChanged();
+    m_level->setCurrentIndex(int(options.level));
+    const int method = m_method->findText(options.method);
+    if (method >= 0)
+        m_method->setCurrentIndex(method);
+    m_solid->setChecked(options.solid);
+    m_encryptNames->setChecked(options.encryptNames);
+    m_zipAes->setChecked(options.zipAes);
+    if (options.volumeSize <= 0) {
+        m_split->setCurrentIndex(kNoSplit);
+    } else if (const int preset = m_split->findData(options.volumeSize); preset > kCustomSplit) {
+        m_split->setCurrentIndex(preset);
+    } else {
+        m_split->setCurrentIndex(kCustomSplit);
+        // The largest unit the size is a whole number of.
+        for (int unit = m_volumeUnit->count() - 1; unit >= 0; --unit) {
+            const qint64 bytes = m_volumeUnit->itemData(unit).toLongLong();
+            if (options.volumeSize % bytes == 0 || unit == 0) {
+                m_volumeUnit->setCurrentIndex(unit);
+                m_volumeSize->setValue(int(qMax<qint64>(1, options.volumeSize / bytes)));
+                break;
+            }
+        }
+    }
+    updateEnabled();
+    updateCommand();
 }
 
 void CreateArchiveDialog::chooseFolder()

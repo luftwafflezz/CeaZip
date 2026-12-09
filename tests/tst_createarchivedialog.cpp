@@ -10,8 +10,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
@@ -198,6 +200,66 @@ private slots:
         child<QSpinBox>(dialog, "volumeSize")->setValue(0);
         unit->setCurrentText(QStringLiteral("KB"));
         QVERIFY(dialog.options().volumeSize >= 1024);
+    }
+
+    void showsTheCommand()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        dialog.setProgram(QStringLiteral("/usr/bin/7z"));
+        auto *command = child<QPlainTextEdit>(dialog, "command");
+        QVERIFY(command->isReadOnly());
+        QVERIFY(command->toPlainText().startsWith(QStringLiteral("/usr/bin/7z a -t7z ")));
+        QVERIFY(command->toPlainText().endsWith(path("notes.7z") + QLatin1Char(' ') + path("notes.txt")));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zip"));
+        QVERIFY(command->toPlainText().contains(QStringLiteral("-tzip")));
+        // The password is asked by 7-Zip, never written out.
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("secret"));
+        QVERIFY(command->toPlainText().contains(QStringLiteral(" -p ")));
+        QVERIFY(!command->toPlainText().contains(QStringLiteral("secret")));
+    }
+
+    void savesTheCommandAsAScript()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        dialog.setProgram(QStringLiteral("/usr/bin/7z"));
+        const QString script = path("job.sh");
+        QVERIFY(dialog.saveScript(script));
+        QFile file(script);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(file.readAll());
+        QVERIFY(text.startsWith(QStringLiteral("#!/bin/sh\n")));
+        QVERIFY(text.contains(child<QPlainTextEdit>(dialog, "command")->toPlainText()));
+        QVERIFY(file.permissions() & QFileDevice::ExeOwner);
+        QCOMPARE(app::CreateArchiveDialog::scriptFolder().section(QLatin1Char('/'), -1),
+                 QStringLiteral("Scripts"));
+    }
+
+    void presets()
+    {
+        {
+            app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+            child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zip"));
+            child<QComboBox>(dialog, "level")->setCurrentText(QStringLiteral("Fastest"));
+            child<QComboBox>(dialog, "split")->setCurrentText(QStringLiteral("CD 700 MB"));
+            dialog.savePreset(QStringLiteral("Quick CD"));
+            QCOMPARE(m_settings->createPresets().size(), 1);
+        }
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        auto *preset = child<QComboBox>(dialog, "preset");
+        QCOMPARE(preset->count(), 2); // "No preset" and the one saved.
+        QCOMPARE(child<QComboBox>(dialog, "split")->currentIndex(), 0);
+        preset->setCurrentText(QStringLiteral("Quick CD"));
+        QCOMPARE(child<QComboBox>(dialog, "type")->currentText(), QStringLiteral("zip"));
+        QCOMPARE(child<QComboBox>(dialog, "level")->currentText(), QStringLiteral("Fastest"));
+        QCOMPARE(dialog.options().volumeSize, 700LL * 1024 * 1024);
+        // Saving under the same name replaces it.
+        child<QComboBox>(dialog, "level")->setCurrentText(QStringLiteral("Ultra"));
+        dialog.savePreset(QStringLiteral("Quick CD"));
+        QCOMPARE(m_settings->createPresets().size(), 1);
+        QCOMPARE(m_settings->createPresets().first().options.level, CompressionLevel::Ultra);
+        dialog.deletePreset(QStringLiteral("Quick CD"));
+        QVERIFY(m_settings->createPresets().isEmpty());
+        QCOMPARE(preset->count(), 1);
     }
 
     void remembersChoices()
