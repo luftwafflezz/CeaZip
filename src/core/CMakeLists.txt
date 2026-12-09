@@ -14,6 +14,8 @@ add_library(ceazip_core STATIC
     StringUtils.cpp
     DefaultTexts.h
     DefaultTexts.cpp
+    PeaZipConf.h
+    PeaZipConf.cpp
     PeaZipConfSchema.h
     PeaZipConfSchema.cpp
     backends/ArchiveListing.h
