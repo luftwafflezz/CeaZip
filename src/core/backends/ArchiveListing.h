@@ -39,6 +39,9 @@ struct ArchiveListing
     // False when the output had no item list at all (not an archive, wrong
     // password for encrypted headers, unreadable file...).
     bool valid = false;
+    // The archive could not be listed because its headers are encrypted
+    // and the password was missing or wrong: ask for one and try again.
+    bool needsPassword = false;
 
     QString type;   // Archive format, "7z", "zip"...
     QString method; // First compression method reported for the archive.

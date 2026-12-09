@@ -34,6 +34,11 @@ namespace ceazip::core {
 // the main window's grid, this returns plain data for a model to show.
 ArchiveListing parseSevenZipTechnicalListing(QStringView output);
 
+// Listing from a finished "7z l -slt" run. Parses the standard output and
+// adds the errors 7z wrote to standard error (where it reports archives it
+// cannot open), and sets needsPassword when the password was the problem.
+ArchiveListing sevenZipListingFromRun(const QString &output, const QString &errorOutput);
+
 // Splits a "Key = Value" line. Returns false for lines that are not
 // properties, which separate records. PeaZip: identify_field().
 bool splitSevenZipField(QStringView line, QStringView *key, QStringView *value);

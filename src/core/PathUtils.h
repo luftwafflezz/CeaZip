@@ -32,4 +32,12 @@ QString archiveFileName(const QString &path);
 // or an empty string. PeaZip uses FPC's extractfileext() for this.
 QString archiveFileExtension(const QString &path);
 
+// Name of the folder an archive is extracted into, from the archive's file
+// name: its archive extension is removed, along with ".tar" for
+// compressed tarballs and a numeric extension for the first volume of a
+// split archive ("src.tar.gz" -> "src", "big.7z.001" -> "big"). A name
+// with nothing to remove gets "_extracted" appended, so the folder does not
+// clash with the archive file itself.
+QString extractionFolderName(const QString &archivePath);
+
 } // namespace ceazip::core

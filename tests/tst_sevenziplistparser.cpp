@@ -181,6 +181,49 @@ private slots:
         QCOMPARE(listing.entries.first().path, QStringLiteral("a = b.txt"));
     }
 
+    void runWithWrongPasswordNeedsPassword()
+    {
+        const ArchiveListing listing =
+            sevenZipListingFromRun(readData("list-wrong-password.stdout.txt"),
+                                   readData("list-wrong-password.stderr.txt"));
+        QVERIFY(!listing.valid);
+        QVERIFY(listing.needsPassword);
+        QCOMPARE(listing.errors,
+                 QStringList{QStringLiteral("enc.7z : Cannot open encrypted archive. Wrong password?")});
+    }
+
+    void runOnNonArchiveReportsError()
+    {
+        const ArchiveListing listing =
+            sevenZipListingFromRun(readData("list-not-archive.stdout.txt"),
+                                   readData("list-not-archive.stderr.txt"));
+        QVERIFY(!listing.valid);
+        QVERIFY(!listing.needsPassword);
+        QCOMPARE(listing.errors,
+                 QStringList{QStringLiteral("src/dir/a.txt : Cannot open the file as archive")});
+    }
+
+    void runOnValidArchive()
+    {
+        const ArchiveListing listing =
+            sevenZipListingFromRun(readData("list-7z.txt"), QString());
+        QVERIFY(listing.valid);
+        QVERIFY(!listing.needsPassword);
+        QCOMPARE(listing.entries.size(), 3);
+        QVERIFY(listing.errors.isEmpty());
+    }
+
+    void runKeepsErrorsFromBothStreams()
+    {
+        const QString out = QStringLiteral("--\nType = zip\nERRORS:\nHeaders Error\n\n----------\n"
+                                           "Path = a\nSize = 1\n\n");
+        const QString err = QStringLiteral("ERROR: Data Error : a\n");
+        const ArchiveListing listing = sevenZipListingFromRun(out, err);
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.errors,
+                 (QStringList{QStringLiteral("Headers Error"), QStringLiteral("Data Error : a")}));
+    }
+
     void emptyOutput()
     {
         const ArchiveListing listing = parseSevenZipTechnicalListing(QString());

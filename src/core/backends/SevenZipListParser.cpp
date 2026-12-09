@@ -20,6 +20,7 @@
 #include "core/backends/SevenZipListParser.h"
 
 #include "core/PathUtils.h"
+#include "core/backends/SevenZipCommand.h"
 
 #include <QSet>
 
@@ -216,6 +217,17 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
     finishRecord();
 
     collectTrailingErrors(lines, itemsStart + 1, listing);
+    return listing;
+}
+
+ArchiveListing sevenZipListingFromRun(const QString &output, const QString &errorOutput)
+{
+    ArchiveListing listing = parseSevenZipTechnicalListing(output);
+    // Without an item list, the error lines in standard error are all
+    // there is to parse, and they are collected the same way.
+    listing.errors += parseSevenZipTechnicalListing(errorOutput).errors;
+    listing.needsPassword =
+        !listing.valid && sevenZipOutputReportsWrongPassword(output + errorOutput);
     return listing;
 }
 
