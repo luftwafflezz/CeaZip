@@ -25,6 +25,8 @@
 #include <QList>
 #include <QString>
 
+#include <optional>
+
 namespace ceazip::core {
 
 // A bookmarked place, with the fields PeaZip keeps for it.
@@ -51,7 +53,7 @@ QString bookmarkName(const Bookmark &bookmark);
 QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe,
                                      const BrowseRule &canBrowse);
 // The same from a file; nothing when it cannot be read.
-QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
+std::optional<QList<Bookmark>> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
                                     const BrowseRule &canBrowse);
 
 // Adds bookmark, created at now, unless its location is bookmarked

@@ -305,18 +305,22 @@ bool Settings::peazipImported() const
     return m_settings->contains(kImportSource);
 }
 
-void Settings::importPeaZipConf(const PeaZipConfData &data, const QString &sourcePath)
+int Settings::importPeaZipConf(const PeaZipConfData &data, const QString &sourcePath)
 {
     const int imported = importVersion();
+    int taken = 0;
     for (const ImportedSetting &setting : kImportedSettings) {
         if (setting.version <= imported || m_settings->contains(setting.key))
             continue;
-        if (const std::optional<QVariant> value = setting.value(data))
+        if (const std::optional<QVariant> value = setting.value(data)) {
             m_settings->setValue(setting.key, *value);
+            ++taken;
+        }
     }
     m_settings->setValue(kImportVersionKey, kImportVersion);
     m_settings->setValue(kImportSource, sourcePath);
     m_settings->setValue(kImportDate, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    return taken;
 }
 
 void Settings::sync()

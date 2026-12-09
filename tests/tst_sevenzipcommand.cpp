@@ -100,6 +100,9 @@ private slots:
         QVERIFY(args.indexOf(QStringLiteral("-i!dir two/a b.txt")) >= 0);
         QVERIFY(args.indexOf(QStringLiteral("-i!dir two/a b.txt")) < end);
         QCOMPARE(args.last(), QStringLiteral("a.7z"));
+        // Names are names: '*' and '?' in them match only themselves.
+        QVERIFY(args.indexOf(QStringLiteral("-spd")) >= 0);
+        QVERIFY(args.indexOf(QStringLiteral("-spd")) < end);
     }
 
     void passwordInput()

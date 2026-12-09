@@ -46,6 +46,8 @@ public:
 
     // Shows the listing's root folder.
     void setListing(const core::ArchiveListing &listing);
+    // The same, with listing's tree built already.
+    void setListing(const core::ArchiveListing &listing, core::ArchiveTree tree);
     void clear();
     const core::ArchiveListing &listing() const { return m_listing; }
     const core::ArchiveTree &tree() const { return m_tree; }

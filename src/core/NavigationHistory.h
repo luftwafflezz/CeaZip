@@ -32,6 +32,10 @@ public:
     // Call once the window has reached backTarget() / forwardTarget().
     void goBack();
     void goForward();
+    // Forget the place Back (or Forward) would go to, when it is gone; the
+    // one before it becomes the target.
+    void dropBackTarget();
+    void dropForwardTarget();
 
     // Places kept on the back stack; older ones are dropped.
     static constexpr int kMaxBack = 100;

@@ -31,8 +31,13 @@ ArchiveModel::ArchiveModel(QObject *parent)
 
 void ArchiveModel::setListing(const core::ArchiveListing &listing)
 {
+    setListing(listing, core::ArchiveTree(listing));
+}
+
+void ArchiveModel::setListing(const core::ArchiveListing &listing, core::ArchiveTree tree)
+{
     m_listing = listing;
-    m_tree = core::ArchiveTree(listing);
+    m_tree = std::move(tree);
     showFolder(QString());
 }
 

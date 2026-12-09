@@ -88,7 +88,9 @@ public:
     bool isReading() const;
 
 private:
-    enum class Move { Visit, Back, Forward };
+    // Visit adds a place to the history, Back and Forward move in it, Stay
+    // shows the same place again (refresh), Start replaces the history.
+    enum class Move { Visit, Back, Forward, Stay, Start };
 
     // An archive listing in progress.
     struct PendingListing
@@ -153,7 +155,10 @@ private:
             std::optional<bool> flat = std::nullopt);
     void commit(const core::Location &target, Move move);
     // Leaves the location as it is after a failed move, with a message.
-    void refuse(const QString &message);
+    // Shows message and stays; a Back or Forward target that is gone
+    // (dropTarget) is forgotten, so the next press goes past it.
+    void refuse(const QString &message, Move move = Move::Visit, bool dropTarget = false);
+    void refresh();
     bool listingIsCurrent(const QString &archive) const;
     void showDiskFolder(const QString &folder, const QString &select);
     void showArchiveFolder(const core::Location &target, const QString &select,
@@ -214,6 +219,7 @@ private:
     QAction *m_forwardAction = nullptr;
     QAction *m_upAction = nullptr;
     QAction *m_flatAction = nullptr;
+    QAction *m_refreshAction = nullptr;
     QAction *m_browsePackagesAction = nullptr;
     QAction *m_addBookmarkAction = nullptr;
     QAction *m_removeBookmarkAction = nullptr;

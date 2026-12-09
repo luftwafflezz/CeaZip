@@ -83,8 +83,17 @@ void MainWindow::createPlaceActions()
 QWidget *MainWindow::createBookmarkList()
 {
     m_bookmarkList = createPlaceList(QStringLiteral("bookmarkList"), this);
-    m_bookmarkList->setContextMenuPolicy(Qt::ActionsContextMenu);
-    m_bookmarkList->addAction(m_removeBookmarkAction);
+    // Remove is offered over a bookmark only, and acts on that one.
+    m_bookmarkList->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_bookmarkList, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QTreeWidgetItem *item = m_bookmarkList->itemAt(pos);
+        if (!item)
+            return;
+        m_bookmarkList->setCurrentItem(item);
+        QMenu menu(this);
+        menu.addAction(m_removeBookmarkAction);
+        menu.exec(m_bookmarkList->viewport()->mapToGlobal(pos));
+    });
     auto open = [this](QTreeWidgetItem *item) {
         if (item)
             openBookmark(item->data(0, kIndexRole).toInt());
@@ -151,8 +160,11 @@ void MainWindow::openBookmark(int index)
 {
     if (index < 0 || index >= m_bookmarks.size())
         return;
-    core::recordUse(m_bookmarks[index], QDateTime::currentDateTime());
-    saveBookmarks();
+    // Use counts are history data, as in PeaZip.
+    if (m_settings.saveHistory()) {
+        core::recordUse(m_bookmarks[index], QDateTime::currentDateTime());
+        saveBookmarks();
+    }
     // Copied: nothing below may change the list, but go() is long.
     const core::Bookmark bookmark = m_bookmarks.at(index);
     // Its view is for this visit, once it succeeds; the saved default stays.
@@ -236,8 +248,12 @@ void MainWindow::showHistory()
         group->setText(0, title);
         group->setFlags(Qt::ItemIsEnabled);
         for (const QString &path : paths) {
+            // Places deleted since, as PeaZip's checkrecent drops them.
+            const QFileInfo info(path);
+            if (isArchive ? !info.isFile() : !info.isDir())
+                continue;
             auto *item = new QTreeWidgetItem(group);
-            const QString name = QFileInfo(path).fileName();
+            const QString name = info.fileName();
             item->setText(0, name.isEmpty() ? path : name);
             item->setToolTip(0, path);
             item->setIcon(0, placeIcon(isArchive));

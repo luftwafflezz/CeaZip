@@ -44,7 +44,7 @@ class TestBookmarks : public QObject
 private slots:
     void parsesPeaZipBookmarks()
     {
-        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks.txt", fakeProbe, browse);
+        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks.txt", fakeProbe, browse).value();
         QCOMPARE(list.size(), 5);
 
         QCOMPARE(list[0].location, diskLocation("/home/u"));
@@ -85,14 +85,14 @@ private slots:
 
     void emptyList()
     {
-        QVERIFY(readPeaZipBookmarks(kData + "bookmarks-empty.txt", fakeProbe, browse).isEmpty());
-        QVERIFY(readPeaZipBookmarks(kData + "missing.txt", fakeProbe, browse).isEmpty());
+        QVERIFY(readPeaZipBookmarks(kData + "bookmarks-empty.txt", fakeProbe, browse)->isEmpty());
+        QVERIFY(!readPeaZipBookmarks(kData + "missing.txt", fakeProbe, browse));
         QVERIFY(parsePeaZipBookmarks(QString(), fakeProbe, browse).isEmpty());
     }
 
     void shortRecordAtEnd()
     {
-        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks-short.txt", fakeProbe, browse);
+        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks-short.txt", fakeProbe, browse).value();
         QCOMPARE(list.size(), 1);
         QCOMPARE(list[0].location, diskLocation("/home/u/docs"));
         QCOMPARE(list[0].uses, 0);

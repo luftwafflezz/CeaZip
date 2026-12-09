@@ -50,6 +50,28 @@ private slots:
         QVERIFY(!history.forwardTarget());
     }
 
+    void droppingTargets()
+    {
+        NavigationHistory history(kHome);
+        history.visit(kZip);
+        history.visit(kDocs);
+        // kZip is gone: Back now reaches the place before it.
+        history.dropBackTarget();
+        QCOMPARE(history.current(), kDocs);
+        QCOMPARE(history.backTarget(), std::optional<Location>(kHome));
+        history.goBack();
+        history.visit(kZip);
+        history.goBack();
+        QCOMPARE(history.forwardTarget(), std::optional<Location>(kZip));
+        history.dropForwardTarget();
+        QVERIFY(!history.forwardTarget());
+        QCOMPARE(history.current(), kHome);
+        // Nothing to drop: no change.
+        history.dropForwardTarget();
+        history.dropBackTarget();
+        QCOMPARE(history.current(), kHome);
+    }
+
     void visitClearsForward()
     {
         NavigationHistory history(kHome);

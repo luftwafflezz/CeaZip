@@ -78,6 +78,10 @@ QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtra
         args << QStringLiteral("-o") + out;
     }
     args << QStringLiteral("-bb1") << QStringLiteral("-bse1") << QStringLiteral("-bsp2");
+    // Not in PeaZip: names chosen from the list are names, so '*' and '?'
+    // in them must not match other items.
+    if (!options.items.isEmpty())
+        args << QStringLiteral("-spd");
     for (const QString &item : options.items)
         args << QStringLiteral("-i!") + item;
     args << QStringLiteral("--") << archive;

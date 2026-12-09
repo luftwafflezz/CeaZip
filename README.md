@@ -65,7 +65,8 @@ browses folders and archives in one list:
 - Double-click a folder to enter it, and an archive to look inside it as
   if it were a folder. Other files open with your desktop's application.
 - *Back*, *Forward* and *Up* (Alt+Left, Alt+Right, Alt+Up or Backspace)
-  move around; the address bar takes a path to go to (Ctrl+L), including
+  move around, and *Refresh* (F5) reads the folder or archive shown
+  again; the address bar takes a path to go to (Ctrl+L), including
   a folder inside an archive (`~/photos.zip/2026/summer`).
 - The side panel switches between *Bookmarks*, *Filesystem* (the folder
   tree of the disk) and *History* (the last eight archives and folders

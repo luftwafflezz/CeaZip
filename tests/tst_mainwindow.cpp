@@ -260,6 +260,36 @@ private slots:
         QVERIFY(!QFile::exists(out + QStringLiteral("/plain/b.txt")));
     }
 
+    void extractsSelectedNameWithWildcards()
+    {
+        // '*' in a name is that character, not a pattern matching ab.txt.
+        const QString src = m_tmp.filePath(QStringLiteral("wild"));
+        writeFile(src + QStringLiteral("/a*.txt"), "star\n");
+        writeFile(src + QStringLiteral("/ab.txt"), "plain\n");
+        const QString archive = m_tmp.filePath(QStringLiteral("wild.7z"));
+        sevenZip({QStringLiteral("a"), archive, src + QStringLiteral("/a*.txt"),
+                  src + QStringLiteral("/ab.txt"), QStringLiteral("-spd")});
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_view->model()->rowCount(), 2);
+        QAbstractItemModel *model = m_view->model();
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const QModelIndex index = model->index(row, 0);
+            if (model->data(index, app::ArchiveModel::PathRole).toString() == QStringLiteral("a*.txt"))
+                m_view->selectionModel()->select(
+                    index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        QCOMPARE(m_view->selectionModel()->selectedRows().size(), 1);
+        const QString out = m_tmp.filePath(QStringLiteral("out-wild"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+
+        QCOMPARE(readFile(out + QStringLiteral("/wild/a*.txt")), QByteArray("star\n"));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/wild/ab.txt")));
+    }
+
     void asksPasswordBeforeExtractingEncryptedItems()
     {
         m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
