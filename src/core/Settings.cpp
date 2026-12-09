@@ -381,6 +381,51 @@ void Settings::setCreateMethod(const QString &method)
     m_settings->setValue(kCreateMethod, method);
 }
 
+QList<CreatePreset> Settings::createPresets() const
+{
+    QList<CreatePreset> presets;
+    const int size = m_settings->beginReadArray(QStringLiteral("createPresets"));
+    for (int i = 0; i < size; ++i) {
+        m_settings->setArrayIndex(i);
+        CreatePreset preset;
+        preset.name = m_settings->value(QStringLiteral("name")).toString();
+        SevenZipAddOptions &o = preset.options;
+        o.type = fromName(kTypeNames, m_settings->value(QStringLiteral("type")).toString(),
+                          ArchiveType::SevenZip);
+        o.level = fromName(kLevelNames, m_settings->value(QStringLiteral("level")).toString(),
+                           CompressionLevel::Normal);
+        o.method = m_settings->value(QStringLiteral("method")).toString();
+        o.solid = m_settings->value(QStringLiteral("solid"), true).toBool();
+        o.encryptNames = m_settings->value(QStringLiteral("encryptNames")).toBool();
+        o.zipAes = m_settings->value(QStringLiteral("zipAes"), true).toBool();
+        o.volumeSize = qMax<qint64>(0, m_settings->value(QStringLiteral("volumeSize")).toLongLong());
+        if (!preset.name.isEmpty())
+            presets << preset;
+    }
+    m_settings->endArray();
+    return presets;
+}
+
+void Settings::setCreatePresets(const QList<CreatePreset> &presets)
+{
+    m_settings->remove(QStringLiteral("createPresets"));
+    m_settings->beginWriteArray(QStringLiteral("createPresets"), int(presets.size()));
+    for (int i = 0; i < presets.size(); ++i) {
+        const SevenZipAddOptions &o = presets.at(i).options;
+        m_settings->setArrayIndex(i);
+        m_settings->setValue(QStringLiteral("name"), presets.at(i).name);
+        m_settings->setValue(QStringLiteral("type"), toName(kTypeNames, o.type));
+        m_settings->setValue(QStringLiteral("level"), toName(kLevelNames, o.level));
+        m_settings->setValue(QStringLiteral("method"), o.method);
+        m_settings->setValue(QStringLiteral("solid"), o.solid);
+        m_settings->setValue(QStringLiteral("encryptNames"), o.encryptNames);
+        m_settings->setValue(QStringLiteral("zipAes"), o.zipAes);
+        m_settings->setValue(QStringLiteral("volumeSize"), o.volumeSize);
+    }
+    m_settings->endArray();
+}
+
+
 bool Settings::peazipImported() const
 {
     return m_settings->contains(kImportSource);

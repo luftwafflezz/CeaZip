@@ -714,9 +714,11 @@ void MainWindow::createArchive()
         return;
     }
     // Found before asking anything.
-    if (sevenZipProgram().isEmpty())
+    const QString program = sevenZipProgram();
+    if (program.isEmpty())
         return;
     CreateArchiveDialog dialog(inputs, m_settings, this);
+    dialog.setProgram(program);
     if (dialog.exec() != QDialog::Accepted)
         return;
     const QString archive = dialog.archivePath();

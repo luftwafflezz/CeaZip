@@ -251,6 +251,41 @@ private slots:
         QCOMPARE(settings.createMethod(), QStringLiteral("PPMd"));
     }
 
+    void createPresetsRoundTrip()
+    {
+        CreatePreset fast;
+        fast.name = QStringLiteral("Fast zip");
+        fast.options.type = ArchiveType::Zip;
+        fast.options.level = CompressionLevel::Fastest;
+        fast.options.method = QStringLiteral("Deflate64");
+        fast.options.zipAes = false;
+        CreatePreset dvd;
+        dvd.name = QStringLiteral("DVD");
+        dvd.options.solid = false;
+        dvd.options.encryptNames = true;
+        dvd.options.volumeSize = 4480LL * 1024 * 1024;
+        dvd.options.encrypt = true; // Never kept: presets have no password.
+        {
+            Settings settings(m_path);
+            QVERIFY(settings.createPresets().isEmpty());
+            settings.setCreatePresets({fast, dvd});
+            settings.sync();
+        }
+        Settings settings(m_path);
+        const QList<CreatePreset> presets = settings.createPresets();
+        QCOMPARE(presets.size(), 2);
+        QCOMPARE(presets[0].name, QStringLiteral("Fast zip"));
+        QCOMPARE(presets[0].options.type, ArchiveType::Zip);
+        QCOMPARE(presets[0].options.level, CompressionLevel::Fastest);
+        QCOMPARE(presets[0].options.method, QStringLiteral("Deflate64"));
+        QVERIFY(!presets[0].options.zipAes);
+        QCOMPARE(presets[1].options.type, ArchiveType::SevenZip);
+        QVERIFY(!presets[1].options.solid);
+        QVERIFY(presets[1].options.encryptNames);
+        QCOMPARE(presets[1].options.volumeSize, 4480LL * 1024 * 1024);
+        QVERIFY(!presets[1].options.encrypt);
+    }
+
     void isNewUntilSomethingIsSaved()
     {
         {

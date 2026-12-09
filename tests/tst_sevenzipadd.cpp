@@ -3,9 +3,13 @@
 // CeaZip: tests for creating archives with 7-Zip (core/backends/SevenZipAddCommand)
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "core/CommandScript.h"
 #include "core/backends/SevenZipAddCommand.h"
 
+#include <QFile>
+#include <QProcess>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace ceazip::core;
@@ -191,6 +195,65 @@ private slots:
                  QStringLiteral("backup.zip"));
         QCOMPARE(withoutArchiveExtension(QStringLiteral(".7z"), ArchiveType::SevenZip),
                  QStringLiteral(".7z"));
+    }
+
+    void shellQuoting_data()
+    {
+        QTest::addColumn<QString>("argument");
+        QTest::addColumn<QString>("quoted");
+        QTest::newRow("plain") << "-mx5" << "-mx5";
+        QTest::newRow("path") << "/home/u/a.7z" << "/home/u/a.7z";
+        QTest::newRow("space") << "/home/u/my notes" << "'/home/u/my notes'";
+        QTest::newRow("quote") << "it's" << "'it'\\''s'";
+        QTest::newRow("dollar") << "$HOME" << "'$HOME'";
+        QTest::newRow("star") << "a*.txt" << "'a*.txt'";
+        QTest::newRow("bang") << "-i!x" << "'-i!x'";
+        QTest::newRow("empty") << "" << "''";
+    }
+
+    void shellQuoting()
+    {
+        QFETCH(QString, argument);
+        QFETCH(QString, quoted);
+        QCOMPARE(shellQuoted(argument), quoted);
+    }
+
+    void scripts()
+    {
+        const QString script = commandScript(QStringLiteral("/usr/bin/7z"),
+                                             {QStringLiteral("a"), QStringLiteral("-p"),
+                                              QStringLiteral("--"), QStringLiteral("/h/my a.7z")},
+                                             {});
+        QVERIFY(script.startsWith(QStringLiteral("#!/bin/sh\n")));
+        QVERIFY(script.contains(QStringLiteral("\n/usr/bin/7z a -p -- '/h/my a.7z'\n")));
+        QVERIFY(script.endsWith(QLatin1Char('\n')));
+        QCOMPARE(commandLine(QStringLiteral("7z"), {QStringLiteral("a"), QStringLiteral("x y")}),
+                 QStringLiteral("7z a 'x y'"));
+    }
+
+    void scriptRefusesExistingArchive()
+    {
+        // Run again, the script must not add to the archive its first run
+        // made: it stops instead.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString archive = dir.filePath(QStringLiteral("it's a.7z"));
+        const QString marker = dir.filePath(QStringLiteral("ran"));
+        const QString script = commandScript(QStringLiteral("touch"), {marker}, {archive, archive + ".001"});
+        auto run = [&script]() {
+            QProcess sh;
+            sh.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), script});
+            sh.waitForFinished();
+            return sh.exitCode();
+        };
+        QCOMPARE(run(), 0);
+        QVERIFY(QFile::exists(marker));
+        QVERIFY(QFile::remove(marker));
+        QFile volume(archive + ".001");
+        QVERIFY(volume.open(QIODevice::WriteOnly));
+        volume.close();
+        QVERIFY(run() != 0);
+        QVERIFY(!QFile::exists(marker));
     }
 
     void volumes()

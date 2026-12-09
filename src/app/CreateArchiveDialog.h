@@ -17,6 +17,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QPlainTextEdit;
 class QLineEdit;
 class QSpinBox;
 
@@ -46,6 +47,17 @@ public:
     // Why the choices cannot be used, or nothing.
     QString problem() const;
 
+    // The 7-Zip program shown in the command ("7z" until set).
+    void setProgram(const QString &program);
+    // Writes the command as an executable shell script; false on failure.
+    bool saveScript(const QString &path) const;
+    // Where scripts are offered to be saved (PeaZip's Scripts folder).
+    static QString scriptFolder();
+    // Saves the options shown as the preset name (replacing one of that
+    // name), or deletes it.
+    void savePreset(const QString &name);
+    void deletePreset(const QString &name);
+
     void accept() override;
 
 private:
@@ -54,6 +66,12 @@ private:
     void updateEnabled();
     QString defaultName() const;
     void chooseFolder();
+    void updateCommand();
+    void applyPreset(int index);
+    void setOptions(const core::SevenZipAddOptions &options);
+    void showPresets(const QString &current);
+    void askPresetName();
+    void askScriptPath();
 
     QStringList m_inputs;
     core::Settings &m_settings;
@@ -73,6 +91,9 @@ private:
     QSpinBox *m_volumeSize = nullptr;
     QComboBox *m_volumeUnit = nullptr;
     QLabel *m_problem = nullptr;
+    QComboBox *m_preset = nullptr;
+    QPlainTextEdit *m_command = nullptr;
+    QString m_program = QStringLiteral("7z");
 };
 
 } // namespace ceazip::app

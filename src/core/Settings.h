@@ -85,6 +85,10 @@ public:
     QString createMethod() const;
     void setCreateMethod(const QString &method);
 
+    // Saved option sets for creating archives, in order.
+    QList<CreatePreset> createPresets() const;
+    void setCreatePresets(const QList<CreatePreset> &presets);
+
     // True once a PeaZip conf.txt has been imported.
     bool peazipImported() const;
 
