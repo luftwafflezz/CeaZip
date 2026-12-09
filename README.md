@@ -84,7 +84,8 @@ browses folders and archives in one list:
   to: the new one gets a free name (`notes - 1.7z`). The dialog shows the
   7-Zip command it will run and can save it as a shell script (in
   `~/.local/share/CeaZip/Scripts`; a password is asked when the script
-  runs), and keeps named presets of its options (never the password).
+  runs, and the script stops if its archive exists already), and keeps
+  named presets of its options (never the password).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   Archives that need a program other than 7-Zip (PEA, ZPAQ, FreeArc...)

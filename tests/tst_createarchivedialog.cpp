@@ -15,6 +15,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -230,8 +231,43 @@ private slots:
         QVERIFY(text.startsWith(QStringLiteral("#!/bin/sh\n")));
         QVERIFY(text.contains(child<QPlainTextEdit>(dialog, "command")->toPlainText()));
         QVERIFY(file.permissions() & QFileDevice::ExeOwner);
-        QCOMPARE(app::CreateArchiveDialog::scriptFolder().section(QLatin1Char('/'), -1),
-                 QStringLiteral("Scripts"));
+        QCOMPARE(app::CreateArchiveDialog::scriptFolder(),
+                 QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                     + QStringLiteral("/CeaZip/Scripts"));
+        // The script guards the archive it makes.
+        QVERIFY(text.contains(QStringLiteral("[ -e ")));
+    }
+
+    void noScriptOfInvalidChoices()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QLineEdit>(dialog, "folder")->setText(QStringLiteral("relative"));
+        QVERIFY(!dialog.saveScript(path("bad.sh")));
+        QVERIFY(!QFile::exists(path("bad.sh")));
+    }
+
+    void presetOnInputsItsTypeCannotTake()
+    {
+        {
+            app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+            child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("gzip"));
+            dialog.savePreset(QStringLiteral("Gz"));
+        }
+        app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
+        pick(dialog, QStringLiteral("Gz"));
+        QCOMPARE(child<QComboBox>(dialog, "type")->currentText(), QStringLiteral("7z"));
+        QCOMPARE(dialog.problem(), QString());
+    }
+
+    void presetNames()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        dialog.savePreset(QStringLiteral("Quick CD"));
+        dialog.savePreset(QStringLiteral("quick cd")); // The same, by case.
+        QCOMPARE(m_settings->createPresets().size(), 1);
+        dialog.savePreset(QStringLiteral("No preset")); // The box's own row.
+        dialog.savePreset(QStringLiteral("   "));
+        QCOMPARE(m_settings->createPresets().size(), 1);
     }
 
     void presets()
@@ -248,10 +284,14 @@ private slots:
         auto *preset = child<QComboBox>(dialog, "preset");
         QCOMPARE(preset->count(), 2); // "No preset" and the one saved.
         QCOMPARE(child<QComboBox>(dialog, "split")->currentIndex(), 0);
-        preset->setCurrentText(QStringLiteral("Quick CD"));
+        pick(dialog, QStringLiteral("Quick CD"));
         QCOMPARE(child<QComboBox>(dialog, "type")->currentText(), QStringLiteral("zip"));
         QCOMPARE(child<QComboBox>(dialog, "level")->currentText(), QStringLiteral("Fastest"));
         QCOMPARE(dialog.options().volumeSize, 700LL * 1024 * 1024);
+        // Picking it again, once shown, goes back to it.
+        child<QComboBox>(dialog, "level")->setCurrentText(QStringLiteral("Normal"));
+        pick(dialog, QStringLiteral("Quick CD"));
+        QCOMPARE(child<QComboBox>(dialog, "level")->currentText(), QStringLiteral("Fastest"));
         // Saving under the same name replaces it.
         child<QComboBox>(dialog, "level")->setCurrentText(QStringLiteral("Ultra"));
         dialog.savePreset(QStringLiteral("Quick CD"));
@@ -280,6 +320,16 @@ private slots:
 
 private:
     QString path(const QString &name) const { return m_tmp->filePath(name); }
+
+    // As choosing it in the box does, even when it is shown already.
+    static void pick(const QWidget &dialog, const QString &name)
+    {
+        auto *preset = child<QComboBox>(dialog, "preset");
+        const int index = preset->findText(name);
+        QVERIFY(index > 0);
+        preset->setCurrentIndex(index);
+        emit preset->activated(index);
+    }
 
     template <typename T>
     static T *child(const QWidget &parent, const char *name)

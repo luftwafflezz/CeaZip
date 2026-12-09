@@ -36,12 +36,18 @@ QString commandLine(const QString &program, const QStringList &arguments)
     return words.join(QLatin1Char(' '));
 }
 
-QString commandScript(const QString &program, const QStringList &arguments)
+QString commandScript(const QString &program, const QStringList &arguments,
+                      const QStringList &mustNotExist)
 {
     // PeaZip's save_pj writes the command line alone; a shebang makes the
     // file runnable. A password is asked when the script runs.
-    return QStringLiteral("#!/bin/sh\n# Created by CeaZip; run it to do the task again.\n")
-        + commandLine(program, arguments) + QLatin1Char('\n');
+    QString script = QStringLiteral("#!/bin/sh\n# Created by CeaZip.\n");
+    for (const QString &path : mustNotExist) {
+        const QString quoted = shellQuoted(path);
+        script += QStringLiteral("if [ -e %1 ]; then echo %1' exists already.' >&2; exit 1; fi\n")
+                      .arg(quoted);
+    }
+    return script + commandLine(program, arguments) + QLatin1Char('\n');
 }
 
 } // namespace ceazip::core

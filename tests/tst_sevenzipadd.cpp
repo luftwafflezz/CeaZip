@@ -6,7 +6,10 @@
 #include "core/CommandScript.h"
 #include "core/backends/SevenZipAddCommand.h"
 
+#include <QFile>
+#include <QProcess>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace ceazip::core;
@@ -219,12 +222,38 @@ private slots:
     {
         const QString script = commandScript(QStringLiteral("/usr/bin/7z"),
                                              {QStringLiteral("a"), QStringLiteral("-p"),
-                                              QStringLiteral("--"), QStringLiteral("/h/my a.7z")});
+                                              QStringLiteral("--"), QStringLiteral("/h/my a.7z")},
+                                             {});
         QVERIFY(script.startsWith(QStringLiteral("#!/bin/sh\n")));
         QVERIFY(script.contains(QStringLiteral("\n/usr/bin/7z a -p -- '/h/my a.7z'\n")));
         QVERIFY(script.endsWith(QLatin1Char('\n')));
         QCOMPARE(commandLine(QStringLiteral("7z"), {QStringLiteral("a"), QStringLiteral("x y")}),
                  QStringLiteral("7z a 'x y'"));
+    }
+
+    void scriptRefusesExistingArchive()
+    {
+        // Run again, the script must not add to the archive its first run
+        // made: it stops instead.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString archive = dir.filePath(QStringLiteral("it's a.7z"));
+        const QString marker = dir.filePath(QStringLiteral("ran"));
+        const QString script = commandScript(QStringLiteral("touch"), {marker}, {archive, archive + ".001"});
+        auto run = [&script]() {
+            QProcess sh;
+            sh.start(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), script});
+            sh.waitForFinished();
+            return sh.exitCode();
+        };
+        QCOMPARE(run(), 0);
+        QVERIFY(QFile::exists(marker));
+        QVERIFY(QFile::remove(marker));
+        QFile volume(archive + ".001");
+        QVERIFY(volume.open(QIODevice::WriteOnly));
+        volume.close();
+        QVERIFY(run() != 0);
+        QVERIFY(!QFile::exists(marker));
     }
 
     void volumes()

@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QSaveFile>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -225,7 +226,8 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
         m_method->setCurrentIndex(method);
 
     showPresets(QString());
-    connect(m_preset, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::applyPreset);
+    // On every choice, also of the preset shown: it goes back to it.
+    connect(m_preset, &QComboBox::activated, this, &CreateArchiveDialog::applyPreset);
     connect(m_type, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::onTypeChanged);
     connect(m_split, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateEnabled);
     connect(m_password, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
@@ -372,21 +374,35 @@ void CreateArchiveDialog::updateCommand()
 
 bool CreateArchiveDialog::saveScript(const QString &path) const
 {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+    // A script of choices the dialog refuses would fail, or write
+    // somewhere else than shown.
+    if (!problem().isEmpty())
         return false;
-    const QByteArray script = core::commandScript(
-        m_program, core::sevenZipAddArguments(archivePath(), m_inputs, options())).toUtf8();
-    if (file.write(script) != script.size())
+    // Run again, 7-Zip would add to the archive the first run made: the
+    // script stops instead.
+    const QString archive = archivePath();
+    QStringList guarded{archive};
+    if (options().volumeSize > 0)
+        guarded << archive + QStringLiteral(".001");
+    const QByteArray script =
+        core::commandScript(m_program, core::sevenZipAddArguments(archive, m_inputs, options()),
+                            guarded)
+            .toUtf8();
+    // Whole or not at all: never a cut-off script.
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(script) != script.size())
         return false;
-    file.close();
-    return file.setPermissions(file.permissions() | QFileDevice::ExeOwner | QFileDevice::ExeUser);
+    if (!file.commit())
+        return false;
+    return QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner
+                                           | QFileDevice::ExeUser);
 }
 
 QString CreateArchiveDialog::scriptFolder()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/Scripts");
+    // Beside the language files (~/.local/share/CeaZip).
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/CeaZip/Scripts");
 }
 
 void CreateArchiveDialog::askScriptPath()
@@ -398,19 +414,24 @@ void CreateArchiveDialog::askScriptPath()
         tr("Shell scripts (*.sh)"));
     if (path.isEmpty())
         return;
-    m_problem->setText(saveScript(path) ? QString() : tr("%1 could not be written.").arg(path));
+    if (!problem().isEmpty())
+        m_problem->setText(problem());
+    else if (!saveScript(path))
+        m_problem->setText(tr("%1 could not be written.").arg(path));
 }
 
 void CreateArchiveDialog::savePreset(const QString &name)
 {
-    if (name.trimmed().isEmpty())
+    // Not empty, and not the box's own first row.
+    if (name.trimmed().isEmpty()
+        || name.trimmed().compare(m_preset->itemText(0), Qt::CaseInsensitive) == 0)
         return;
     QList<core::CreatePreset> presets = m_settings.createPresets();
     core::CreatePreset preset{name.trimmed(), options()};
     preset.options.encrypt = false; // Never a password.
     bool replaced = false;
     for (core::CreatePreset &existing : presets) {
-        if (existing.name == preset.name) {
+        if (existing.name.compare(preset.name, Qt::CaseInsensitive) == 0) {
             existing = preset;
             replaced = true;
         }
@@ -464,7 +485,11 @@ void CreateArchiveDialog::applyPreset(int index)
 
 void CreateArchiveDialog::setOptions(const core::SevenZipAddOptions &options)
 {
-    m_type->setCurrentIndex(m_type->findData(int(options.type)));
+    // As at start: 7z when the type cannot take these inputs.
+    ArchiveType type = options.type;
+    if (core::takesSingleFile(type) && (m_inputs.size() != 1 || isFolder(m_inputs.first())))
+        type = ArchiveType::SevenZip;
+    m_type->setCurrentIndex(m_type->findData(int(type)));
     onTypeChanged();
     m_level->setCurrentIndex(int(options.level));
     const int method = m_method->findText(options.method);

@@ -19,7 +19,9 @@ namespace ceazip::core {
 QString shellQuoted(const QString &argument);
 // program and arguments as one shell command line.
 QString commandLine(const QString &program, const QStringList &arguments);
-// A /bin/sh script running that command line.
-QString commandScript(const QString &program, const QStringList &arguments);
+// A /bin/sh script running that command line; it stops without running
+// it when any of mustNotExist exists (an archive its first run made).
+QString commandScript(const QString &program, const QStringList &arguments,
+                      const QStringList &mustNotExist);
 
 } // namespace ceazip::core
