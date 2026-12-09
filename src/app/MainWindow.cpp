@@ -13,10 +13,13 @@
 #include "core/StringUtils.h"
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
+#include "core/Settings.h"
+#include "core/LanguageFile.h"
 #include "core/backends/SevenZipLocator.h"
 #include "launcher/TaskRunner.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QDir>
 #include <QFileDialog>
@@ -35,8 +38,9 @@
 
 namespace ceazip::app {
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     : QMainWindow(parent)
+    , m_settings(settings)
     , m_model(new ArchiveModel(this))
     , m_proxy(new QSortFilterProxyModel(this))
     , m_view(new QTreeView(this))
@@ -171,6 +175,7 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     if (m_archivePath.isEmpty())
         return;
     core::SevenZipExtractOptions options;
+    options.overwrite = m_settings.overwritePolicy();
     if (selectedOnly) {
         options.items = selectedPaths();
         if (options.items.isEmpty()) {
@@ -304,11 +309,42 @@ void MainWindow::createMenus()
     archiveMenu->addAction(m_extractAction);
     archiveMenu->addAction(m_extractSelectedAction);
 
+    QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
+    createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
+
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction *aboutAction = helpMenu->addAction(tr("&About CeaZip"), this, &MainWindow::showAbout);
     aboutAction->setMenuRole(QAction::AboutRole);
     QAction *aboutQtAction = helpMenu->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
     aboutQtAction->setMenuRole(QAction::AboutQtRole);
+}
+
+void MainWindow::createLanguageMenu(QMenu *menu)
+{
+    menu->setObjectName(QStringLiteral("languageMenu"));
+    auto *group = new QActionGroup(menu);
+    const QString current = m_settings.languageFile();
+
+    auto addLanguage = [&](const QString &label, const QString &fileName) {
+        QAction *action = menu->addAction(label);
+        action->setCheckable(true);
+        action->setChecked(fileName == current);
+        action->setActionGroup(group);
+        connect(action, &QAction::triggered, this, [this, fileName]() {
+            m_settings.setLanguageFile(fileName);
+            m_settings.sync();
+            statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
+        });
+    };
+
+    // default.txt is PeaZip's English, which CeaZip has built in.
+    addLanguage(tr("English (built in)"), QStringLiteral("default.txt"));
+    menu->addSeparator();
+    const QList<core::LanguageFileInfo> files = core::findLanguageFiles(core::languageFolders());
+    for (const core::LanguageFileInfo &file : files) {
+        if (file.fileName != QStringLiteral("default.txt"))
+            addLanguage(file.languageName, file.fileName);
+    }
 }
 
 void MainWindow::createToolBar()

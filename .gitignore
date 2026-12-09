@@ -11,3 +11,6 @@ compile_commands.json
 .idea/
 *.swp
 .DS_Store
+
+# Python bytecode (tools/)
+__pycache__/

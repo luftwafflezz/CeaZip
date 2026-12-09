@@ -8,8 +8,13 @@
 #include <QMainWindow>
 
 class QAction;
+class QMenu;
 class QSortFilterProxyModel;
 class QTreeView;
+
+namespace ceazip::core {
+class Settings;
+}
 
 namespace ceazip::launcher {
 class TaskRunner;
@@ -25,7 +30,8 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    // settings must outlive the window.
+    explicit MainWindow(core::Settings &settings, QWidget *parent = nullptr);
 
     // Lists the archive at path with 7-Zip and shows its contents. The
     // listing runs in the background; when the archive's headers are
@@ -47,6 +53,9 @@ public:
 private:
     void createActions();
     void createMenus();
+    // Lists the built-in English and the language files found; choosing
+    // one saves it for the next start.
+    void createLanguageMenu(QMenu *menu);
     void createToolBar();
     void updateActions();
     void showAbout();
@@ -69,6 +78,7 @@ private:
     void runTask(const QString &title, const QStringList &arguments, const QString &outputFolder);
     QStringList selectedPaths() const;
 
+    core::Settings &m_settings;
     ArchiveModel *m_model = nullptr;
     QSortFilterProxyModel *m_proxy = nullptr;
     QTreeView *m_view = nullptr;

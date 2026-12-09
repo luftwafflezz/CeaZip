@@ -4,11 +4,17 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "MainWindow.h"
+#include "PeaZipTranslator.h"
+#include "Startup.h"
 
 #include "core/AppInfo.h"
+#include "core/LanguageFile.h"
+#include "core/PeaZipConf.h"
+#include "core/Settings.h"
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QStatusBar>
 
 int main(int argc, char *argv[])
 {
@@ -23,7 +29,21 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     parser.process(app);
 
-    ceazip::app::MainWindow window;
+    ceazip::core::Settings settings;
+    const bool imported =
+        ceazip::app::importPeaZipSettingsOnce(settings, ceazip::core::findPeaZipConf());
+
+    // Installed before any window exists, so every tr() text is translated.
+    const std::unique_ptr<ceazip::app::PeaZipTranslator> translator =
+        ceazip::app::translatorFor(settings.languageFile(), ceazip::core::languageFolders());
+    if (translator)
+        QCoreApplication::installTranslator(translator.get());
+
+    ceazip::app::MainWindow window(settings);
+    if (imported) {
+        window.statusBar()->showMessage(
+            QCoreApplication::translate("main", "Settings imported from PeaZip."));
+    }
     window.show();
     return QApplication::exec();
 }
