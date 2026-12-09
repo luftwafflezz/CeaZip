@@ -50,7 +50,7 @@ void MainWindow::showAbout()
 {
     const QString text =
         tr("<h3>CeaZip %1</h3>"
-           "<p>A cross-platform archive manager written in C++ with Qt.</p>"
+           "<p>An archive manager written in C++ with Qt.</p>"
            "<p>%2</p>"
            "<p>CeaZip is free software: you can redistribute it and/or modify it under "
            "the terms of the GNU Lesser General Public License, version 3 or (at your "

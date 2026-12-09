@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(CeaZip
     VERSION 0.1.0
-    DESCRIPTION "Cross-platform archive manager, a C++/Qt 6 translation of PeaZip"
+    DESCRIPTION "Archive manager for Linux, a C++/Qt 6 translation of PeaZip"
     HOMEPAGE_URL "https://github.com/luftwafflezz/CeaZip"
     LANGUAGES CXX)
 

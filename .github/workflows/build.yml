@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 #
-# CeaZip: build and test on Linux, Windows and macOS
+# CeaZip: build and test on Linux (the only target platform for now)
 # Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 name: Build
@@ -20,46 +20,33 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    name: Linux (${{ matrix.compiler }})
+    # Ubuntu 24.04 ships Qt 6.4, the oldest Qt CeaZip supports.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Distribution Qt (6.4 on Ubuntu 24.04): the oldest Qt we support.
-          - name: Linux (GCC, system Qt)
-            os: ubuntu-24.04
-            system-qt: true
-          - name: Windows (MSVC, Qt 6.8)
-            os: windows-latest
-          - name: macOS (Clang, Qt 6.8)
-            os: macos-latest
+          - compiler: GCC
+            cc: gcc
+            cxx: g++
+          - compiler: Clang
+            cc: clang
+            cxx: clang++
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install CMake and Ninja
-        uses: lukka/get-cmake@latest
-
-      - name: Install Qt and tools (Linux)
-        if: matrix.system-qt
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev
-
-      - name: Install Qt (Windows, macOS)
-        if: ${{ !matrix.system-qt }}
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.8.3'
-          cache: true
-
-      - name: Set up MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+            cmake ninja-build qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev
 
       - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release

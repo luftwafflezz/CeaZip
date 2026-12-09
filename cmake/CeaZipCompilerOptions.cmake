@@ -7,16 +7,10 @@
 # and Qt API restrictions.
 add_library(ceazip_options INTERFACE)
 
-if(MSVC)
-    target_compile_options(ceazip_options INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus)
-    if(CEAZIP_WARNINGS_AS_ERRORS)
-        target_compile_options(ceazip_options INTERFACE /WX)
-    endif()
-else()
-    target_compile_options(ceazip_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
-    if(CEAZIP_WARNINGS_AS_ERRORS)
-        target_compile_options(ceazip_options INTERFACE -Werror)
-    endif()
+# GCC and Clang (CeaZip targets Linux only for now).
+target_compile_options(ceazip_options INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
+if(CEAZIP_WARNINGS_AS_ERRORS)
+    target_compile_options(ceazip_options INTERFACE -Werror)
 endif()
 
 target_compile_definitions(ceazip_options INTERFACE
