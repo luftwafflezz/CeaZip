@@ -5,6 +5,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "core/DefaultTexts.h"
+#include "core/FileTypeTable.h"
 #include "core/PeaZipConfSchema.h"
 
 #include <QTest>
@@ -144,6 +145,44 @@ private slots:
         const auto duplicate = std::adjacent_find(keys.begin(), keys.end());
         QVERIFY2(duplicate == keys.end(),
                  duplicate == keys.end() ? "" : std::string(duplicate->second).c_str());
+    }
+
+    void fileTypeSpotChecks()
+    {
+        auto codeOf = [](std::string_view extension) {
+            for (const FileTypeEntry &entry : fileTypeTable()) {
+                if (entry.extension == extension)
+                    return entry.code;
+            }
+            return -2;
+        };
+        QCOMPARE(codeOf(".7z"), 0);
+        QCOMPARE(codeOf(".cbr"), 13);
+        QCOMPARE(codeOf(".tgz"), 2);
+        // Spread over several source lines in testext.
+        QCOMPARE(codeOf(".vsix"), 128);
+        QCOMPARE(codeOf(".iso"), 200);
+        QCOMPARE(codeOf(".docx"), 502);
+        QCOMPARE(codeOf(".zst"), 5002);
+        QCOMPARE(codeOf(".pea"), 10001);
+        // Special cases are handled in code, not in the table.
+        QCOMPARE(codeOf(".00"), -2);
+        QCOMPARE(codeOf(""), -2);
+    }
+
+    void fileTypesAreLowerCaseAndUnique()
+    {
+        std::vector<std::string_view> extensions;
+        for (const FileTypeEntry &entry : fileTypeTable()) {
+            QVERIFY2(entry.extension.starts_with('.'), entry.extension.data());
+            for (char c : entry.extension)
+                QVERIFY2(!(c >= 'A' && c <= 'Z'), entry.extension.data());
+            extensions.push_back(entry.extension);
+        }
+        // 239 extensions in testext at a0fcc32, besides ".00", "" and "[Content]".
+        QCOMPARE(extensions.size(), std::size_t(239));
+        std::sort(extensions.begin(), extensions.end());
+        QVERIFY(std::adjacent_find(extensions.begin(), extensions.end()) == extensions.end());
     }
 };
 

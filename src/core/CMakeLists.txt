@@ -14,6 +14,8 @@ add_library(ceazip_core STATIC
     StringUtils.cpp
     DefaultTexts.h
     DefaultTexts.cpp
+    FileTypeTable.h
+    FileTypeTable.cpp
     LanguageFile.h
     LanguageFile.cpp
     PeaZipConf.h
