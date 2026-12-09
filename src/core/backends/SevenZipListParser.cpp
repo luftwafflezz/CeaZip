@@ -24,6 +24,8 @@
 
 #include <QSet>
 
+#include <algorithm>
+
 namespace ceazip::core {
 
 namespace {
@@ -96,6 +98,27 @@ void collectTrailingErrors(const QList<QStringView> &lines, qsizetype begin,
 
 } // namespace
 
+QString sevenZipStreamItemName(const QString &archiveFileName)
+{
+    QString name = archiveFileName;
+    auto chopExtension = [&name]() {
+        const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+        const QString extension = dot > 0 ? name.mid(dot + 1).toLower() : QString();
+        if (dot > 0)
+            name.truncate(dot);
+        return extension;
+    };
+    const QString first = chopExtension();
+    // A volume number: the extension is the one before it.
+    const bool volume = !first.isEmpty()
+        && std::all_of(first.cbegin(), first.cend(), [](QChar c) { return c.isDigit(); });
+    const QString extension = volume ? chopExtension() : first;
+    if (extension == QLatin1String("tgz") || extension == QLatin1String("tbz")
+        || extension == QLatin1String("tbz2") || extension == QLatin1String("txz"))
+        name += QStringLiteral(".tar");
+    return name;
+}
+
 bool splitSevenZipField(QStringView line, QStringView *key, QStringView *value)
 {
     const qsizetype pos = line.indexOf(QLatin1StringView(" = "));
@@ -136,10 +159,28 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
     ArchiveEntry entry;
     bool inRecord = false;
 
+    // The archive's own path, from the header: names the item of formats
+    // that keep none (bzip2, xz, and gzip without a stored name), as its
+    // file name without the last extension.
+    QString streamName;
+    for (qsizetype h = headerStart + 1; headerStart >= 0 && h < itemsStart; ++h) {
+        QStringView key;
+        QStringView value;
+        // The last Path: split archives name their volumes first.
+        if (splitSevenZipField(lines.at(h), &key, &value) && key == QLatin1StringView("Path"))
+            streamName = sevenZipStreamItemName(archiveFileName(value.toString()));
+    }
+
     auto finishRecord = [&]() {
         if (!inRecord)
             return;
         inRecord = false;
+        if (entry.path.isEmpty() && !entry.isFolder && !streamName.isEmpty()) {
+            entry.path = streamName;
+            entry.name = streamName;
+            entry.extension = archiveFileExtension(streamName);
+            streamName.clear(); // One stream only.
+        }
         if (entry.name.isEmpty()) {
             entry = ArchiveEntry();
             return;

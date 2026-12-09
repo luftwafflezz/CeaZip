@@ -233,6 +233,24 @@ private slots:
         QCOMPARE(settings.importPeaZipConf(data, QStringLiteral("/p/conf.txt")), 0);
     }
 
+    void createChoicesRoundTrip()
+    {
+        {
+            Settings settings(m_path);
+            QCOMPARE(settings.createType(), ArchiveType::SevenZip);
+            QCOMPARE(settings.createLevel(), CompressionLevel::Normal);
+            QCOMPARE(settings.createMethod(), QString());
+            settings.setCreateType(ArchiveType::Xz);
+            settings.setCreateLevel(CompressionLevel::Store);
+            settings.setCreateMethod(QStringLiteral("PPMd"));
+            settings.sync();
+        }
+        Settings settings(m_path);
+        QCOMPARE(settings.createType(), ArchiveType::Xz);
+        QCOMPARE(settings.createLevel(), CompressionLevel::Store);
+        QCOMPARE(settings.createMethod(), QStringLiteral("PPMd"));
+    }
+
     void isNewUntilSomethingIsSaved()
     {
         {

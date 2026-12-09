@@ -6,6 +6,7 @@
 #include "MainWindow.h"
 
 #include "ArchiveModel.h"
+#include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "TaskDialog.h"
 
@@ -48,6 +49,8 @@
 #include <QTreeView>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace ceazip::app {
 
@@ -94,6 +97,11 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     m_address->setObjectName(QStringLiteral("addressBar"));
     connect(m_address, &QLineEdit::returnPressed, this, &MainWindow::onAddressEntered);
     connect(m_watcher, &QFileSystemWatcher::directoryChanged, this, &MainWindow::onFolderChanged);
+    // A file created by a task shows up later: select it then.
+    connect(m_diskModel, &QFileSystemModel::rowsInserted, this, [this]() {
+        if (!m_pendingSelect.isEmpty() && !location().isInArchive() && selectByName(m_pendingSelect))
+            m_pendingSelect.clear();
+    });
     connect(m_diskModel, &QFileSystemModel::directoryLoaded, this, [this](const QString &path) {
         if (!m_pendingSelect.isEmpty() && !location().isInArchive() && path == location().folder) {
             selectByName(m_pendingSelect);
@@ -360,7 +368,12 @@ void MainWindow::showDiskFolder(const QString &folder, const QString &select)
 {
     setListModel(m_diskModel);
     m_diskModel->setRootPath(folder);
-    m_view->setRootIndex(m_diskModel->index(folder));
+    const QModelIndex root = m_diskModel->index(folder);
+    if (m_view->rootIndex() != root) {
+        // What was selected in the folder left is not for this one.
+        m_view->selectionModel()->clear();
+        m_view->setRootIndex(root);
+    }
     if (!m_watcher->directories().isEmpty())
         m_watcher->removePaths(m_watcher->directories());
     m_watcher->addPath(folder);
@@ -610,7 +623,8 @@ void MainWindow::testArchive()
     if (archive.isEmpty() || !ensureContentsPassword())
         return;
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipTestArguments(archive), QString());
+            core::sevenZipTestArguments(archive), QString(),
+            core::sevenZipPasswordInput(m_password));
 }
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
@@ -631,7 +645,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         return;
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipExtractArguments(archive, options), options.outputDirectory);
+            core::sevenZipExtractArguments(archive, options), options.outputDirectory,
+            core::sevenZipPasswordInput(m_password));
 }
 
 bool MainWindow::askPassword(const QString &prompt, QString *password)
@@ -668,19 +683,63 @@ QString MainWindow::sevenZipProgram()
     return program;
 }
 
-void MainWindow::runTask(const QString &title, const QStringList &arguments,
-                         const QString &outputFolder)
+launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringList &arguments,
+                                          const QString &outputFolder, const QByteArray &input)
 {
     const QString program = sevenZipProgram();
     if (program.isEmpty())
-        return;
+        return nullptr;
     auto *runner = new launcher::TaskRunner;
     auto *dialog = new TaskDialog(title, runner, this);
     runner->setParent(dialog);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setOutputFolder(outputFolder);
     dialog->open();
-    runner->start(program, arguments, core::sevenZipPasswordInput(m_password));
+    runner->start(program, arguments, input);
+    return runner;
+}
+
+void MainWindow::createArchive()
+{
+    if (location().isInArchive() || m_view->model() != m_diskModel)
+        return;
+    QStringList inputs;
+    const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+    for (const QModelIndex &row : rows) {
+        if (row.parent() == m_view->rootIndex())
+            inputs << m_diskModel->filePath(row);
+    }
+    if (inputs.isEmpty()) {
+        statusBar()->showMessage(tr("Select the files and folders to add first."));
+        return;
+    }
+    // Found before asking anything.
+    if (sevenZipProgram().isEmpty())
+        return;
+    CreateArchiveDialog dialog(inputs, m_settings, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const QString archive = dialog.archivePath();
+    const core::SevenZipAddOptions options = dialog.options();
+    const QString folder = QFileInfo(archive).absolutePath();
+    // Split archives start with their first volume.
+    const QString created =
+        QFileInfo(archive).fileName() + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
+    launcher::TaskRunner *runner =
+        runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
+                core::sevenZipAddArguments(archive, dialog.inputs(), options), folder,
+                core::sevenZipAddPasswordInput(dialog.password()));
+    if (!runner)
+        return;
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, folder, created](const launcher::TaskResult &result) {
+                if (!result.succeeded() || location() != core::diskLocation(folder))
+                    return;
+                // Selected now, or once the list shows it.
+                m_pendingSelect = created;
+                if (selectByName(created))
+                    m_pendingSelect.clear();
+            });
 }
 
 QStringList MainWindow::selectedPaths() const
@@ -732,6 +791,13 @@ void MainWindow::createActions()
                                   tr("&Extract..."), this);
     m_extractAction->setShortcut(QKeySequence(tr("Ctrl+E")));
     connect(m_extractAction, &QAction::triggered, this, [this]() { chooseExtractFolder(false); });
+
+    // PeaZip's text.
+    m_addAction = new QAction(QIcon::fromTheme(QStringLiteral("archive-insert")),
+                              tr("Add to archive"), this);
+    m_addAction->setObjectName(QStringLiteral("addToArchive"));
+    m_addAction->setShortcut(QKeySequence::New);
+    connect(m_addAction, &QAction::triggered, this, &MainWindow::createArchive);
 
     m_extractSelectedAction = new QAction(tr("Extract &selected..."), this);
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
@@ -837,6 +903,7 @@ void MainWindow::createMenus()
 {
     QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
     fileMenu->addAction(m_openAction);
+    fileMenu->addAction(m_addAction);
     fileMenu->addSeparator();
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
@@ -907,6 +974,7 @@ void MainWindow::createToolBar()
     toolBar->setObjectName(QStringLiteral("archiveToolBar"));
     toolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolBar->addAction(m_openAction);
+    toolBar->addAction(m_addAction);
     toolBar->addAction(m_extractAction);
     toolBar->addAction(m_testAction);
 }
@@ -914,7 +982,15 @@ void MainWindow::createToolBar()
 void MainWindow::updateActions()
 {
     const bool inArchive = location().isInArchive();
-    const bool selection = m_view->selectionModel() && m_view->selectionModel()->hasSelection();
+    // Only rows of the folder shown count: a selection can outlive a move.
+    bool selection = false;
+    if (QItemSelectionModel *model = m_view->selectionModel()) {
+        const QModelIndexList rows = model->selectedRows();
+        selection = std::any_of(rows.cbegin(), rows.cend(), [this](const QModelIndex &row) {
+            return row.parent() == m_view->rootIndex();
+        });
+    }
+    m_addAction->setEnabled(!inArchive && selection);
     m_testAction->setEnabled(inArchive);
     m_extractAction->setEnabled(inArchive);
     m_extractSelectedAction->setEnabled(inArchive && selection);
