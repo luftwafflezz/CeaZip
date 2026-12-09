@@ -19,6 +19,12 @@ CeaZip needs:
   (and Test, for the unit tests)
 - Ninja is recommended but not required
 
+To run, CeaZip needs [7-Zip](https://www.7-zip.org/) (`7zz`, `7z` or `7za`),
+which does the archive work. CeaZip looks for it in this order: the
+program named by the `CEAZIP_7Z` environment variable, a `7z` folder next
+to the `ceazip` program, then `PATH`. The main window tests also use it,
+and are skipped when it is missing.
+
 Configure, build and run the tests:
 
 ```sh
@@ -41,25 +47,26 @@ Build options:
 On Debian or Ubuntu (24.04 or later):
 
 ```sh
-sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools
+sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools 7zip
 ```
 
 On Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel 7zip
 ```
 
 ### Source layout
 
 | Directory | Contents |
 |---|---|
-| `src/core/` | `ceazip_core` library: QtCore-only logic (no GUI code). |
-| `src/app/` | The `ceazip` Qt Widgets application. |
-| `tests/` | Qt Test unit tests, one per core module. |
+| `src/core/` | `ceazip_core` library: QtCore-only logic (no GUI code), including the 7-Zip command builder and output parser in `backends/`. |
+| `src/launcher/` | `ceazip_launcher` library: runs backend programs and reports their progress (QtCore only). |
+| `src/app/` | The `ceazip` Qt Widgets application (`ceazip_app` library plus `main.cpp`). |
+| `tests/` | Qt Test unit tests, one per module; `tests/data/` holds captured 7-Zip output. |
 | `cmake/` | Shared CMake settings (warnings, Qt defines). |
 
-More modules (`pea/`, `crypto/`, `launcher/`, `platform/`) are added as
+More modules (`pea/`, `crypto/`, `platform/`) are added as
 their translation starts; see the plan's "Target layout".
 
 ## License

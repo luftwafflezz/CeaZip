@@ -1,0 +1,69 @@
+
+7-Zip 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
+ 64-bit locale=en_GB.UTF-8 Threads:12 OPEN_MAX:1048576, ASM
+
+Scanning the drive for archives:
+1 file, 509 bytes (1 KiB)
+
+Listing archive: enc.zip
+
+--
+Path = enc.zip
+Type = zip
+Physical Size = 509
+
+----------
+Path = -dash%.txt
+Folder = -
+Size = 2
+Packed Size = 30
+Modified = 2026-12-09 12:21:10.1792624
+Created = 
+Accessed = 
+Attributes =  -rw-r--r--
+Encrypted = +
+Comment = 
+CRC = 
+Method = AES-256 Store
+Characteristics = NTFS WzAES : Encrypt
+Host OS = Unix
+Version = 51
+Volume Index = 0
+Offset = 0
+
+Path = dir
+Folder = +
+Size = 0
+Packed Size = 0
+Modified = 2026-12-09 12:21:10.1792624
+Created = 
+Accessed = 
+Attributes = D drwxr-xr-x
+Encrypted = -
+Comment = 
+CRC = 
+Method = Store
+Characteristics = NTFS
+Host OS = Unix
+Version = 20
+Volume Index = 0
+Offset = 81
+
+Path = dir/a.txt
+Folder = -
+Size = 3
+Packed Size = 31
+Modified = 2026-12-09 12:21:10.1792624
+Created = 
+Accessed = 
+Attributes =  -rw-r--r--
+Encrypted = +
+Comment = 
+CRC = 
+Method = AES-256 Store
+Characteristics = NTFS WzAES : Encrypt
+Host OS = Unix
+Version = 51
+Volume Index = 0
+Offset = 115
+
