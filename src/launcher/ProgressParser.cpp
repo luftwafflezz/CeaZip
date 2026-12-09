@@ -19,6 +19,8 @@
 
 #include "launcher/ProgressParser.h"
 
+#include <QString> // defines QStringView::toInt() inline
+
 namespace ceazip::launcher {
 
 namespace {
