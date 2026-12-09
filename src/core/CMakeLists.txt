@@ -18,6 +18,8 @@ add_library(ceazip_core STATIC
     PeaZipConf.cpp
     PeaZipConfSchema.h
     PeaZipConfSchema.cpp
+    Settings.h
+    Settings.cpp
     backends/ArchiveListing.h
     backends/SevenZipCommand.h
     backends/SevenZipCommand.cpp
