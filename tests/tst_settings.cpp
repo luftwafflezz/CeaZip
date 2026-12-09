@@ -223,6 +223,16 @@ private slots:
         QCOMPARE(settings.importVersion(), 3);
     }
 
+    void importCountsWhatItTakes()
+    {
+        Settings settings(m_path);
+        const PeaZipConfData data = confWith({{QStringLiteral("srec1"), QStringLiteral("/x/a.zip")},
+                                              {QStringLiteral("savehistory"), QStringLiteral("1")}});
+        QCOMPARE(settings.importPeaZipConf(data, QStringLiteral("/p/conf.txt")), 2);
+        // Imported already: nothing more is taken.
+        QCOMPARE(settings.importPeaZipConf(data, QStringLiteral("/p/conf.txt")), 0);
+    }
+
     void isNewUntilSomethingIsSaved()
     {
         {

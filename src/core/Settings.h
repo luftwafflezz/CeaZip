@@ -91,7 +91,8 @@ public:
     // import (sourcePath, the time, kImportVersion). Only settings newer
     // than importVersion() are taken, and only those CeaZip has no value
     // for yet; values that are missing or not valid are skipped.
-    void importPeaZipConf(const PeaZipConfData &data, const QString &sourcePath);
+    // Returns how many settings were taken.
+    int importPeaZipConf(const PeaZipConfData &data, const QString &sourcePath);
 
     // Writes pending changes to the file.
     void sync();

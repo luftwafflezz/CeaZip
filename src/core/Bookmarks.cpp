@@ -91,12 +91,12 @@ QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe,
     return list;
 }
 
-QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
-                                    const BrowseRule &canBrowse)
+std::optional<QList<Bookmark>> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
+                                                   const BrowseRule &canBrowse)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
-        return {};
+        return std::nullopt;
     return parsePeaZipBookmarks(QString::fromUtf8(file.readAll()), probe, canBrowse);
 }
 

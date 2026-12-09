@@ -24,7 +24,8 @@ class PeaZipTranslator;
 // start, and on later starts the settings CeaZip has learnt to import since
 // (see core::Settings::importVersion()), keeping values already set.
 // Nothing happens when peazipConfPath is empty or cannot be read; the
-// import is tried again on the next start. Returns true when it imported.
+// import is tried again on the next start. Returns true when it took any
+// setting or the bookmarks.
 bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPath);
 
 // Saves default bookmarks (home, then each of folders that exists, without

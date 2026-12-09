@@ -58,4 +58,21 @@ void NavigationHistory::goForward()
     m_current = m_forward.takeLast();
 }
 
+void NavigationHistory::dropBackTarget()
+{
+    if (!m_back.isEmpty())
+        m_back.removeLast();
+}
+
+void NavigationHistory::replaceCurrent(const Location &location)
+{
+    m_current = location;
+}
+
+void NavigationHistory::dropForwardTarget()
+{
+    if (!m_forward.isEmpty())
+        m_forward.removeLast();
+}
+
 } // namespace ceazip::core

@@ -75,6 +75,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     resize(960, 600);
     m_bookmarks = m_settings.bookmarks();
 
+    m_diskModel->setObjectName(QStringLiteral("diskModel"));
     m_diskModel->setReadOnly(true);
     m_proxy->setSourceModel(m_model);
     m_proxy->setSortRole(ArchiveModel::SortRole);
@@ -165,7 +166,7 @@ void MainWindow::navigate(const core::Location &location)
 
 void MainWindow::showTarget(const core::Target &target)
 {
-    go(target.location, Move::Visit, target.selected);
+    go(target.location, Move::Start, target.selected);
 }
 
 void MainWindow::goBack()
@@ -224,7 +225,7 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
         const bool shown = location().isInArchive() && location().archive == target.archive;
         if (shown || listingIsCurrent(target.archive)) {
             if (!m_model->tree().contains(target.folder)) {
-                refuse(tr("%1 was not found.").arg(core::addressText(target)));
+                refuse(tr("%1 was not found.").arg(core::addressText(target)), move, true);
                 return;
             }
             // Entering from outside: only the password the listing checked.
@@ -242,11 +243,12 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
 
     const QFileInfo info(target.folder);
     if (!info.isDir()) {
-        refuse(tr("%1 was not found.").arg(target.folder));
+        refuse(tr("%1 was not found.").arg(target.folder), move, true);
         return;
     }
     if (!info.isReadable() || !info.isExecutable()) {
-        refuse(tr("%1 cannot be opened: permission denied.").arg(target.folder));
+        // Kept in Back and Forward: permissions can be given back.
+        refuse(tr("%1 cannot be opened: permission denied.").arg(target.folder), move);
         return;
     }
     showDiskFolder(target.folder, select);
@@ -264,6 +266,13 @@ void MainWindow::commit(const core::Location &target, Move move)
         break;
     case Move::Forward:
         m_history.goForward();
+        break;
+    case Move::Stay:
+        // A refresh may land in a parent of a folder that is gone.
+        m_history.replaceCurrent(target);
+        break;
+    case Move::Start:
+        m_history = core::NavigationHistory(target);
         break;
     }
     m_address->setText(core::addressText(location()));
@@ -293,9 +302,34 @@ void MainWindow::setFlatView(bool flat)
         m_model->showFolder(location().folder);
 }
 
-void MainWindow::refuse(const QString &message)
+void MainWindow::refresh()
 {
+    const core::Location here = location();
+    if (here.isInArchive()) {
+        // Listed again even when the file looks unchanged (same time and
+        // size), with the password the last listing checked. m_listed stays
+        // as it is until the new listing replaces it.
+        cancelReading();
+        m_pending = PendingListing{nullptr, 0, here, Move::Stay, QString(), m_listed.password,
+                                   std::nullopt};
+        startListing();
+        return;
+    }
+    // QFileSystemModel ignores the folder it shows already: make it read
+    // the folder again, for disks that report no changes.
+    m_diskModel->setRootPath(QString());
+    go(here, Move::Stay);
+}
+
+void MainWindow::refuse(const QString &message, Move move, bool dropTarget)
+{
+    if (dropTarget && move == Move::Back)
+        m_history.dropBackTarget();
+    else if (dropTarget && move == Move::Forward)
+        m_history.dropForwardTarget();
     statusBar()->showMessage(message);
+    // A click in the folder tree may have moved its highlight.
+    syncTree();
     m_address->setText(core::addressText(location()));
     updateActions();
 }
@@ -336,6 +370,8 @@ void MainWindow::showDiskFolder(const QString &folder, const QString &select)
     m_pendingSelect = select;
     if (!select.isEmpty() && selectByName(select))
         m_pendingSelect.clear();
+    // "Reading..." of a cancelled listing, or the summary of an archive left.
+    statusBar()->clearMessage();
 }
 
 void MainWindow::showArchiveFolder(const core::Location &target, const QString &select,
@@ -503,21 +539,38 @@ void MainWindow::onListed(const launcher::TaskResult &result)
     if (!listing.valid) {
         const QString details =
             listing.errors.isEmpty() ? result.message : listing.errors.join(QLatin1Char('\n'));
+        const Move move = m_pending->move;
+        const QString archive = m_pending->target.archive;
         m_pending.reset();
-        refuse(tr("Could not open %1.").arg(name));
+        if (move == Move::Stay) {
+            // Refreshing an archive that is gone or broken: its old listing
+            // must not stay on screen as if it were current.
+            m_listed = ListedArchive{};
+            go(core::parent(core::archiveLocation(archive)), Move::Visit, name);
+        }
+        // Dropped from Back or Forward only when the file is gone, not for
+        // a failure of the moment (7-Zip failing, a file being written).
+        refuse(tr("Could not open %1.").arg(name), move, !QFileInfo(archive).isFile());
         QMessageBox::warning(this, tr("Cannot open archive"),
                              tr("%1 could not be opened.").arg(name) + QStringLiteral("\n\n")
                                  + details);
         return;
     }
 
-    const PendingListing done = *m_pending;
+    PendingListing done = *m_pending;
     m_pending.reset();
-    if (!core::ArchiveTree(listing).contains(done.target.folder)) {
-        refuse(tr("%1 was not found.").arg(core::addressText(done.target)));
+    core::ArchiveTree tree(listing);
+    if (done.move == Move::Stay) {
+        // Refreshing a folder removed from the archive: the nearest that
+        // is still there.
+        while (!tree.contains(done.target.folder))
+            done.target = core::parent(done.target);
+    }
+    if (!tree.contains(done.target.folder)) {
+        refuse(tr("%1 was not found.").arg(core::addressText(done.target)), done.move, true);
         return;
     }
-    m_model->setListing(listing);
+    m_model->setListing(listing, std::move(tree));
     const QFileInfo info(done.target.archive);
     m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.password};
     m_password = done.password;
@@ -711,6 +764,12 @@ void MainWindow::createActions()
     m_flatAction->setChecked(m_settings.archiveView() == core::ArchiveView::Flat);
     connect(m_flatAction, &QAction::toggled, this, &MainWindow::setFlatView);
 
+    m_refreshAction = new QAction(QIcon::fromTheme(QStringLiteral("view-refresh")), tr("Refresh"),
+                                  this);
+    m_refreshAction->setObjectName(QStringLiteral("refresh"));
+    m_refreshAction->setShortcut(QKeySequence::Refresh);
+    connect(m_refreshAction, &QAction::triggered, this, &MainWindow::refresh);
+
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
     m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
@@ -730,6 +789,7 @@ QWidget *MainWindow::createNavigationBar()
     bar->addAction(m_backAction);
     bar->addAction(m_forwardAction);
     bar->addAction(m_upAction);
+    bar->addAction(m_refreshAction);
     bar->addWidget(m_address);
     bar->addAction(m_flatAction);
     return bar;
@@ -786,6 +846,7 @@ void MainWindow::createMenus()
     goMenu->addAction(m_backAction);
     goMenu->addAction(m_forwardAction);
     goMenu->addAction(m_upAction);
+    goMenu->addAction(m_refreshAction);
     goMenu->addSeparator();
     goMenu->addAction(m_flatAction);
     goMenu->addSeparator();

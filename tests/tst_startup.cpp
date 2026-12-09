@@ -17,6 +17,8 @@
 #include <QSettings>
 #include <QTest>
 
+#include <unistd.h>
+
 using namespace ceazip;
 
 namespace {
@@ -69,11 +71,11 @@ private slots:
     void existingValuesAreKept()
     {
         // Settings saved before PeaZip was found: the import runs, but keeps
-        // what is set.
+        // what is set. This conf has nothing else, so nothing is reported.
         writePeaZipConf(m_confPath, QStringLiteral("it.txt"));
         core::Settings settings(m_settingsPath);
         settings.setLanguageFile(QStringLiteral("de.txt"));
-        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+        QVERIFY(!app::importPeaZipSettings(settings, m_confPath));
         QCOMPARE(settings.languageFile(), QStringLiteral("de.txt"));
         QCOMPARE(settings.importVersion(), core::Settings::kImportVersion);
     }
@@ -141,6 +143,40 @@ private slots:
         settings.setBookmarks({});
         QVERIFY(app::importPeaZipSettings(settings, m_confPath));
         QVERIFY(settings.bookmarks().isEmpty());
+    }
+
+    void upgradeWithNothingNewReportsNothing()
+    {
+        writePeaZipConf(m_confPath, QStringLiteral("default.txt"));
+        {
+            core::Settings settings(m_settingsPath);
+            QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+            settings.setBookmarks({});
+            settings.sync();
+        }
+        {
+            // As if imported by an older CeaZip that knew fewer settings.
+            QSettings old(m_settingsPath, QSettings::IniFormat);
+            old.setValue(QStringLiteral("import/version"), 2);
+        }
+        core::Settings settings(m_settingsPath);
+        QVERIFY(!app::importPeaZipSettings(settings, m_confPath));
+        QCOMPARE(settings.importVersion(), core::Settings::kImportVersion);
+    }
+
+    void unreadableBookmarksAreNotAnEmptyList()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root can read any file");
+        writePeaZipConf(m_confPath, QStringLiteral("default.txt"));
+        const QString bookmarks = m_dir->filePath(QStringLiteral("bookmarks.txt"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/peazip/bookmarks.txt"), bookmarks));
+        QVERIFY(QFile::setPermissions(bookmarks, QFileDevice::Permissions()));
+        core::Settings settings(m_settingsPath);
+        app::importPeaZipSettings(settings, m_confPath);
+        // Not saved as "no bookmarks": the defaults fill in instead.
+        QVERIFY(!settings.hasBookmarks());
+        QVERIFY(QFile::setPermissions(bookmarks, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
     }
 
     void defaultBookmarks()

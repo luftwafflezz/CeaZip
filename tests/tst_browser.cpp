@@ -373,8 +373,13 @@ private slots:
     void reenteringUsesCachedPassword()
     {
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<QInputDialog>([this, &asked](QInputDialog *dialog) {
             ++asked;
+            // Any later prompt is a failure: answer it so the test ends.
+            whenShown<QInputDialog>([&asked](QInputDialog *again) {
+                ++asked;
+                again->reject();
+            });
             dialog->setTextValue(QStringLiteral("pw"));
             dialog->accept();
         });
@@ -427,6 +432,156 @@ private slots:
         QVERIFY(QDir(home("doomed/inner")).removeRecursively());
         QTRY_COMPARE(m_window->location(), diskLocation(home("doomed")));
         QDir(home("doomed")).removeRecursively();
+    }
+
+    void refusedTreeClickKeepsTreeHere()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root can read any folder");
+        QTRY_VERIFY(treeModel()->index(home("locked")).isValid());
+        const QModelIndex locked = treeModel()->index(home("locked"));
+        tree()->setCurrentIndex(locked);
+        emit tree()->clicked(locked);
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QCOMPARE(tree()->currentIndex(), treeModel()->index(m_home));
+    }
+
+    void leavingArchiveClearsItsStatus()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!m_window->statusBar()->currentMessage().isEmpty());
+        m_window->goUp();
+        QCOMPARE(m_window->statusBar()->currentMessage(), QString());
+    }
+
+    void cancelledReadingClearsItsStatus()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QVERIFY(m_window->isReading());
+        m_window->navigate(diskLocation(home("folder")));
+        QCOMPARE(m_window->location(), diskLocation(home("folder")));
+        QVERIFY(!m_window->statusBar()->currentMessage().startsWith(QStringLiteral("Reading")));
+    }
+
+    void startPlaceHasNoBack()
+    {
+        m_window->showTarget(core::Target{diskLocation(home("folder")), QString()});
+        QCOMPARE(m_window->location(), diskLocation(home("folder")));
+        QVERIFY(!m_window->findChild<QAction *>(QStringLiteral("back"))->isEnabled());
+    }
+
+    void backSkipsDeletedPlace()
+    {
+        QVERIFY(QDir().mkpath(home("gone")));
+        m_window->navigate(diskLocation(home("folder")));
+        m_window->navigate(diskLocation(home("gone")));
+        m_window->navigate(diskLocation(m_home));
+        QVERIFY(QDir().rmdir(home("gone")));
+        m_window->goBack();
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        m_window->goBack();
+        QCOMPARE(m_window->location(), diskLocation(home("folder")));
+    }
+
+    void refreshReadsArchiveAgain()
+    {
+        QVERIFY(QFile::copy(home("plain.7z"), home("refreshing.7z")));
+        m_window->openArchive(home("refreshing.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("refreshing.7z")));
+        sevenZip({QStringLiteral("a"), home("refreshing.7z"),
+                  m_tmp.filePath(QStringLiteral("src/new.txt"))});
+        auto *refresh = m_window->findChild<QAction *>(QStringLiteral("refresh"));
+        QVERIFY(refresh);
+        QCOMPARE(refresh->shortcut(), QKeySequence(QKeySequence::Refresh));
+        refresh->trigger();
+        QTRY_VERIFY(names().contains(QStringLiteral("new.txt")));
+        QCOMPARE(m_window->location(), archiveLocation(home("refreshing.7z")));
+        // Refreshing is no move: Back still leads home.
+        m_window->goBack();
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QFile::remove(home("refreshing.7z"));
+    }
+
+    void refreshRereadsFolderWithoutChangeNotices()
+    {
+        // As on network shares, where the disk reports no changes.
+        auto *disk = m_window->findChild<QFileSystemModel *>(QStringLiteral("diskModel"));
+        QVERIFY(disk);
+        disk->setOption(QFileSystemModel::DontWatchForChanges);
+        m_window->navigate(diskLocation(home("folder")));
+        QTRY_VERIFY(names().contains(QStringLiteral("inner")));
+        writeFile(home("folder/late.txt"), "late\n");
+        QTest::qWait(200);
+        QVERIFY(!names().contains(QStringLiteral("late.txt")));
+        m_window->findChild<QAction *>(QStringLiteral("refresh"))->trigger();
+        QTRY_VERIFY(names().contains(QStringLiteral("late.txt")));
+        QFile::remove(home("folder/late.txt"));
+    }
+
+    void refreshKeepsPassword()
+    {
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
+        auto *refresh = m_window->findChild<QAction *>(QStringLiteral("refresh"));
+        refresh->trigger();
+        refresh->trigger(); // Twice, the first still reading.
+        QTRY_VERIFY(!m_window->isReading());
+        QCOMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
+        QCOMPARE(asked, 1);
+    }
+
+    void refreshOfDeletedArchiveLeavesIt()
+    {
+        QVERIFY(QFile::copy(home("plain.7z"), home("vanishing.7z")));
+        m_window->openArchive(home("vanishing.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("vanishing.7z")));
+        QVERIFY(QFile::remove(home("vanishing.7z")));
+        whenShown<QMessageBox>([](QMessageBox *box) { box->accept(); });
+        m_window->findChild<QAction *>(QStringLiteral("refresh"))->trigger();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(!names().contains(QStringLiteral("b.txt")));
+    }
+
+    void refreshAfterFolderRemovedFromArchive()
+    {
+        QVERIFY(QFile::copy(home("plain.7z"), home("shrinking.7z")));
+        m_window->openArchive(home("shrinking.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("shrinking.7z")));
+        m_window->navigate(archiveLocation(home("shrinking.7z"), QStringLiteral("dir")));
+        sevenZip({QStringLiteral("d"), home("shrinking.7z"), QStringLiteral("dir")});
+        m_window->findChild<QAction *>(QStringLiteral("refresh"))->trigger();
+        // The nearest folder that is still there.
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("shrinking.7z")));
+        QTRY_COMPARE(names(), QStringList{"b.txt"});
+        QFile::remove(home("shrinking.7z"));
+    }
+
+    void backKeepsArchiveThatFailedToOpen()
+    {
+        // A failure that is not about the place (here a damaged file, as
+        // while it is still being written) does not drop it from Back.
+        QVERIFY(QFile::copy(home("plain.7z"), home("flaky.7z")));
+        m_window->openArchive(home("flaky.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("flaky.7z")));
+        m_window->goUp();
+        QVERIFY(QFile::rename(home("flaky.7z"), home("flaky.good")));
+        writeFile(home("flaky.7z"), "not yet\n");
+        whenShown<QMessageBox>([](QMessageBox *box) { box->accept(); });
+        m_window->goBack();
+        QTRY_VERIFY(!m_window->isReading());
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(QFile::remove(home("flaky.7z")));
+        QVERIFY(QFile::rename(home("flaky.good"), home("flaky.7z")));
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("flaky.7z")));
+        QFile::remove(home("flaky.7z"));
     }
 
     void sidePanelHasFolderTree()
@@ -615,6 +770,50 @@ private slots:
         QVERIFY(m_settings->recentFolders().isEmpty());
         QCOMPARE(historyList()->topLevelItem(0)->childCount(), 0);
         QCOMPARE(historyList()->topLevelItem(1)->childCount(), 0);
+    }
+
+    void noBookmarkUsesWithoutHistory()
+    {
+        // As PeaZip: use counts and dates are history data.
+        m_window->findChild<QAction *>(QStringLiteral("saveHistory"))->setChecked(false);
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("addBookmark");
+        activate(bookmarkList(), bookmarkList()->topLevelItem(0));
+        QCOMPARE(m_settings->bookmarks().first().uses, 0);
+        QVERIFY(!m_settings->bookmarks().first().lastUsed.isValid());
+    }
+
+    void historyHidesPlacesThatAreGone()
+    {
+        QVERIFY(QDir().mkpath(home("passing")));
+        m_window->navigate(diskLocation(home("passing")));
+        m_window->navigate(diskLocation(m_home));
+        QVERIFY(QDir().rmdir(home("passing")));
+        m_window->navigate(diskLocation(home("folder")));
+        QTreeWidgetItem *folders = historyList()->topLevelItem(1);
+        for (int i = 0; i < folders->childCount(); ++i)
+            QVERIFY(folders->child(i)->toolTip(0) != home("passing"));
+    }
+
+    void bookmarkMenuOnlyOverBookmarks()
+    {
+        trigger("addBookmark");
+        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(0);
+        bool shown = false;
+        bool offersRemove = false;
+        whenShown<QMenu>([&](QMenu *menu) {
+            shown = true;
+            for (QAction *action : menu->actions())
+                offersRemove |= action->objectName() == QStringLiteral("removeBookmark");
+            menu->close();
+        });
+        const QRect item = bookmarkList()->visualItemRect(bookmarkList()->topLevelItem(0));
+        emit bookmarkList()->customContextMenuRequested(item.bottomLeft() + QPoint(5, 40));
+        QTest::qWait(100);
+        QVERIFY(!shown);
+        emit bookmarkList()->customContextMenuRequested(item.center());
+        QTRY_VERIFY(shown);
+        QVERIFY(offersRemove);
     }
 
     void historyCanBeSwitchedOff()
