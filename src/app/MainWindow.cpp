@@ -40,7 +40,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -71,6 +73,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
 {
     setWindowTitle(core::applicationName());
     resize(960, 600);
+    m_bookmarks = m_settings.bookmarks();
 
     m_diskModel->setReadOnly(true);
     m_proxy->setSourceModel(m_model);
@@ -98,6 +101,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
 
     createActions();
+    createPlaceActions();
     createMenus();
     createToolBar();
 
@@ -212,7 +216,8 @@ bool MainWindow::browsePackages() const
     return m_settings.browsePackages();
 }
 
-void MainWindow::go(const core::Location &target, Move move, const QString &select)
+void MainWindow::go(const core::Location &target, Move move, const QString &select,
+                    std::optional<bool> flat)
 {
     cancelReading();
     if (target.isInArchive()) {
@@ -226,11 +231,11 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
             // Moving inside keeps one typed for Extract or Test.
             if (!shown)
                 m_password = m_listed.password;
-            showArchiveFolder(target, select);
+            showArchiveFolder(target, select, flat);
             commit(target, move);
             return;
         }
-        m_pending = PendingListing{nullptr, 0, target, move, select, QString()};
+        m_pending = PendingListing{nullptr, 0, target, move, select, QString(), flat};
         startListing();
         return;
     }
@@ -264,6 +269,7 @@ void MainWindow::commit(const core::Location &target, Move move)
     m_address->setText(core::addressText(location()));
     syncTree();
     updateActions();
+    recordHistory();
 }
 
 void MainWindow::syncTree()
@@ -332,14 +338,20 @@ void MainWindow::showDiskFolder(const QString &folder, const QString &select)
         m_pendingSelect.clear();
 }
 
-void MainWindow::showArchiveFolder(const core::Location &target, const QString &select)
+void MainWindow::showArchiveFolder(const core::Location &target, const QString &select,
+                                   std::optional<bool> flat)
 {
+    if (flat) {
+        // Not through setFlatView(): that saves the default.
+        const QSignalBlocker blocker(m_flatAction);
+        m_flatAction->setChecked(*flat);
+    }
     setListModel(m_proxy);
     m_view->setRootIndex(QModelIndex());
     if (!m_watcher->directories().isEmpty())
         m_watcher->removePaths(m_watcher->directories());
     m_pendingSelect.clear();
-    if (m_settings.archiveView() == core::ArchiveView::Flat) {
+    if (m_flatAction->isChecked()) {
         // Flat rows are the same in every folder: no rebuild when moving.
         if (!m_model->isFlat())
             m_model->showFlat();
@@ -509,7 +521,7 @@ void MainWindow::onListed(const launcher::TaskResult &result)
     const QFileInfo info(done.target.archive);
     m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.password};
     m_password = done.password;
-    showArchiveFolder(done.target, done.select);
+    showArchiveFolder(done.target, done.select, done.flat);
     commit(done.target, done.move);
 }
 
@@ -729,9 +741,12 @@ QWidget *MainWindow::createSidePanel()
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    // PeaZip's side bar groups, in its order; Filesystem first shown.
     m_sideSelector->setObjectName(QStringLiteral("sidePanelSelector"));
-    m_sideSelector->addItem(tr("Filesystem"));
+    m_sideSelector->addItems({tr("Bookmarks"), tr("Filesystem"), tr("History")});
     layout->addWidget(m_sideSelector);
+    m_sidePages = new QStackedWidget(panel);
+    layout->addWidget(m_sidePages);
 
     m_treeModel->setReadOnly(true);
     m_treeModel->setFilter(QDir::Dirs | QDir::NoDotAndDotDot);
@@ -747,7 +762,14 @@ QWidget *MainWindow::createSidePanel()
     };
     connect(m_tree, &QTreeView::clicked, this, openFolder);
     connect(m_tree, &QTreeView::activated, this, openFolder);
-    layout->addWidget(m_tree);
+
+    m_sidePages->addWidget(createBookmarkList());
+    m_sidePages->addWidget(m_tree);
+    m_sidePages->addWidget(createHistoryList());
+    connect(m_sideSelector, &QComboBox::currentIndexChanged, m_sidePages,
+            &QStackedWidget::setCurrentIndex);
+    m_sideSelector->setCurrentIndex(1);
+    m_sidePages->setCurrentIndex(1);
     return panel;
 }
 
@@ -766,6 +788,12 @@ void MainWindow::createMenus()
     goMenu->addAction(m_upAction);
     goMenu->addSeparator();
     goMenu->addAction(m_flatAction);
+    goMenu->addSeparator();
+    goMenu->addAction(m_clearHistoryAction);
+
+    m_bookmarksMenu = menuBar()->addMenu(tr("&Bookmarks"));
+    m_bookmarksMenu->setObjectName(QStringLiteral("bookmarksMenu"));
+    connect(m_bookmarksMenu, &QMenu::aboutToShow, this, &MainWindow::fillBookmarksMenu);
 
     QMenu *archiveMenu = menuBar()->addMenu(tr("&Archive"));
     archiveMenu->addAction(m_testAction);
@@ -774,6 +802,7 @@ void MainWindow::createMenus()
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
+    optionsMenu->addAction(m_saveHistoryAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));

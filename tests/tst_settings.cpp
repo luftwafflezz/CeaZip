@@ -3,6 +3,7 @@
 // CeaZip: tests for core/Settings
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "core/Bookmarks.h"
 #include "core/PeaZipConf.h"
 #include "core/Settings.h"
 
@@ -109,7 +110,7 @@ private slots:
         QCOMPARE(settings.importVersion(), 0);
         settings.importPeaZipConf(confWith({}), QStringLiteral("/p/conf.txt"));
         QCOMPARE(settings.importVersion(), Settings::kImportVersion);
-        QCOMPARE(Settings::kImportVersion, 2);
+        QCOMPARE(Settings::kImportVersion, 3);
     }
 
     void olderImportGetsNewKeys()
@@ -131,7 +132,7 @@ private slots:
         // Version 1 keys are not imported again, even when unset.
         QCOMPARE(settings.overwritePolicy(), OverwritePolicy::Skip);
         QVERIFY(!settings.browsePackages());
-        QCOMPARE(settings.importVersion(), 2);
+        QCOMPARE(settings.importVersion(), 3);
     }
 
     void setValuesAreKept()
@@ -145,6 +146,81 @@ private slots:
         settings.importPeaZipConf(confWith({{QStringLiteral("forcebrowse"), QStringLiteral("0")}}),
                                   QStringLiteral("/p/conf.txt"));
         QVERIFY(settings.browsePackages());
+    }
+
+    void bookmarksRoundTrip()
+    {
+        Bookmark home;
+        home.location = diskLocation(QStringLiteral("/home/u"));
+        home.uses = 3;
+        home.lastUsed = QDateTime(QDate(2026, 12, 9), QTime(10, 11, 12));
+        home.created = QDateTime(QDate(2025, 1, 2), QTime(3, 4, 5));
+        Bookmark photos;
+        photos.location = archiveLocation(QStringLiteral("/home/u/a.zip"), QStringLiteral("docs/img"));
+        photos.flat = true;
+        photos.description = QStringLiteral("Photos");
+        {
+            Settings settings(m_path);
+            QVERIFY(!settings.hasBookmarks());
+            QVERIFY(settings.bookmarks().isEmpty());
+            settings.setBookmarks({home, photos});
+            settings.sync();
+        }
+        Settings settings(m_path);
+        QVERIFY(settings.hasBookmarks());
+        const QList<Bookmark> list = settings.bookmarks();
+        QCOMPARE(list.size(), 2);
+        QCOMPARE(list[0].location, home.location);
+        QCOMPARE(list[0].uses, 3);
+        QCOMPARE(list[0].lastUsed, home.lastUsed);
+        QCOMPARE(list[0].created, home.created);
+        QCOMPARE(list[1].location, photos.location);
+        QVERIFY(list[1].flat);
+        QCOMPARE(list[1].description, QStringLiteral("Photos"));
+    }
+
+    void emptyBookmarkListIsKept()
+    {
+        {
+            Settings settings(m_path);
+            settings.setBookmarks({});
+            settings.sync();
+        }
+        // Removing every bookmark is not the same as never having any.
+        QVERIFY(Settings(m_path).hasBookmarks());
+    }
+
+    void historyRoundTrip()
+    {
+        {
+            Settings settings(m_path);
+            QVERIFY(settings.saveHistory());
+            QVERIFY(settings.recentArchives().isEmpty());
+            settings.setRecentArchives({QStringLiteral("/a.zip"), QStringLiteral("/b.7z")});
+            settings.setRecentFolders({QStringLiteral("/home/u")});
+            settings.setSaveHistory(false);
+            settings.sync();
+        }
+        Settings settings(m_path);
+        QCOMPARE(settings.recentArchives(), (QStringList{"/a.zip", "/b.7z"}));
+        QCOMPARE(settings.recentFolders(), QStringList{"/home/u"});
+        QVERIFY(!settings.saveHistory());
+    }
+
+    void importsHistory()
+    {
+        Settings settings(m_path);
+        settings.importPeaZipConf(confWith({{QStringLiteral("srec1"), QStringLiteral("/x/a.zip")},
+                                            {QStringLiteral("srec2"), QString()},
+                                            {QStringLiteral("srec3"), QStringLiteral("relative.zip")},
+                                            {QStringLiteral("srec4"), QStringLiteral("/x/b.7z")},
+                                            {QStringLiteral("srecf1"), QStringLiteral("/x/")},
+                                            {QStringLiteral("savehistory"), QStringLiteral("0")}}),
+                                  QStringLiteral("/p/conf.txt"));
+        QCOMPARE(settings.recentArchives(), (QStringList{"/x/a.zip", "/x/b.7z"}));
+        QCOMPARE(settings.recentFolders(), QStringList{"/x"});
+        QVERIFY(!settings.saveHistory());
+        QCOMPARE(settings.importVersion(), 3);
     }
 
     void isNewUntilSomethingIsSaved()

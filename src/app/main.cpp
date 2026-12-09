@@ -14,6 +14,8 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
+#include <QStandardPaths>
 #include <QStatusBar>
 
 int main(int argc, char *argv[])
@@ -35,6 +37,15 @@ int main(int argc, char *argv[])
     ceazip::core::Settings settings;
     const bool imported =
         ceazip::app::importPeaZipSettings(settings, ceazip::core::findPeaZipConf());
+
+    ceazip::app::ensureDefaultBookmarks(
+        settings, QDir::homePath(),
+        {QStandardPaths::writableLocation(QStandardPaths::DesktopLocation),
+         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+         QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+         QStandardPaths::writableLocation(QStandardPaths::MusicLocation),
+         QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+         QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)});
 
     // Installed before any window exists, so every tr() text is translated.
     const std::unique_ptr<ceazip::app::PeaZipTranslator> translator =

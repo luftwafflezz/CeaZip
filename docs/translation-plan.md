@@ -157,9 +157,7 @@ maps LCL controls to Qt widgets as a starting point.
    listing parser; a minimal window that opens an archive, lists it, tests it
    and extracts it.
 4. **File and archive browser.** The main window's browser, address bar,
-   bookmarks and history. (The browser, address bar, back, forward, up,
-   side panel folder tree and flat view: done. Bookmarks and history,
-   with their import from PeaZip: next.)
+   bookmarks and history. (Done.)
 5. **Creating archives.** Add panel, compression options and presets, the
    other backends one at a time, script export.
 6. **PEA and file tools.** Decide the crypto question (below), then

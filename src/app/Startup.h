@@ -27,6 +27,11 @@ class PeaZipTranslator;
 // import is tried again on the next start. Returns true when it imported.
 bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPath);
 
+// Saves default bookmarks (home, then each of folders that exists, without
+// duplicates) when no bookmark list was ever saved; PeaZip's autobookmarks.
+void ensureDefaultBookmarks(core::Settings &settings, const QString &home,
+                            const QStringList &folders);
+
 // Where the browser starts: the folder or archive named by the first
 // positional command-line argument (relative to the working folder),
 // through core::parseAddress(); the home folder when there is none. A
