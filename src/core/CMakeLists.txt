@@ -22,6 +22,8 @@ add_library(ceazip_core STATIC
     Location.cpp
     NavigationHistory.h
     NavigationHistory.cpp
+    ArchiveTree.h
+    ArchiveTree.cpp
     LanguageFile.h
     LanguageFile.cpp
     PeaZipConf.h
