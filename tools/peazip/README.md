@@ -34,3 +34,16 @@ How it reads the Pascal:
 - **Checks.** The script stops without writing anything when the reader
   and the writer disagree on the number of lines, a blank or label line is
   stored in a variable, or a text line is not a plain quoted string.
+
+## Translations
+
+`import_translations.py` copies PeaZip's language files
+(`res/share/lang/*.txt`) into `lang/`, unchanged, and writes
+`lang/CREDITS.md` from each file's header:
+
+```sh
+python3 -I tools/peazip/import_translations.py /path/to/PeaZip --revision <short commit>
+```
+
+`tst_languagefile` checks that every shipped file parses and keeps its
+translator credit.

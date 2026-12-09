@@ -11,7 +11,8 @@ function(ceazip_add_test name)
     qt_add_executable(${name} ${name}.cpp ${ARG_SOURCES})
     target_link_libraries(${name} PRIVATE Qt6::Test CeaZip::Core ceazip_options ${ARG_LIBRARIES})
     # Captured backend output used as test input.
-    target_compile_definitions(${name} PRIVATE CEAZIP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    target_compile_definitions(${name} PRIVATE CEAZIP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+                                               CEAZIP_LANG_DIR="${PROJECT_SOURCE_DIR}/lang")
     add_test(NAME ${name} COMMAND ${name})
     # GUI-free platform so tests also run on headless CI machines.
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
