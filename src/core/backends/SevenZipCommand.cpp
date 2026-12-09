@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: command lines for listing, testing and extracting with 7-Zip
+//
+// Translated to C++/Qt 6 from PeaZip's peach.pas
+// (https://github.com/peazip/PeaZip, revision a0fcc32).
+//
+// Original work: (C) Copyright 2006 Giorgio Tani
+// Translation and modifications: Copyright (C) 2026 _luftwaffle and CeaZip contributors
+//
+// This file is a modified version of the original: it was translated from
+// Free Pascal/Lazarus to C++ starting on 2026-12-09. Later changes are
+// recorded in the Git history.
+//
+// This library is free software; you can redistribute it and/or modify it
+// under the terms of the GNU Lesser General Public License as published by
+// the Free Software Foundation; either version 3 of the License, or (at
+// your option) any later version. See LICENSE and NOTICE for details.
+
+#include "core/backends/SevenZipCommand.h"
+
+#include <QDir>
+
+namespace ceazip::core {
+
+namespace {
+
+QString overwriteSwitch(OverwritePolicy policy)
+{
+    switch (policy) {
+    case OverwritePolicy::Skip:
+        return QStringLiteral("-aos");
+    case OverwritePolicy::RenameExtracted:
+        return QStringLiteral("-aou");
+    case OverwritePolicy::RenameExisting:
+        return QStringLiteral("-aot");
+    case OverwritePolicy::Overwrite:
+        return QStringLiteral("-aoa");
+    }
+    return QStringLiteral("-aos");
+}
+
+} // namespace
+
+QStringList sevenZipListArguments(const QString &archive)
+{
+    // listun7z_do(): "7z l -slt -bb0 -bse0 -bsp0 <archive>" (the -scc
+    // charset switch it adds is for Windows consoles). CeaZip keeps error
+    // messages (no -bse0) on stderr so it can show them.
+    QStringList args{QStringLiteral("l")};
+    args << QStringLiteral("-slt") << QStringLiteral("-bb0") << QStringLiteral("-bsp0")
+         << QStringLiteral("--") << archive;
+    return args;
+}
+
+QStringList sevenZipTestArguments(const QString &archive)
+{
+    // compose_un7z_cl(), mode 'test': verbose log, errors in the log,
+    // progress on stderr.
+    QStringList args{QStringLiteral("t"), QStringLiteral("-bb1"), QStringLiteral("-bse1"),
+                     QStringLiteral("-bsp2")};
+    args << QStringLiteral("--") << archive;
+    return args;
+}
+
+QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtractOptions &options)
+{
+    // compose_un7z_cl(), modes 'ext' and 'neutral': function, overwrite
+    // policy, output folder, log switches, an -i! filter for each selected
+    // item, then the archive.
+    QStringList args{options.keepPaths ? QStringLiteral("x") : QStringLiteral("e"),
+                     overwriteSwitch(options.overwrite)};
+    if (!options.outputDirectory.isEmpty()) {
+        QString out = QDir::cleanPath(options.outputDirectory);
+        // notrailingsep(): drop a trailing separator, but keep "/" whole.
+        while (out.size() > 1 && out.endsWith(QLatin1Char('/')))
+            out.chop(1);
+        args << QStringLiteral("-o") + out;
+    }
+    args << QStringLiteral("-bb1") << QStringLiteral("-bse1") << QStringLiteral("-bsp2");
+    for (const QString &item : options.items)
+        args << QStringLiteral("-i!") + item;
+    args << QStringLiteral("--") << archive;
+    return args;
+}
+
+QByteArray sevenZipPasswordInput(const QString &password)
+{
+    const QString pw = password.isEmpty() ? QStringLiteral("default") : password;
+    return pw.toUtf8() + '\n';
+}
+
+bool sevenZipOutputReportsWrongPassword(const QString &output)
+{
+    return output.contains(QLatin1StringView("Wrong password"), Qt::CaseInsensitive)
+        || output.contains(QLatin1StringView("Cannot open encrypted archive"), Qt::CaseInsensitive);
+}
+
+} // namespace ceazip::core

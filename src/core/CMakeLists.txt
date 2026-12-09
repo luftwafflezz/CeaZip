@@ -8,6 +8,17 @@ configure_file(BuildInfo.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/core/BuildIn
 add_library(ceazip_core STATIC
     AppInfo.h
     AppInfo.cpp
+    PathUtils.h
+    PathUtils.cpp
+    StringUtils.h
+    StringUtils.cpp
+    backends/ArchiveListing.h
+    backends/SevenZipCommand.h
+    backends/SevenZipCommand.cpp
+    backends/SevenZipListParser.h
+    backends/SevenZipListParser.cpp
+    backends/SevenZipLocator.h
+    backends/SevenZipLocator.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/generated/core/BuildInfo.h
 )
 add_library(CeaZip::Core ALIAS ceazip_core)
