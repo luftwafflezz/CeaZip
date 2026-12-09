@@ -16,6 +16,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QComboBox;
 class QFileSystemModel;
 class QFileSystemWatcher;
 class QLineEdit;
@@ -113,6 +114,12 @@ private:
     void createLanguageMenu(QMenu *menu);
     void createToolBar();
     QWidget *createNavigationBar();
+    // The side panel: a selector (bookmarks and history join it later) over
+    // a folder tree of the disk.
+    QWidget *createSidePanel();
+    // Shows the folder of the location (or of the archive) in the tree.
+    void syncTree();
+    void setFlatView(bool flat);
     void updateActions();
     void showAbout();
 
@@ -159,6 +166,9 @@ private:
     QTreeView *m_view = nullptr;
     QLineEdit *m_address = nullptr;
     QFileSystemWatcher *m_watcher = nullptr;
+    QFileSystemModel *m_treeModel = nullptr;
+    QTreeView *m_tree = nullptr;
+    QComboBox *m_sideSelector = nullptr;
 
     core::NavigationHistory m_history;
     std::optional<PendingListing> m_pending;
@@ -174,6 +184,8 @@ private:
     QAction *m_backAction = nullptr;
     QAction *m_forwardAction = nullptr;
     QAction *m_upAction = nullptr;
+    QAction *m_flatAction = nullptr;
+    QAction *m_browsePackagesAction = nullptr;
 };
 
 } // namespace ceazip::app

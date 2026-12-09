@@ -6,9 +6,11 @@
 #include "app/PeaZipTranslator.h"
 #include "app/Startup.h"
 
+#include "core/Location.h"
 #include "core/PeaZipConfSchema.h"
 #include "core/Settings.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -123,6 +125,57 @@ private slots:
     {
         QVERIFY(!app::translatorFor(QStringLiteral("zz.txt"), {kFirst, kSecond}));
         QVERIFY(!app::translatorFor(QStringLiteral("bad.txt"), {kSecond}));
+    }
+
+    void startTarget_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        QTest::addColumn<QString>("archive"); // relative to the test folder
+        QTest::addColumn<QString>("folder");  // inside the archive, or relative to the test folder
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<bool>("message");
+
+        QTest::newRow("nothing: home") << QStringList() << "" << "<home>" << "" << false;
+        QTest::newRow("folder") << QStringList{"<dir>/sub"} << "" << "sub" << "" << false;
+        QTest::newRow("archive") << QStringList{"<dir>/a.zip"} << "a.zip" << "" << "" << false;
+        QTest::newRow("plain file") << QStringList{"<dir>/notes.txt"} << "" << "" << "notes.txt"
+                                    << false;
+        QTest::newRow("relative") << QStringList{"sub"} << "" << "sub" << "" << false;
+        QTest::newRow("missing: home") << QStringList{"<dir>/missing"} << "" << "<home>" << ""
+                                       << true;
+    }
+
+    void startTarget()
+    {
+        QFETCH(QStringList, arguments);
+        QFETCH(QString, archive);
+        QFETCH(QString, folder);
+        QFETCH(QString, selected);
+        QFETCH(bool, message);
+
+        const QString dir = m_dir->path();
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/sub")));
+        for (const char *name : {"/a.zip", "/notes.txt"}) {
+            QFile file(dir + QLatin1String(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        for (QString &argument : arguments)
+            argument.replace(QStringLiteral("<dir>"), dir);
+        const QString savedCurrent = QDir::currentPath();
+        QDir::setCurrent(dir);
+        core::Settings settings(m_settingsPath);
+        QString shown;
+        const core::Target target = app::startTarget(arguments, settings, &shown);
+        QDir::setCurrent(savedCurrent);
+
+        const core::Location expected = !archive.isEmpty()
+            ? core::archiveLocation(dir + QLatin1Char('/') + archive, folder)
+            : folder == QStringLiteral("<home>")
+                ? core::diskLocation(QDir::homePath())
+                : core::diskLocation(folder.isEmpty() ? dir : dir + QLatin1Char('/') + folder);
+        QCOMPARE(target.location, expected);
+        QCOMPARE(target.selected, selected);
+        QCOMPARE(!shown.isEmpty(), message);
     }
 
 private:

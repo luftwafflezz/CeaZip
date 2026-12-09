@@ -7,10 +7,12 @@
 
 #include "PeaZipTranslator.h"
 
+#include "core/FileTypes.h"
 #include "core/LanguageFile.h"
 #include "core/PeaZipConf.h"
 #include "core/Settings.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 
@@ -26,6 +28,25 @@ bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPat
     settings.importPeaZipConf(data, peazipConfPath);
     settings.sync();
     return true;
+}
+
+core::Target startTarget(const QStringList &positionalArguments, const core::Settings &settings,
+                         QString *message)
+{
+    const core::Target home{core::diskLocation(QDir::homePath()), QString()};
+    if (positionalArguments.isEmpty())
+        return home;
+    const QString given = positionalArguments.first();
+    const std::optional<core::Target> target = core::parseAddress(
+        QFileInfo(given).absoluteFilePath(), QDir::homePath(), core::probeDisk,
+        [&settings](const QString &path) {
+            return core::canBrowse(path, settings.browsePackages());
+        });
+    if (target)
+        return *target;
+    if (message)
+        *message = QCoreApplication::translate("Startup", "%1 was not found.").arg(given);
+    return home;
 }
 
 std::unique_ptr<PeaZipTranslator> translatorFor(const QString &languageFile,

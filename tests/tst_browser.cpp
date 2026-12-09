@@ -10,7 +10,9 @@
 #include "core/backends/SevenZipLocator.h"
 
 #include <QAction>
+#include <QComboBox>
 #include <QDesktopServices>
+#include <QFileSystemModel>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLineEdit>
@@ -66,6 +68,7 @@ private slots:
         QVERIFY(QDir().mkpath(m_home + QStringLiteral("/folder/inner")));
         writeFile(m_home + QStringLiteral("/notes.txt"), "notes\n");
         writeFile(m_home + QStringLiteral("/x.pea"), "not really PEA\n");
+        writeFile(m_home + QStringLiteral("/disc.iso"), "not really a disc image\n");
         const QString src = m_tmp.filePath(QStringLiteral("src"));
         writeFile(src + QStringLiteral("/dir/a.txt"), "hello\n");
         writeFile(src + QStringLiteral("/dir/c d.txt"), "spaces\n");
@@ -369,7 +372,100 @@ private slots:
         QDir(home("doomed")).removeRecursively();
     }
 
+    void sidePanelHasFolderTree()
+    {
+        auto *selector = m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"));
+        QVERIFY(selector);
+        QCOMPARE(selector->count(), 1);
+        QCOMPARE(selector->itemText(0), QStringLiteral("Filesystem"));
+        QVERIFY(tree());
+    }
+
+    void treeFollowsLocation()
+    {
+        m_window->navigate(diskLocation(home("folder/inner")));
+        QTRY_COMPARE(treeModel()->filePath(tree()->currentIndex()), home("folder/inner"));
+        // Inside an archive, the tree shows the archive's folder.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTRY_COMPARE(treeModel()->filePath(tree()->currentIndex()), m_home);
+    }
+
+    void clickingTreeNavigates()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        const QModelIndex folder = treeModel()->index(home("folder"));
+        QVERIFY(folder.isValid());
+        emit tree()->clicked(folder);
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+    }
+
+    void flatToggleKeepsLocation()
+    {
+        QVERIFY(!action("flatView")->isEnabled());
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QVERIFY(action("flatView")->isEnabled());
+        QVERIFY(!action("flatView")->isChecked());
+
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"b.txt", "dir", "dir/a.txt", "dir/c d.txt"}));
+        QCOMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QCOMPARE(core::Settings(m_settings->fileName()).archiveView(), core::ArchiveView::Flat);
+        // Not a history step: back goes to where we were before "dir".
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->goForward();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Browse);
+    }
+
+    void activatingFolderInFlatViewBrowsesIt()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        action("flatView")->trigger();
+        QVERIFY(action("flatView")->isChecked());
+        QCOMPARE(names().size(), 4);
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QVERIFY(!action("flatView")->isChecked());
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Browse);
+    }
+
+    void browsePackagesOption()
+    {
+        QVERIFY(action("browsePackages")->isChecked());
+        action("browsePackages")->trigger();
+        QVERIFY(!action("browsePackages")->isChecked());
+        QVERIFY(!core::Settings(m_settings->fileName()).browsePackages());
+        // A disc image is now opened with the desktop's application.
+        activate(QStringLiteral("disc.iso"));
+        QCOMPARE(m_desktop.urls, QList<QUrl>{QUrl::fromLocalFile(home("disc.iso"))});
+        QVERIFY(!m_window->isReading());
+    }
+
 private:
+    QTreeView *tree() const
+    {
+        auto *found = m_window->findChild<QTreeView *>(QStringLiteral("folderTree"));
+        if (!found)
+            qFatal("no folder tree");
+        return found;
+    }
+
+    QFileSystemModel *treeModel() const
+    {
+        return qobject_cast<QFileSystemModel *>(tree()->model());
+    }
+
     QString home(const QString &relative) const { return m_home + QLatin1Char('/') + relative; }
 
     // Names in the list, in the order shown.

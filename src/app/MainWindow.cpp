@@ -24,6 +24,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -39,6 +40,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QShortcut>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -62,6 +64,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     , m_view(new QTreeView(this))
     , m_address(new QLineEdit(this))
     , m_watcher(new QFileSystemWatcher(this))
+    , m_treeModel(new QFileSystemModel(this))
+    , m_tree(new QTreeView(this))
+    , m_sideSelector(new QComboBox(this))
     , m_history(core::diskLocation(QDir::homePath()))
 {
     setWindowTitle(core::applicationName());
@@ -96,13 +101,19 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     createMenus();
     createToolBar();
 
-    auto *central = new QWidget(this);
-    auto *layout = new QVBoxLayout(central);
+    auto *browser = new QWidget(this);
+    auto *layout = new QVBoxLayout(browser);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(createNavigationBar());
     layout->addWidget(m_view);
-    setCentralWidget(central);
+
+    auto *splitter = new QSplitter(this);
+    splitter->addWidget(createSidePanel());
+    splitter->addWidget(browser);
+    splitter->setStretchFactor(1, 1);
+    splitter->setSizes({220, 740});
+    setCentralWidget(splitter);
 
     // Up with Backspace only in the list, so the address bar keeps it.
     auto *upKey = new QShortcut(QKeySequence(Qt::Key_Backspace), m_view);
@@ -124,6 +135,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
 
     showDiskFolder(location().folder, QString());
     m_address->setText(core::addressText(location()));
+    syncTree();
     updateActions();
 }
 
@@ -239,7 +251,29 @@ void MainWindow::commit(const core::Location &target, Move move)
         break;
     }
     m_address->setText(core::addressText(location()));
+    syncTree();
     updateActions();
+}
+
+void MainWindow::syncTree()
+{
+    const core::Location here = location();
+    const QString folder = here.isInArchive() ? QFileInfo(here.archive).path() : here.folder;
+    const QModelIndex index = m_treeModel->index(folder);
+    m_tree->setCurrentIndex(index);
+    m_tree->scrollTo(index);
+}
+
+void MainWindow::setFlatView(bool flat)
+{
+    m_settings.setArchiveView(flat ? core::ArchiveView::Flat : core::ArchiveView::Browse);
+    m_settings.sync();
+    if (m_view->model() != m_proxy)
+        return;
+    if (flat)
+        m_model->showFlat();
+    else
+        m_model->showFolder(location().folder);
 }
 
 void MainWindow::refuse(const QString &message)
@@ -327,8 +361,12 @@ void MainWindow::activate(const QModelIndex &index)
     if (m_view->model() == m_proxy) {
         const core::ArchiveEntry &entry = m_model->entry(m_proxy->mapToSource(index).row());
         if (entry.isFolder) {
-            go(core::archiveLocation(location().archive, core::ArchiveTree::normalized(entry.path)),
-               Move::Visit);
+            const core::Location target =
+                core::archiveLocation(location().archive, core::ArchiveTree::normalized(entry.path));
+            // A folder in the flat view: browse it.
+            if (m_model->isFlat())
+                m_flatAction->setChecked(false);
+            go(target, Move::Visit);
         } else {
             statusBar()->showMessage(tr("Extract %1 to open it.").arg(entry.name));
         }
@@ -629,6 +667,26 @@ void MainWindow::createActions()
     m_upAction->setObjectName(QStringLiteral("up"));
     m_upAction->setShortcut(QKeySequence(tr("Alt+Up")));
     connect(m_upAction, &QAction::triggered, this, &MainWindow::goUp);
+
+    // PeaZip's texts and key (F6) for the flat view.
+    m_flatAction = new QAction(QIcon::fromTheme(QStringLiteral("view-list-details")),
+                               tr("Flat view"), this);
+    m_flatAction->setObjectName(QStringLiteral("flatView"));
+    m_flatAction->setToolTip(tr("Toggle browse / flat view (show all)"));
+    m_flatAction->setShortcut(QKeySequence(Qt::Key_F6));
+    m_flatAction->setCheckable(true);
+    m_flatAction->setChecked(m_settings.archiveView() == core::ArchiveView::Flat);
+    connect(m_flatAction, &QAction::toggled, this, &MainWindow::setFlatView);
+
+    m_browsePackagesAction = new QAction(
+        tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
+    m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
+    m_browsePackagesAction->setCheckable(true);
+    m_browsePackagesAction->setChecked(m_settings.browsePackages());
+    connect(m_browsePackagesAction, &QAction::toggled, this, [this](bool browse) {
+        m_settings.setBrowsePackages(browse);
+        m_settings.sync();
+    });
 }
 
 QWidget *MainWindow::createNavigationBar()
@@ -640,7 +698,36 @@ QWidget *MainWindow::createNavigationBar()
     bar->addAction(m_forwardAction);
     bar->addAction(m_upAction);
     bar->addWidget(m_address);
+    bar->addAction(m_flatAction);
     return bar;
+}
+
+QWidget *MainWindow::createSidePanel()
+{
+    auto *panel = new QWidget(this);
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    m_sideSelector->setObjectName(QStringLiteral("sidePanelSelector"));
+    m_sideSelector->addItem(tr("Filesystem"));
+    layout->addWidget(m_sideSelector);
+
+    m_treeModel->setReadOnly(true);
+    m_treeModel->setFilter(QDir::Dirs | QDir::NoDotAndDotDot);
+    m_treeModel->setRootPath(QStringLiteral("/"));
+    m_tree->setObjectName(QStringLiteral("folderTree"));
+    m_tree->setModel(m_treeModel);
+    m_tree->setHeaderHidden(true);
+    for (int column = 1; column < m_treeModel->columnCount(); ++column)
+        m_tree->hideColumn(column);
+    auto openFolder = [this](const QModelIndex &index) {
+        if (index.isValid())
+            go(core::diskLocation(m_treeModel->filePath(index)), Move::Visit);
+    };
+    connect(m_tree, &QTreeView::clicked, this, openFolder);
+    connect(m_tree, &QTreeView::activated, this, openFolder);
+    layout->addWidget(m_tree);
+    return panel;
 }
 
 void MainWindow::createMenus()
@@ -656,6 +743,8 @@ void MainWindow::createMenus()
     goMenu->addAction(m_backAction);
     goMenu->addAction(m_forwardAction);
     goMenu->addAction(m_upAction);
+    goMenu->addSeparator();
+    goMenu->addAction(m_flatAction);
 
     QMenu *archiveMenu = menuBar()->addMenu(tr("&Archive"));
     archiveMenu->addAction(m_testAction);
@@ -663,6 +752,7 @@ void MainWindow::createMenus()
     archiveMenu->addAction(m_extractSelectedAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
+    optionsMenu->addAction(m_browsePackagesAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
@@ -720,6 +810,7 @@ void MainWindow::updateActions()
     m_backAction->setEnabled(m_history.backTarget().has_value());
     m_forwardAction->setEnabled(m_history.forwardTarget().has_value());
     m_upAction->setEnabled(core::parent(location()) != location());
+    m_flatAction->setEnabled(inArchive);
 }
 
 void MainWindow::showAbout()
