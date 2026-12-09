@@ -134,6 +134,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
 
     showDiskFolder(location().folder, QString());
+    // By name, ascending (the header's default is descending). The header
+    // keeps this when the list switches between disk and archive.
+    m_view->sortByColumn(0, Qt::AscendingOrder);
     m_address->setText(core::addressText(location()));
     syncTree();
     updateActions();
@@ -334,6 +337,8 @@ void MainWindow::showArchiveFolder(const core::Location &target, const QString &
     setWindowTitle(QStringLiteral("%1 - %2").arg(QFileInfo(target.archive).fileName(),
                                                  core::applicationName()));
     showListingStatus(m_model->listing());
+    for (int column = 1; column < m_proxy->columnCount(); ++column)
+        m_view->resizeColumnToContents(column);
     if (!select.isEmpty())
         selectByName(select);
 }

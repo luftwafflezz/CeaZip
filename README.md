@@ -56,12 +56,35 @@ On Fedora:
 sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel 7zip
 ```
 
+### Using CeaZip
+
+CeaZip opens on your home folder, or on the folder or archive given on
+the command line (`ceazip ~/Downloads/photos.zip`). Like PeaZip, it
+browses folders and archives in one list:
+
+- Double-click a folder to enter it, and an archive to look inside it as
+  if it were a folder. Other files open with your desktop's application.
+- *Back*, *Forward* and *Up* (Alt+Left, Alt+Right, Alt+Up or Backspace)
+  move around; the address bar takes a path to go to (Ctrl+L), including
+  a folder inside an archive (`~/photos.zip/2026/summer`).
+- The side panel shows the folder tree of the disk.
+- Inside an archive, *Flat view* (F6) lists every item with its path
+  instead of one folder at a time. Extract, Extract selected and Test act
+  on the archive shown.
+- Packages and disk images (`.deb`, `.iso`...) are browsed as archives
+  unless *Options > Browse non-canonical archive types* is turned off.
+  Archives that need a program other than 7-Zip (PEA, ZPAQ, FreeArc...)
+  cannot be opened yet.
+
 ### Settings and languages
 
 CeaZip keeps its settings in `~/.config/CeaZip/CeaZip.conf`. The first
 time it starts, it imports what it can use from PeaZip's settings
 (`~/.config/peazip/conf.txt`), if PeaZip has been used on the machine:
-for now the language and what extraction does with existing files.
+for now the language, what extraction does with existing files, whether
+packages and disk images are browsed, and the browse or flat view. When
+a newer CeaZip learns to import more settings, it imports just those on
+its next start, keeping any value already set.
 
 CeaZip's interface is in English. It can show other languages using
 PeaZip's language files, chosen under *Options > Language* (the change

@@ -125,6 +125,19 @@ private slots:
         QCOMPARE(m_address->text(), m_home);
     }
 
+    void listsFoldersFirstByName()
+    {
+        // Folders first, then files, by name, on disk and in archives.
+        QTRY_COMPARE(names(), (QStringList{"folder", "locked", "disc.iso", "hidden.7z",
+                                           "notes.txt", "plain.7z", "x.pea"}));
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QCOMPARE(names(), (QStringList{"dir", "b.txt"}));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        QTRY_COMPARE(names().first(), QStringLiteral("folder"));
+    }
+
     void entersFolder()
     {
         activate(QStringLiteral("folder"));
