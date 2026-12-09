@@ -29,6 +29,11 @@ public:
     // Folder to offer opening when the task succeeds (extraction output).
     void setOutputFolder(const QString &folder);
 
+    // Escape and the window's close button end here. While the task runs
+    // they stop it instead of hiding the dialog, so a task never goes on
+    // unseen; the dialog closes once the task has ended.
+    void reject() override;
+
 private:
     void onProgress(int percent);
     void onOutput(const QString &text);

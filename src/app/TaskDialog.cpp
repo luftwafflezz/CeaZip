@@ -60,6 +60,16 @@ void TaskDialog::setOutputFolder(const QString &folder)
     m_outputFolder = folder;
 }
 
+void TaskDialog::reject()
+{
+    if (m_runner->isRunning()) {
+        m_status->setText(tr("Stopping..."));
+        m_runner->stop();
+        return;
+    }
+    QDialog::reject();
+}
+
 void TaskDialog::onProgress(int percent)
 {
     m_progress->setRange(0, 100);

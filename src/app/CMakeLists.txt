@@ -3,8 +3,8 @@
 # CeaZip: Qt Widgets application
 # Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
-qt_add_executable(ceazip
-    main.cpp
+# Everything but main() goes in a library, so tests can use the widgets.
+add_library(ceazip_app STATIC
     MainWindow.h
     MainWindow.cpp
     ArchiveModel.h
@@ -12,11 +12,20 @@ qt_add_executable(ceazip
     TaskDialog.h
     TaskDialog.cpp
 )
+add_library(CeaZip::App ALIAS ceazip_app)
+
+target_link_libraries(ceazip_app
+    PUBLIC
+        CeaZip::Core
+        CeaZip::Launcher
+        Qt6::Widgets
+    PRIVATE ceazip_options
+)
+
+qt_add_executable(ceazip main.cpp)
 
 target_link_libraries(ceazip PRIVATE
-    CeaZip::Core
-    CeaZip::Launcher
-    Qt6::Widgets
+    CeaZip::App
     ceazip_options
 )
 
