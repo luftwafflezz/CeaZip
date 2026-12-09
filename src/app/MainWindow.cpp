@@ -50,6 +50,8 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace ceazip::app {
 
 QStringList openArchiveFilters()
@@ -366,7 +368,12 @@ void MainWindow::showDiskFolder(const QString &folder, const QString &select)
 {
     setListModel(m_diskModel);
     m_diskModel->setRootPath(folder);
-    m_view->setRootIndex(m_diskModel->index(folder));
+    const QModelIndex root = m_diskModel->index(folder);
+    if (m_view->rootIndex() != root) {
+        // What was selected in the folder left is not for this one.
+        m_view->selectionModel()->clear();
+        m_view->setRootIndex(root);
+    }
     if (!m_watcher->directories().isEmpty())
         m_watcher->removePaths(m_watcher->directories());
     m_watcher->addPath(folder);
@@ -616,7 +623,8 @@ void MainWindow::testArchive()
     if (archive.isEmpty() || !ensureContentsPassword())
         return;
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipTestArguments(archive), QString(), m_password);
+            core::sevenZipTestArguments(archive), QString(),
+            core::sevenZipPasswordInput(m_password));
 }
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
@@ -637,7 +645,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         return;
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipExtractArguments(archive, options), options.outputDirectory, m_password);
+            core::sevenZipExtractArguments(archive, options), options.outputDirectory,
+            core::sevenZipPasswordInput(m_password));
 }
 
 bool MainWindow::askPassword(const QString &prompt, QString *password)
@@ -675,7 +684,7 @@ QString MainWindow::sevenZipProgram()
 }
 
 launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringList &arguments,
-                                          const QString &outputFolder, const QString &password)
+                                          const QString &outputFolder, const QByteArray &input)
 {
     const QString program = sevenZipProgram();
     if (program.isEmpty())
@@ -686,7 +695,7 @@ launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringLis
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setOutputFolder(outputFolder);
     dialog->open();
-    runner->start(program, arguments, core::sevenZipPasswordInput(password));
+    runner->start(program, arguments, input);
     return runner;
 }
 
@@ -696,12 +705,17 @@ void MainWindow::createArchive()
         return;
     QStringList inputs;
     const QModelIndexList rows = m_view->selectionModel()->selectedRows();
-    for (const QModelIndex &row : rows)
-        inputs << m_diskModel->filePath(row);
+    for (const QModelIndex &row : rows) {
+        if (row.parent() == m_view->rootIndex())
+            inputs << m_diskModel->filePath(row);
+    }
     if (inputs.isEmpty()) {
         statusBar()->showMessage(tr("Select the files and folders to add first."));
         return;
     }
+    // Found before asking anything.
+    if (sevenZipProgram().isEmpty())
+        return;
     CreateArchiveDialog dialog(inputs, m_settings, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
@@ -714,7 +728,7 @@ void MainWindow::createArchive()
     launcher::TaskRunner *runner =
         runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
                 core::sevenZipAddArguments(archive, dialog.inputs(), options), folder,
-                dialog.password());
+                core::sevenZipAddPasswordInput(dialog.password()));
     if (!runner)
         return;
     connect(runner, &launcher::TaskRunner::finished, this,
@@ -968,7 +982,14 @@ void MainWindow::createToolBar()
 void MainWindow::updateActions()
 {
     const bool inArchive = location().isInArchive();
-    const bool selection = m_view->selectionModel() && m_view->selectionModel()->hasSelection();
+    // Only rows of the folder shown count: a selection can outlive a move.
+    bool selection = false;
+    if (QItemSelectionModel *model = m_view->selectionModel()) {
+        const QModelIndexList rows = model->selectedRows();
+        selection = std::any_of(rows.cbegin(), rows.cend(), [this](const QModelIndex &row) {
+            return row.parent() == m_view->rootIndex();
+        });
+    }
     m_addAction->setEnabled(!inArchive && selection);
     m_testAction->setEnabled(inArchive);
     m_extractAction->setEnabled(inArchive);

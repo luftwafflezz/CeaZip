@@ -150,6 +150,27 @@ private slots:
         QCOMPARE(listing.fileCount, 1);
     }
 
+    void streamItemNames_data()
+    {
+        QTest::addColumn<QString>("archive");
+        QTest::addColumn<QString>("item");
+        QTest::newRow("bz2") << "notes.txt.bz2" << "notes.txt";
+        QTest::newRow("xz") << "data.xz" << "data";
+        QTest::newRow("txz") << "t.txz" << "t.tar";
+        QTest::newRow("tbz2") << "t.tbz2" << "t.tar";
+        QTest::newRow("tbz") << "t.tbz" << "t.tar";
+        QTest::newRow("tgz") << "t.tgz" << "t.tar";
+        QTest::newRow("volume") << "v.xz.001" << "v";
+        QTest::newRow("no extension") << "stream" << "stream";
+    }
+
+    void streamItemNames()
+    {
+        QFETCH(QString, archive);
+        QFETCH(QString, item);
+        QCOMPARE(sevenZipStreamItemName(archive), item);
+    }
+
     void windowsLineEndings()
     {
         QString text = readData("list-7z.txt");

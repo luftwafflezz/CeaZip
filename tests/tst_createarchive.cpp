@@ -115,6 +115,32 @@ private slots:
         QVERIFY(!add->isEnabled());
         select({QStringLiteral("notes.txt")});
         QVERIFY(add->isEnabled());
+        // Not inside an archive.
+        createWith([](app::CreateArchiveDialog *) {});
+        m_window->openArchive(path("notes.7z"));
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(path("notes.7z")));
+        QVERIFY(!add->isEnabled());
+    }
+
+    void selectionOfAnotherFolderIsNotUsed()
+    {
+        select({QStringLiteral("notes.txt")});
+        m_window->navigate(diskLocation(path("docs")));
+        QTRY_VERIFY(names().contains(QStringLiteral("a.txt")));
+        QVERIFY(!addAction()->isEnabled());
+        QVERIFY(m_view->selectionModel()->selectedRows().isEmpty());
+    }
+
+    void linksAreStoredAsLinks()
+    {
+        QVERIFY(QFile::link(QStringLiteral(".."), path("docs/up")));
+        select({QStringLiteral("docs")});
+        createWith([](app::CreateArchiveDialog *) {});
+        // Not followed: the archive holds the link, not the tree above it.
+        const QStringList contents = list(path("docs.7z"));
+        QVERIFY(contents.contains(QStringLiteral("docs/up")));
+        QVERIFY(!contents.contains(QStringLiteral("docs/up/notes.txt")));
+        QVERIFY(contents.size() < 10);
     }
 
     void createsEachType_data()
@@ -271,9 +297,13 @@ private:
         addAction()->trigger();
         QTRY_VERIFY(shown);
         QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
-        const QString text = visibleTaskDialog()->findChild<QLabel *>()->text();
+        QStringList texts;
+        for (const QLabel *label : visibleTaskDialog()->findChildren<QLabel *>())
+            texts << label->text();
         closeTaskDialog();
-        QVERIFY2(!text.contains(QStringLiteral("fail"), Qt::CaseInsensitive), qPrintable(text));
+        // Warnings count too: the task must have ended well.
+        QVERIFY2(texts.join(QLatin1Char('\n')).contains(QStringLiteral("successfully")),
+                 qPrintable(texts.join(QLatin1Char('\n'))));
     }
 
     QString run(const QStringList &arguments) const

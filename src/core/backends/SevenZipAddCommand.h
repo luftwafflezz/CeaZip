@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -53,6 +54,14 @@ struct SevenZipAddOptions
 // docs/superpowers/specs/2026-12-09-create-archives-design.md.
 QStringList sevenZipAddArguments(const QString &archive, const QStringList &inputs,
                                  const SevenZipAddOptions &options);
+
+// Standard input for creating an encrypted archive: the password twice,
+// as p7zip asks for it again to verify (7-Zip 21 and later ask once).
+QByteArray sevenZipAddPasswordInput(const QString &password);
+
+// name without a trailing extension of type's (case ignored), so "backup.zip"
+// does not become "backup.zip.zip".
+QString withoutArchiveExtension(const QString &name, ArchiveType type);
 
 // The methods offered for type, default first; empty when it has no
 // choice.

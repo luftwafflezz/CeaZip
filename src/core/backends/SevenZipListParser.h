@@ -37,6 +37,12 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output);
 // Listing from a finished "7z l -slt" run. Parses the standard output and
 // adds the errors 7z wrote to standard error (where it reports archives it
 // cannot open), and sets needsPassword when the password was the problem.
+// The item 7-Zip names in an archive of a single stream that keeps no
+// name (bzip2, xz...): the archive's file name without its extension,
+// and without a volume number (".001"); ".tgz", ".tbz", ".tbz2", ".txz"
+// give "<name>.tar".
+QString sevenZipStreamItemName(const QString &archiveFileName);
+
 ArchiveListing sevenZipListingFromRun(const QString &output, const QString &errorOutput);
 
 // Splits a "Key = Value" line. Returns false for lines that are not

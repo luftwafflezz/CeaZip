@@ -145,11 +145,10 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_volumeSize->setValue(100);
     m_volumeUnit = new QComboBox(this);
     m_volumeUnit->setObjectName(QStringLiteral("volumeUnit"));
-    m_volumeUnit->addItem(QStringLiteral("B"), qint64(1));
     m_volumeUnit->addItem(QStringLiteral("KB"), qint64(1024));
     m_volumeUnit->addItem(QStringLiteral("MB"), qint64(1024) * 1024);
     m_volumeUnit->addItem(QStringLiteral("GB"), qint64(1024) * 1024 * 1024);
-    m_volumeUnit->setCurrentIndex(2);
+    m_volumeUnit->setCurrentIndex(1); // MB
     auto *splitRow = new QHBoxLayout;
     splitRow->addWidget(m_split, 1);
     splitRow->addWidget(m_volumeSize);
@@ -183,8 +182,11 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     layout->addWidget(m_problem);
     layout->addWidget(buttons);
 
-    // The last choices.
-    m_type->setCurrentIndex(m_type->findData(int(m_settings.createType())));
+    // The last choices; 7z when the last type cannot take these inputs.
+    ArchiveType remembered = m_settings.createType();
+    if (core::takesSingleFile(remembered) && (inputs.size() != 1 || isFolder(inputs.first())))
+        remembered = ArchiveType::SevenZip;
+    m_type->setCurrentIndex(m_type->findData(int(remembered)));
     m_level->setCurrentIndex(int(m_settings.createLevel()));
     onTypeChanged();
     const int method = m_method->findText(m_settings.createMethod());
@@ -231,8 +233,10 @@ void CreateArchiveDialog::updateEnabled()
     m_method->setEnabled(m_method->count() > 0);
     m_solid->setEnabled(t == ArchiveType::SevenZip);
     const bool encrypt = core::canEncrypt(t);
-    m_password->setEnabled(encrypt);
-    m_confirmPassword->setEnabled(encrypt);
+    // Left enabled with text, so a password the type cannot keep can be
+    // cleared.
+    m_password->setEnabled(encrypt || !m_password->text().isEmpty());
+    m_confirmPassword->setEnabled(encrypt || !m_confirmPassword->text().isEmpty());
     m_encryptNames->setEnabled(t == ArchiveType::SevenZip);
     m_zipAes->setEnabled(t == ArchiveType::Zip);
     const bool custom = m_split->currentIndex() == kCustomSplit;
@@ -242,8 +246,8 @@ void CreateArchiveDialog::updateEnabled()
 
 QString CreateArchiveDialog::archivePath() const
 {
-    const QString name = m_folder->text() + QLatin1Char('/') + m_name->text()
-        + core::archiveExtension(type());
+    const QString name = m_folder->text() + QLatin1Char('/')
+        + core::withoutArchiveExtension(m_name->text(), type()) + core::archiveExtension(type());
     return core::uniqueArchivePath(QDir::cleanPath(name), m_split->currentIndex() != kNoSplit,
                                    [](const QString &path) { return QFileInfo::exists(path); });
 }
@@ -285,8 +289,13 @@ QString CreateArchiveDialog::problem() const
     if (core::takesSingleFile(type()) && (m_inputs.size() != 1 || isFolder(m_inputs.first())))
         return tr("The %1 type compresses a single file; choose 7z, zip or tar for several items.")
             .arg(typeName(type()));
+    if (!core::canEncrypt(type()) && !m_password->text().isEmpty())
+        return tr("The %1 type cannot keep a password: choose 7z or zip, or clear the password.")
+            .arg(typeName(type()));
     if (password() != (core::canEncrypt(type()) ? m_confirmPassword->text() : QString()))
         return tr("The passwords do not match.");
+    if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password().isEmpty())
+        return tr("Enter a password to encrypt the file names.");
     return QString();
 }
 

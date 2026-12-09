@@ -163,6 +163,43 @@ private slots:
         QCOMPARE(dialog.options().volumeSize, 3LL * 1024 * 1024);
     }
 
+    void rememberedSingleFileTypeFallsBack()
+    {
+        m_settings->setCreateType(ArchiveType::Xz);
+        app::CreateArchiveDialog several({path("notes.txt"), path("b.txt")}, *m_settings);
+        QCOMPARE(child<QComboBox>(several, "type")->currentText(), QStringLiteral("7z"));
+        app::CreateArchiveDialog one({path("notes.txt")}, *m_settings);
+        QCOMPARE(child<QComboBox>(one, "type")->currentText(), QStringLiteral("xz"));
+    }
+
+    void nameTypedWithItsExtension()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zip"));
+        child<QLineEdit>(dialog, "name")->setText(QStringLiteral("backup.zip"));
+        QCOMPARE(dialog.archivePath(), path("backup.zip"));
+    }
+
+    void passwordTheTypeCannotKeep()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("tar"));
+        QVERIFY(dialog.problem().contains(QStringLiteral("password")));
+    }
+
+    void volumesHaveAMinimum()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QComboBox>(dialog, "split")->setCurrentIndex(1);
+        auto *unit = child<QComboBox>(dialog, "volumeUnit");
+        QCOMPARE(unit->findText(QStringLiteral("B")), -1);
+        child<QSpinBox>(dialog, "volumeSize")->setValue(0);
+        unit->setCurrentText(QStringLiteral("KB"));
+        QVERIFY(dialog.options().volumeSize >= 1024);
+    }
+
     void remembersChoices()
     {
         {

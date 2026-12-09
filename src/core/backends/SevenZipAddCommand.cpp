@@ -75,6 +75,20 @@ bool takesLevel(ArchiveType type)
 
 } // namespace
 
+QByteArray sevenZipAddPasswordInput(const QString &password)
+{
+    const QByteArray line = password.toUtf8() + '\n';
+    return line + line;
+}
+
+QString withoutArchiveExtension(const QString &name, ArchiveType type)
+{
+    const QString extension = archiveExtension(type);
+    if (name.size() > extension.size() && name.endsWith(extension, Qt::CaseInsensitive))
+        return name.left(name.size() - extension.size());
+    return name;
+}
+
 QStringList sevenZipMethods(ArchiveType type)
 {
     switch (type) {
@@ -153,6 +167,9 @@ QStringList sevenZipAddArguments(const QString &archive, const QStringList &inpu
     args << QStringLiteral("-bb1") << QStringLiteral("-bse1") << QStringLiteral("-bsp2");
     if (options.volumeSize > 0)
         args << QStringLiteral("-v") + QString::number(options.volumeSize);
+    // Links are stored as links, not followed (PeaZip's default, snl7z):
+    // a link to ".." or to a private folder must not pull it in.
+    args << QStringLiteral("-snl");
     // Not in PeaZip: the inputs are real names, not patterns.
     args << QStringLiteral("-spd");
     args << QStringLiteral("--") << archive << inputs;

@@ -184,10 +184,10 @@ private:
     // Path of the 7z program, or an empty string after telling the user
     // that none was found.
     QString sevenZipProgram();
-    // Runs 7-Zip with arguments in a task dialog, password going to its
-    // standard input; the runner reports the end.
+    // Runs 7-Zip with arguments in a task dialog, input going to its
+    // standard input (the password); the runner reports the end.
     launcher::TaskRunner *runTask(const QString &title, const QStringList &arguments,
-                                  const QString &outputFolder, const QString &password);
+                                  const QString &outputFolder, const QByteArray &input);
     void createArchive();
     QStringList selectedPaths() const;
     bool browsePackages() const;

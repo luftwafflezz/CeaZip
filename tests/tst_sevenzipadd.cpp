@@ -38,7 +38,7 @@ private slots:
     {
         const QStringList args = argsFor(SevenZipAddOptions{});
         QCOMPARE(args, (QStringList{"a", "-t7z", "-m0=LZMA2", "-mx5", "-bb1", "-bse1", "-bsp2",
-                                    "-spd", "--", "/out/a.7z", "/in/x"}));
+                                    "-snl", "-spd", "--", "/out/a.7z", "/in/x"}));
     }
 
     void types_data()
@@ -67,6 +67,13 @@ private slots:
         const QStringList s = switches(argsFor(options));
         QCOMPARE(s.first(), typeSwitch);
         QCOMPARE(s.contains(method), !method.isEmpty());
+        for (const QString &item : s) {
+            QVERIFY2(!method.isEmpty() || (!item.startsWith(QStringLiteral("-m0="))
+                                           && !item.startsWith(QStringLiteral("-mm="))),
+                     qPrintable(item));
+        }
+        // Links are stored as links, as PeaZip does (snl7z), for every type.
+        QVERIFY(s.contains(QStringLiteral("-snl")));
         QCOMPARE(s.contains(QStringLiteral("-mx5")), level);
         for (const QString &item : s)
             QVERIFY2(level || !item.startsWith(QStringLiteral("-mx")), qPrintable(item));
@@ -165,6 +172,25 @@ private slots:
         options.type = ArchiveType::Tar;
         options.encrypt = true;
         QVERIFY(!switches(argsFor(options)).contains(QStringLiteral("-p")));
+    }
+
+    void passwordInputForAdding()
+    {
+        // 7-Zip 21 and later read the password once; p7zip asks it again to
+        // verify. The second line is never read by the first.
+        QCOMPARE(sevenZipAddPasswordInput(QStringLiteral("pw")), QByteArray("pw\npw\n"));
+    }
+
+    void namesWithTheirExtension()
+    {
+        QCOMPARE(withoutArchiveExtension(QStringLiteral("backup.zip"), ArchiveType::Zip),
+                 QStringLiteral("backup"));
+        QCOMPARE(withoutArchiveExtension(QStringLiteral("backup.ZIP"), ArchiveType::Zip),
+                 QStringLiteral("backup"));
+        QCOMPARE(withoutArchiveExtension(QStringLiteral("backup.zip"), ArchiveType::SevenZip),
+                 QStringLiteral("backup.zip"));
+        QCOMPARE(withoutArchiveExtension(QStringLiteral(".7z"), ArchiveType::SevenZip),
+                 QStringLiteral(".7z"));
     }
 
     void volumes()

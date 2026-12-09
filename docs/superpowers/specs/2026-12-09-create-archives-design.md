@@ -14,8 +14,8 @@ half of what an archiver is for.
 
 ## Goals
 
-- *Add to archive* (PeaZip's text; Ctrl+Shift+A, toolbar, File menu, and
-  the list's context menu) on the files and folders selected on disk
+- *Add to archive* (PeaZip's text; Ctrl+N, the toolbar and the File menu)
+  on the files and folders selected in the folder shown
   opens a **Create archive** dialog:
   - the items to add (read only in this piece);
   - the archive's folder and name, filled in as below, editable;
@@ -46,7 +46,7 @@ archive from inside it.
 `sevenZipAddArguments(archive, inputs, options)` builds 7-Zip's
 arguments in `compose_archive_cl`'s order:
 `a -t<type> [-m0=|-mm=<method>] -mx<n> [-ms=off] [-p] [-mhe=on]
-[-mem=AES256] -bb1 -bse1 -bsp2 [-v<bytes>] -spd -- <archive> <inputs...>`.
+[-mem=AES256] -bb1 -bse1 -bsp2 [-v<bytes>] -snl -spd -- <archive> <inputs...>`.
 
 - Type switch: `7z`, `zip`, `tar`, `gzip`, `bzip2`, `xz`, `wim`.
 - Level: `-mx0/1/3/5/7/9` for Store..Ultra (`setarchivecomplevel`'s
@@ -59,6 +59,9 @@ arguments in `compose_archive_cl`'s order:
   Encrypt also file names (7z); `-mem=AES256` for zip with AES (PeaZip's
   default), nothing for ZipCrypto.
 - `-v<bytes>` when split.
+- `-snl`: links are stored as links, as PeaZip does by default.
+- The password is written to standard input twice: p7zip asks it again
+  to verify; 7-Zip 21 and later read it once.
 - `-spd` (not in PeaZip): the inputs are real names, so `*` and `?` in
   them must not act as wildcards.
 - Inputs are absolute paths; 7-Zip stores each under its own name.
