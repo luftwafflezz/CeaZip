@@ -1,0 +1,1501 @@
+﻿=== PeaZip language file ===
+Swedish - Svenska
+11.5
+Översatt av: FX (tidigare översättning: Mikael Hiort af Ornäs 20140413). Tidigare revidering: Sprinto (hanseriksson980@gmail.com)
+Senast reviderad av: Jonatan Nyberg
+Senast reviderad: 2026-12-05
+
+=== PeaZip text group ===
+
+txt_11_5_dest: Destination path seem containing redirection(s) outside intended directories, proceed anyway? "No" will save extracted data to a fresh new folder.
+txt_11_5_mc: Force checking metacharacters in commands
+txt_11_5_sh: Side bar groups
+txt_11_5_st: Standard options
+txt_11_4_maxsize: Indata överskrider den största storlek som stöds
+txt_11_4_mc: Skriptet kommer att innehålla metatecken som kan vara riskabla, till exempel tecken som kedjar ihop kommandon eller expanderar variabler. Vill du fortsätta ändå?
+txt_11_3_cr: Komprimeringsgrad
+txt_11_3_showcr: Visa komprimerad storlek i procent av ursprunglig storlek
+txt_11_2_comp: Rena komprimeringsformat (Brotli, BZip2, GZip, XZ, Zstd med flera) behåller ursprungsfilens namn och filändelse oavsett vilket namn du anger för utdatafilen. Undantaget är om du väljer ”Först TAR”.
+txt_11_2_funexp: Skriv eller välj en av programmets funktioner. Om funktionen gäller filer körs den på de markerade filerna.
+txt_11_1_pp: Om du hoppar över förhandsanalysen kan problem i arkivet förbli oupptäckta tills senare, och vissa arkiv kan visas felaktigt. Uppackningen påverkas inte.
+txt_11_0_adv: Avancerade och formatspecifika alternativ
+txt_11_0_bt: Testa flera arkiv i följd
+txt_11_0_good: Bra
+txt_11_0_items: objekt
+txt_11_0_native: Inbyggd
+txt_11_0_pr: Bedöm lösenordets entropi
+txt_11_0_rendering: Återgivning av ikoner
+txt_11_0_sch: Schemalägg uppgiften från det grafiska gränssnittet som ett kommandoradsskript
+txt_11_0_sharp: Skarp
+txt_11_0_soft: Mjuk
+txt_11_0_strong: Starkt
+txt_11_0_vw: Mycket svagt
+txt_11_0_w: Svagt
+txt_10_9_deletearchive: Ta bort arkivet
+txt_10_9_kfl: Endast de första 100 MB av nyckelfilen används
+txt_10_9_mb: Klick med musens mittknapp
+txt_10_8_log: Kommandologg
+txt_10_8_rv: Skapa återställningsvolymer
+txt_10_8_bk: Kör små uppgifter i bakgrunden
+txt_10_8_params: Skicka kommandoradens argument som separata parametrar
+txt_10_8_untarerr: TAR-filens namn stämmer inte med arkivets namn. Prova att öppna arkivet och packa upp TAR-filens innehåll manuellt.
+txt_10_7_errload: Kan inte visa bilden
+txt_10_7_errfile: Filen hittades inte
+txt_10_7_first: Första
+txt_10_7_fit: Anpassa till skärmen
+txt_10_7_fith: Anpassa till skärmens höjd
+txt_10_7_fitw: Anpassa till skärmens bredd
+txt_10_7_keep: Behåll utdatafilerna om uppackningen misslyckas eller avbryts
+txt_10_7_next: Nästa
+txt_10_7_prev: Föregående
+txt_10_7_pwh: Lösenord från hash
+txt_10_7_images: Bildvisare
+txt_10_7_thumbnails: Visa miniatyrer
+txt_10_6_virtual: Dynamiskt virtuellt läge
+txt_10_5_fr: (fullständig rapport)
+txt_10_5_sectype: Begär bekräftelse innan filer av följande typer körs
+txt_10_5_checkmotw: Kontrollera Zone.Identifier (MoTW)
+txt_10_5_sectypewarning: Vill du köra den här filen?
+txt_10_5_pathlock: Objekt på den här sökvägen i arkivet kan inte redigeras
+txt_10_5_type_description_rar: RAR: proprietärt arkivformat med hög komprimeringsgrad, stöds via extern kompressor
+txt_10_5_sh: Visa dolda filer och mappar i filsystemet
+txt_10_5_ntfsalt: Formatet kan lagra alternativa NTFS-dataströmmar, inklusive Mark of the Web
+txt_10_4_moving: (Flyttar)
+txt_10_3_classic: Klassisk
+txt_10_3_ascii: Använd helst bara ASCII-tecken i lösenord för det här arkivformatet. Blanda stora och små bokstäver, siffror och specialtecken.
+txt_10_3_minimal: Minimal
+txt_10_3_m: Modern
+txt_10_3_pm: Postmodern
+txt_10_3_aw: Markera ”Kräv interaktiv inmatning av lösenord” i lösenordsdialogen eller välj konsolläge för de underliggande programmen.
+txt_10_2_savecopy: Spara en kopia
+txt_10_1_full: Fullständig
+txt_10_1_kdfw: Arbetsfaktor för nyckelhärledning (KDF)
+txt_10_1_under: Understruken
+txt_10_0_exptrash: Öppna papperskorgen
+txt_10_0_ptarzst: Snabbaste komprimeringen, TAR.ZST
+txt_10_0_ptarxz: Hög komprimering, TAR.XZ
+txt_10_0_ptargz: Medelhög komprimering, TAR.GZ
+txt_10_0_comp: Rena komprimeringsformat tar bara emot en fil. Om källan innehåller flera filer eller mappar misslyckas konverteringen till dessa format. Det går inte att avgöra i förväg.
+txt_10_0_save: Spara
+txt_10_0_tp: Textvisare
+txt_9_9_uac: Du saknar skrivbehörighet på målsökvägen. Vill du köra PeaZip med förhöjd behörighet (UAC)?
+txt_9_9_kdf: KDF‑rundor
+txt_9_9_utc: Visa tidsstämplar som UTC
+txt_9_8_alwaysflat: Öppna alltid arkiv i platt vy
+txt_9_8_fnew: Packa upp här (i ny mapp)
+txt_9_8_fsmart: Packa upp här (ny mapp vid behov)
+txt_9_7_tarpipe: Använd rörledning med 7z/p7zip
+txt_9_7_smartsorting: Smart filnamnssortering
+txt_9_6_centered: Centrerad
+txt_9_6_cside: Kompakt sidopanel
+txt_9_6_loadpconfirm: Vill du läsa in den här profilen? Alla uppgifter i den aktuella profilen skrivs över, även sparade skript och lösenordshanterarens innehåll.
+txt_9_6_loadp: Läs in profil
+txt_9_6_saveppw: Vill du skydda profilen med ett lösenord, en nyckelfil eller båda? Det är valfritt.
+txt_9_6_savepoverwrite: Vill du skriva över den befintliga profilen? Alla uppgifter i den skrivs över, även sparade skript och lösenordshanterarens innehåll.
+txt_9_6_savep: Spara profil
+txt_9_6_scside: Visa kompakt sidopanel
+txt_9_5_all: Alla
+txt_9_5_precond: Förhandsanalysera om fel upptäcks
+txt_9_5_largea: Förhandsanalysera stora arkiv
+txt_9_5_mediuma: Förhandsanalysera medelstora arkiv
+txt_9_5_smalla: Förhandsanalysera små arkiv
+txt_9_5_reopentab: Öppna den senast stängda fliken igen
+txt_9_5_savetabs: Spara flikar
+txt_9_5_sb: Använd program från systemets sökvägar
+txt_9_4_r: läs
+txt_9_4_rw: läs/skriv
+txt_9_4_savecomment: Spara kommentar
+txt_9_4_hintcomment: Skriv eller klistra in en kommentar. Du kan också läsa in en kommentarsfil eller dra den hit.
+txt_9_3_continue: Fortsätt ändå?
+txt_9_3_contrast: Kontrast
+txt_9_3_fsd: Ledigt utrymme på destinationen kanske inte räcker till
+txt_9_3_fsw: Det kanske inte finns tillräckligt med ledigt utrymme i den tillfälliga arbetsmappen
+txt_9_3_mrar: Ange sökvägen till RAR-programmet manuellt
+txt_9_3_canedit: Den här arkivtypen kan redigeras
+txt_9_3_canforce: Den här arkivtypen kan redigeras (framtvingad redigering)
+txt_9_3_cannotedit: Den här arkivtypen kan inte redigeras
+txt_9_2_7za: Alias för 7z/p7zip
+txt_9_2_changelog: Ändringslogg
+txt_9_2_tfaq: Kontrollera om det finns översättningar
+txt_9_2_compact: Kompakt
+txt_9_2_swt: Byt plats på flikraden och adressfältet
+txt_9_2_tos: Användarvillkor och integritet
+txt_9_2_doc: Läs dokumentation, visa ärendehanteraren …
+txt_9_2_updates: Sök efter uppdateringar, programfiler och insticksmoduler …
+txt_9_1_7zs: Syntaxnivå för 7z/p7zip
+txt_9_1_ac: Tillåt användarinteraktion i skript för arkivkonvertering
+txt_9_1_closeall: Stäng alla
+txt_9_1_enlargeicons: Förstora filhanterarens ikoner
+txt_9_1_ef: Uteslut tomma mappar vid arkivering och uppackning (7z/p7zip)
+txt_9_1_nw: Öppna i ett nytt fönster
+txt_9_1_qdup: Använd snabb deduplicering
+txt_9_0_autoexttar: Packa automatiskt upp TAR-arkivet ur komprimerade TAR.*-filer
+txt_9_0_accesstime: Ändra inte senaste åtkomsttid
+txt_9_0_mem: Högsta minnesanvändning
+txt_9_0_showmainmenu: Öppna huvudmenyn
+txt_9_0_navmenu: Öppna navigeringsmenyn
+txt_9_0_plugind: Öppna mappen med programfiler och insticksmoduler
+txt_9_0_df: Sortera kataloger före filer
+txt_9_0_hl: Spara hårda länkar som länkar
+txt_9_0_sl: Spara symboliska länkar som länkar
+txt_9_0_tnav: Växla navigeringsfält
+txt_8_9_empty: Arkivet verkar vara tomt
+txt_8_9_disp: Visar arkivets innehåll
+txt_8_9_parsing: Analyserar arkivets innehåll
+txt_8_9_stoptest: Håll rapporten öppen vid fel, listning, test eller automatiskt test
+txt_8_9_ttb: Växla verktygsfält
+txt_8_8_ca: Accentfärg
+txt_8_8_btn: Knapp
+txt_8_8_cb: Knappfärg
+txt_8_8_centered: Centrerade knappar
+txt_8_8_light: Ljus
+txt_8_8_lnk: Länk
+txt_8_8_intnote: Inställningen ”Packa upp och flytta till målmappen” under Alternativ > Inställningar > Arkivhanterare påverkar inte kommandoraden som skapas på fliken Konsol.
+txt_8_8_snz: För vidare Zone.Identifier (MoTW) (Windows, NTFS)
+txt_8_8_sm: Storlek på små ikoner
+txt_8_8_solcol: Sökvägsrad
+txt_8_8_snoi: Spara ägar- och grupp-ID:n (TAR, Linux)
+txt_8_8_snon: Spara ägar- och gruppnamn (TAR, Linux)
+txt_8_8_tab: Flik
+txt_8_8_altt: Flikarnas utseende
+txt_8_8_autotest: Testa arkiven när de har skapats om formatet stöder det
+txt_8_8_cw: Fönsterfärg
+txt_8_7_csvhelp: Komma (,) är internationell standard. Semikolon (;) är vanligt i länder med decimalkomma.
+txt_8_7_after: Efter arkivering eller uppackning
+txt_8_7_bintest: programfiler testade.
+txt_8_7_csv: CSV-avgränsare
+txt_8_7_hok: Hashvärdena för programfilerna som PeaZip använder stämmer med de förväntade värdena
+txt_8_7_mo: Ändra arkivhanterarens inställningar
+txt_8_7_showhm: Öppna menyn i filbläddrarens sidhuvud
+txt_8_7_showsearchbar: Visa sökpanelen
+txt_8_7_showsm: Öppna utseendemenyn
+txt_8_7_hnotok: Vissa programfiler som PeaZip använder har andra hashvärden än de förväntade:
+txt_8_7_verifybin: Kontrollera programfilernas hashvärden
+txt_8_6_clear: Med ”Rensa” tas de tillfälliga kopiorna av redigerade filer bort. Annars kan du fortsätta redigera dem.
+txt_8_6_noclear: Ignorera alla ändringar utan att uppdatera arkivet
+txt_8_6_nosimple: Behåll de tillfälliga redigerade filerna för fortsatt redigering utan att uppdatera arkivet
+txt_8_6_immediate: Utför omedelbart
+txt_8_6_yessimple: Uppdatera arkivet och behåll de tillfälliga redigerade filerna för fortsatt redigering
+txt_8_5_advbrowser: Använd filter i arkivbläddraren
+txt_8_5_detailslarge: Detaljer, stor
+txt_8_5_intext: Packa upp i en tillfällig arbetsmapp och flytta sedan filerna till målmappen. Fråga innan filer skrivs över.
+txt_8_5_listlarge: Lista, stor
+txt_8_5_loadlayout: Läs in layouten vid start
+txt_8_5_samplescripts: Exempel på skript
+txt_8_4_keepopenerrorslist: Håll rapporten öppen vid fel eller listning
+txt_8_3_mbubin: Binär
+txt_8_3_cw: Ändra arbetskatalog? Detta kommer att återställa tillfälliga arbetsfiler och starta om programmet.
+txt_8_3_temperature: Färgtemperatur
+txt_8_3_mbudec: Decimal
+txt_8_3_htab: Markera flikar
+txt_8_3_maxarg: Maximal argumentlängd
+txt_8_3_mbu: Enhet med flera byte
+txt_8_3_prefalgo: Föredragna algoritmer
+txt_8_3_skipdel: Hoppa över låsta tillfälliga filer vid radering. Använd återställningsfunktionen för att ta bort dem vid behov.
+txt_8_3_lw: Vissa filer i arbetsmappen är låsta och kan inte tas bort automatiskt
+txt_8_3_noupx: Programfilen kan inte komprimeras. Den kan redan vara komprimerad.
+txt_8_2_slower: (långsammare)
+txt_8_2_df: Visa mapparnas innehåll med 7z/p7zip
+txt_8_2_vreport: Kortfattad rapport från 7z/p7zip
+txt_8_2_ta: Åtkomst
+txt_8_2_tc: Skapad
+txt_8_2_keep: Behåll filer
+txt_8_2_tm: Ändrad
+txt_8_2_skipet: Hoppa över kontrollen av kryptering
+txt_8_2_alltimes: Lagra alla tidsstämplar
+txt_8_2_supportedby: Stöds av
+txt_8_1_preparse: Förhandsanalysera alltid arkiv
+txt_8_1_bo: Optimering av filbläddraren
+txt_8_1_bop: Under Alternativ > Inställningar > Allmänt kan du optimera filbläddraren så att den kan visa arkiv med mycket många objekt.
+txt_8_1_nopreparse: Förhandsanalysera inte arkiv
+txt_8_1_ed: Fel upptäcktes.
+txt_8_1_togglearc: Det kan ta lång tid att visa allt innehåll i arkivet i en platt lista. Vill du fortsätta ändå?
+txt_8_1_preparsehint: Begränsa förhandsanalysen av stora arkiv för att förbättra prestandan. Syftet med analysen är att upptäcka möjliga problem med arkivinnehållet i förväg.
+txt_8_1_slow: Långsamt
+txt_8_1_vslow: Väldigt långsamt
+txt_8_1_volumes: volymer
+txt_8_0_altcol: Växlande radfärg
+txt_8_0_forcebrowse: Bläddra i andra filtyper som i arkiv (behållarfiler, diskavbilder, installationsprogram med flera)
+txt_8_0_commonalgo: Vanliga algoritmer
+txt_8_0_forceconvert: Konvertera andra filtyper som kan öppnas som arkiv
+txt_8_0_defaultactionhint: Standardåtgärd för dubbelklick på en fil som är associerad med PeaZip från systemet
+txt_8_0_defaultaction: Standardåtgärd för indata (öppna, packa upp automatiskt med mera)
+txt_8_0_enableextand: Aktivera undermenyn ”Packa upp och öppna med”
+txt_8_0_forcetyping: Kräv interaktiv inmatning av lösenord
+txt_8_0_setpwopt: Ange alternativ för lösenord och nyckelfiler
+txt_8_0_forcetypinghelp: Om det underliggande programmet stöder det frågar uppgiften efter lösenord under körningen. Uppgiften körs då i konsolen och kräver att du är närvarande. Det går inte att bläddra i arkiv med krypterade filnamn i det här läget.
+txt_7_9_spacing: Avstånd
+txt_7_9_zooming: Zooma
+txt_7_8_changelocalization: Ändra PeaZips språk
+txt_7_8_custext: Anpassad filändelse
+txt_7_8_destexistfile: Målet innehåller redan bearbetade filer. Ersätt filer med samma namn?
+txt_7_8_dd: Dra och släpp
+txt_7_8_priorityhigh: Hög
+txt_7_8_priorityidle: Inaktiv
+txt_7_8_rel: Packa upp och flytta till målmappen
+txt_7_8_prioritynormal: Normal
+txt_7_8_priorityrealtime: Realtid
+txt_7_8_requirerestart: [kräver omstart av PeaZip]
+txt_7_8_tpriority: Prioritet för uppgifter
+txt_7_8_update: Uppdatera
+txt_7_7_noneall: Ingen (inaktiverar förhandsvisning, redigering, dra och släpp samt interaktiv uppackning)
+txt_7_7_nonetemp: Ingen (använd användarens tillfälliga mapp vid behov)
+txt_7_7_outtemp: Målmappen, med förhandsvisning i användarens tillfälliga mapp
+txt_7_7_sys7zreq: Kräver att 7z, 7-Zip, p7zip eller motsvarande paket är installerat
+txt_7_7_tw: Tillfällig arbetsmapp för att skapa och redigera arkiv, förhandsvisa filer och packa upp med dra och släpp
+txt_7_7_sys7z: Använd systemets 7z om det är tillgängligt
+txt_7_6_zipenc: Teckenkodning för filnamn i ZIP-arkiv
+txt_7_6_color: Färg
+txt_7_6_custenc: Anpassad kodsida
+txt_7_6_dark: Mörkare
+txt_7_6_tno: Synkronisera inte arkivträdet
+txt_7_6_forcelocalenc: Tvinga lokal teckenkodning
+txt_7_6_forceutf8enc: Tvinga UTF-8
+txt_7_6_cpnote: Om den valda teckentabellen inte stöds misslyckas uppgifterna, oftast med ett minnesallokeringsfel. Byt då teckentabell eller återställ programmet.
+txt_7_6_defaultenc: Lokal, UTF-8 för extra symboler
+txt_7_6_dim: Mörk
+txt_7_6_setcurdef: Använd aktuell sökväg som standardmål
+txt_7_6_setdef: Ange standardsökväg för utdata
+txt_7_6_tadvanced: Synkronisera arkivträd, behåll besökta noder
+txt_7_6_tsimple: Synkronisera arkivträd, enkelt
+txt_7_6_tacolor: Accentfärg för text
+txt_7_5_always: Alltid
+txt_7_5_ask: Fråga
+txt_7_5_autoclosesingle: Stäng automatiskt efter uppackning om du inte har bläddrat i arkivet
+txt_7_5_cutlen: Korta ned namnet till angiven längd
+txt_7_5_cutlenw: Korta ned namnet till angiven längd (4–255 tecken). Eventuella namnkonflikter kan lösas manuellt senare.
+txt_7_5_dragnone: Lås inte målet
+txt_7_5_specialbrowse: Vill du packa upp allt så att filen får tillgång till eventuella ytterligare data som den behöver?
+txt_7_5_ee: Packa upp allt för särskilda filtyper
+txt_7_5_draghide: Dölj släppmålet
+txt_7_5_draglh: Lås och dölj mål
+txt_7_5_draglock: Lås släppmål
+txt_7_5_never: Aldrig
+txt_7_5_repnascii: Ersätt eller ta bort tecken utanför ASCII
+txt_7_4_comment: Kommentar
+txt_7_4_7zfbrotlicomp: Snabbast komprimering, 7Z Brotli
+txt_7_4_7zfzstandardcomp: Snabbast komprimering, 7Z Zstandard
+txt_7_4_presetrar: Hög komprimering, RAR
+txt_7_4_tkeep: Behåll ursprungsarkivets tidsstämpel
+txt_7_4_lock: Lås arkiv
+txt_7_4_locked: låst
+txt_7_4_lockconfirm: Ett låst arkiv kan inte ändras igen. Vill du låsa det här arkivet?
+txt_7_4_recover: Reparera arkiv
+txt_7_4_tcurr: Använd aktuell systemtid som arkivets tidsstämpel
+txt_7_4_setarc: Ange avancerade arkiveringsalternativ
+txt_7_4_setext: Ange avancerade uppackningsalternativ
+txt_7_4_swzipx: Använd filändelsen .zipx för ZIP-arkiv som använder annan komprimering än Deflate
+txt_7_3_archiveerrors: [arkivet kan innehålla fel]
+txt_7_3_archiveerrorshint: Arkivet kan vara ogiltigt om data saknas, är skadade eller avviker från standarden. Kör ett test för mer information. Om arkivets innehållsförteckning är krypterad krävs ett lösenord för att bläddra i det.
+txt_7_3_clickextall: Klicka på ”Packa upp allt” för att aktivera
+txt_7_3_noconfdel: Fråga inte före radering efter arkivering eller uppackning
+txt_7_3_profile7zfastest: Snabb komprimering, 7Z snabbast
+txt_7_3_maxbr: Maximera Brotli-komprimeringen genom att använda mer minne (kan ge arkiv som vissa program inte kan packa upp)
+txt_7_3_maxzstd: Maximera Zstandard-komprimeringen genom att använda mer minne
+txt_7_3_profile7zfast: Medelhög komprimering, 7Z snabb
+txt_7_3_stl: Använd den senaste filens tidsstämpel för arkivet
+txt_7_2_altcomp: Hög komprimering, ARC
+txt_7_2_clearnoupdate: Rensa redigerade filer
+txt_7_2_autoclosepeazip: Stäng PeaZip när uppgiften har slutförts
+txt_7_2_zpaqall: Packa upp alla filversioner
+txt_7_2_extcomp: Extrem komprimering, ZPAQ
+txt_7_2_extcompultra: Extrem komprimering, ZPAQ ultra
+txt_7_2_fbrotlicomp: Snabbast komprimering, Brotli
+txt_7_2_fzstandardcomp: Snabbast komprimering, Zstandard
+txt_7_2_loadcompsettings: Läs in komprimeringsinställningar
+txt_7_2_savecompsettings: Spara komprimeringsinställningar
+txt_7_2_source: Källa
+txt_7_2_updateclear: Uppdatera arkivet och ta bort de tillfälliga redigerade filerna
+txt_7_1_type_description_brotli: Brotli: snabb komprimerare från Google, väldigt snabb uppackning
+txt_7_1_new: Packa upp allt här (i ny mapp)
+txt_7_1_smart: Packa upp allt här (ny mapp vid behov)
+txt_7_1_profileintermediate: Medelhög komprimering, ZIP/BZip2 snabb
+txt_7_1_renfilesonly: Byt namn endast på filer
+txt_7_1_typetosearch: Skriv för att söka i aktuell sökväg
+txt_7_1_type_description_zstd: Zstandard: snabb komprimerare från Facebook, väldigt snabb uppackning
+txt_7_0_af: Analysera innehåll i kataloger
+txt_7_0_autoopentar: Öppna automatiskt TAR-arkivet i komprimerade TAR.*-filer
+txt_7_0_exttmppath: Innehållet packas upp utanför den tillfälliga arbetsmappen, i:
+txt_6_9_autou: Uppdatera automatiskt ändrade filer i arkiven
+txt_6_9_forceu: Uppdatera redigerade filer i arkivet
+txt_6_9_opuns: Den här åtgärden stöds inte för den aktuella arkivtypen
+txt_6_9_overarch: Vill du skriva över filer med samma namn i arkivet?
+txt_6_9_uconf: Den förhandsvisade filen har ändrats. Vill du uppdatera arkivet?
+txt_6_8_ndrop: Använd Windows inbyggda funktion för dra och släpp
+txt_6_7_nop: (ingen förhandsgranskning)
+txt_6_6_pdupfound: möjliga dubbletter hittades (snabbt ungefärligt test)
+txt_6_6_rsh: Återställ sökhistoriken
+txt_6_6_pdupfind: Föreslå möjliga dubbletter
+txt_6_6_forcemodify: Behandla andra filtyper som arkiv av typen
+txt_6_5_mandatory: (obligatorisk)
+txt_6_5_abort: Avbryt
+txt_6_5_askp: Fråga vid start om ett lösenord ska anges
+txt_6_5_chp: Byt lösenord
+txt_6_5_def: Definition
+txt_6_5_nop: Fråga inte vid start om ett lösenord ska anges
+txt_6_5_error: Fel
+txt_6_5_seqerr: Fel upptäcktes. Originalfilerna kommer inte att tas bort.
+txt_6_5_sni: Inkludera NT-säkerhetsinformation
+txt_6_5_sns: Inkludera alternativa NTFS-dataströmmar
+txt_6_5_privacy: Integritet och säkerhet
+txt_6_5_showvolatile: Visa vilka alternativ som är flyktiga / kontextberoende
+txt_6_5_force: Försök öppna arkiv som har felaktigheter
+txt_6_5_warning: Varning
+txt_6_5_yes: Ja
+txt_6_5_yesall: Ja till alla
+txt_6_5_np: Du kan nu ange ett nytt lösenord för de konverterade arkiven. Lämna lösenordet tomt om du vill hoppa över krypteringen.
+txt_6_4_absolute: Absoluta sökvägar
+txt_6_4_appdirn: Lägg till mappnamnet sist
+txt_6_4_closeallother: Stäng alla andra flikar
+txt_6_4_closeright: Stäng flikar till höger
+txt_6_4_collapse: Fäll ihop flikar
+txt_6_4_expand: Fäll ut flikar
+txt_6_4_full: Fullständiga sökvägar
+txt_6_4_new: Ny
+txt_6_4_openintab: Öppna i en ny flik
+txt_6_4_paths: Sökvägar
+txt_6_4_prepdirn: Lägg till mappnamnet först
+txt_6_4_relative: Relativa sökvägar
+txt_6_4_tabbar: Flikrad
+txt_6_3_autoadjust: Justera kolumner automatiskt
+txt_6_3_cinfo: Info och kommentarer
+txt_6_3_syn: Synkronisera arkiv med disk
+txt_6_3_uar: Uppdatera endast filer som redan finns i arkivet
+txt_6_2_encext: Lägg till filändelsen .enc för krypterade arkiv
+txt_6_2_archive: Arkivfiltyp
+txt_6_2_container: Behållarfiltyp
+txt_6_1_ec: Fäll ut eller fäll ihop arkivträdet
+txt_6_0_msq: Sortera efter filtyp vid solid komprimering
+txt_5_9_lff: Analysera filer och kataloger
+txt_5_9_pff: Analysera och visa filernas huvuden och slut
+txt_5_9_start: Starta från
+txt_5_8_l0: Tillåt alla komponenter och format som stöds
+txt_5_8_l1: Tillåt endast komponenter som är fri programvara
+txt_5_8_l2: Tillåt endast öppna arkivformat
+txt_5_8_ascii: Endast ASCII. Skripten fungerar även i äldre miljöer.
+txt_5_8_cp: Kompatibelt med den aktuella teckentabellen. Skripten kan orsaka problem i äldre miljöer som använder en annan teckentabell.
+txt_5_8_fs: Överensstämmelse med fri programvara
+txt_5_8_utf: Skript behöver fullständig UTF-8 / Unicode-miljö
+txt_5_8_fsr: Formatet är spärrat av kraven på fri programvara (Alternativ > Inställningar > Avancerat)
+txt_5_7_pinstalled: INSTALLERAD
+txt_5_7_pmissing: SAKNAS
+txt_5_7_plugin: Insticksmodulen saknas. Du kan installera den via Hjälp > Sök efter insticksmoduler.
+txt_5_6_basic: Grundläggande
+txt_5_6_exarc: Packa upp arkiv
+txt_5_6_tab: Öppna i ny flik
+txt_5_6_rc: Högerklicka för att visa alternativ
+txt_5_6_layouts: Sparade layouter
+txt_5_6_upexisting: Uppdatera befintligt arkiv
+txt_5_6_verbose: Utförlig
+txt_5_5_case: (skiftlägeskänslig)
+txt_5_5_add: Lägg till sträng vid angiven position
+txt_5_5_addsel: Lägg till i aktuell markering
+txt_5_5_ext: Ändra filtillägg
+txt_5_5_plugin: Sök efter insticksmoduler
+txt_5_5_copypath: Kopiera sökväg
+txt_5_5_delete: Radera tecken vid angiven position
+txt_5_5_halt: Stäng av datorn när uppgiften är klar
+txt_5_5_positionw: Tips: 1 infogar före det första tecknet, 2 före det andra och så vidare. Ange ”z” för att lägga till sist i filnamnet.
+txt_5_5_positionwd: Tips: 1 tar bort från och med det första tecknet, 2 från och med det andra. Ange ”z” för att ta bort från slutet av filnamnet.
+txt_5_5_replaceneww: Tips: Lämna den nya strängen tom för att ta bort den gamla.
+txt_5_5_lower: gemener
+txt_5_5_replaceoldw: Ändra alla förekomster av strängen eller tecknet i filnamnet
+txt_5_5_newext: Ny filändelse
+txt_5_5_new: Ny sträng
+txt_5_5_n: Antal tecken att ta bort
+txt_5_5_old: Gammal sträng
+txt_5_5_position: Position (tal eller ”z” för slutet)
+txt_5_5_intdir: Ny mapp vid behov
+txt_5_5_replacestr: Ersätt eller ta bort sträng
+txt_5_5_datesameday: Samma dag som det markerade objektet
+txt_5_5_datesamehour: Samma timme som det markerade objektet
+txt_5_5_datesamemonth: Samma månad som det markerade objektet
+txt_5_5_datesameweek: Samma vecka som det markerade objektet
+txt_5_5_datesameyear: Samma år som det markerade objektet
+txt_5_5_scan: Avsök
+txt_5_5_select: Välj
+txt_5_5_similar: Liknar det markerade objektet
+txt_5_5_starting: Börjar med samma tecken
+txt_5_5_string: Sträng att lägga till
+txt_5_5_subtractsel: Ta bort från aktuell markering
+txt_5_5_datehour: Denna timme
+txt_5_5_datemonth: Denna månad
+txt_5_5_dateweek: Denna vecka
+txt_5_5_dateyear: Det här året
+txt_5_5_dateday: Idag
+txt_5_5_upper: VERSALER
+txt_5_5_extw: Varning: Om du ändrar filändelsen kan filen bli oanvändbar.
+txt_5_4_da: Datum då objektet lades till
+txt_5_4_deletearchives: Ta bort arkiven efter uppackning
+txt_5_4_deletefiles: Radera filer efter arkivering
+txt_5_4_deleteoriginal: Raderingsproceduren, som ställs in på huvudskärmen, kommer att läggas till i skriptet.
+txt_5_4_lv: Senast besökt
+txt_5_4_deletearchivesconfirm: Vill du ta bort originalarkiven?
+txt_5_4_deletefilesconfirm: Vill du ta bort originalfilerna?
+txt_5_4_used: Använd
+txt_5_3_profilebest: Extrem komprimering, 7Z ultra
+txt_5_3_profileadvanced: Hög komprimering, 7Z
+txt_5_3_profilenormal: Medelhög komprimering, ZIP (kan öppnas av de flesta uppackningsprogram)
+txt_5_3_profileveryfast: Snabb komprimering, ZIP snabb (kan öppnas av de flesta uppackningsprogram)
+txt_5_3_profilepassword: Skydda med lösenord, 7Z-format
+txt_5_3_profile10mb: Dela upp ZIP-arkivet i volymer på högst 25 MiB för e-postbilagor
+txt_5_3_profilesfx: Skapa ett självuppackande arkiv som mottagaren kan öppna utan uppackningsprogram
+txt_5_3_cml: Språk i operativsystemets snabbmenyer
+txt_5_3_cmlmessage: Dubbelklicka på det språk du vill använda i snabbmenyn och bekräfta att uppgifterna ska läggas till i registret. Upprepa detta när programmet har installerats eller uppdaterats och när du har använt guiden för systemintegration.
+txt_5_3_exc: Undantagsfilter trumfar alltid inkluderingsfilter
+txt_5_3_ia: Inkludera även
+txt_5_3_io: Inkludera endast
+txt_5_3_rec: Sök även i undermappar
+txt_5_3_resetsi: Vill du omkonfigurera systemintegrering (snabbmeny, Skicka till, filassociationer)?
+txt_5_2_oadd: Arkivera till originalsökvägen
+txt_5_2_zerodelete: Vill du skriva över de markerade filerna med nollor och ta bort dem? Åtgärden kan inte ångras och filerna går inte att återställa.
+txt_5_2_zfree: Vill du skriva över allt ledigt utrymme på den här enheten med nollor?
+txt_5_2_sdfree: Vill du på ett säkert sätt rensa det lediga utrymmet på denna enhet?
+txt_5_2_oext: Packa upp till originalsökvägen
+txt_5_2_securedeletefree: Säker rensning av ledigt utrymme
+txt_5_2_free: Åtgärden kan ta några minuter. Om den utförs ofta kan den snabbt slita på flashbaserade lagringsenheter.
+txt_5_2_zerofiles: Skriv över med nollor och ta bort
+txt_5_2_zerofree: Skriv över ledigt utrymme med nollor
+txt_5_1_schedadd: Lägg till schemalagd uppgift
+txt_5_1_schederr: Det gick inte att skapa den schemalagda uppgiften
+txt_5_1_daily: Varje dag
+txt_5_1_day: Dag
+txt_5_1_days: Dagar
+txt_5_1_enddate: Slutdatum
+txt_5_1_every: var
+txt_5_1_w6: Fredag
+txt_5_1_hourly: Varje timme
+txt_5_1_hours: timmar
+txt_5_1_last: Sista i månaden
+txt_5_1_schedmanage: Schemaläggaren: Hantera uppgifter sparade under katalogen "PeaZip"
+txt_5_1_scriptmanage: Hantera sparade schemaläggningsskript
+txt_5_1_w2: Måndag
+txt_5_1_monthly: Varje månad
+txt_5_1_months: Månader
+txt_5_1_onlogin: Vid inloggning
+txt_5_1_onstart: Vid start
+txt_5_1_once: En gång
+txt_5_1_w7: Lördag
+txt_5_1_schedule: Schemaläggning
+txt_5_1_schedexplain: Skapar ett skript i klartext utifrån uppgiften i det grafiska gränssnittet och schemalägger körningen. Skript för schemalagda uppgifter sparas i mappen ”Scheduled scripts”. Du kan redigera eller ta bort uppgifterna i systemets schemaläggare. Alla uppgifter som PeaZip har skapat finns i mappen ”PeaZip” i schemaläggarens bibliotek.
+txt_5_1_schedok: Den schemalagda uppgiften har skapats
+txt_5_1_schedscripts: Sparade schemalagda skript
+txt_5_1_startdate: Startdatum
+txt_5_1_starttime: Starttid
+txt_5_1_w1: Söndag
+txt_5_1_schedname: Uppgiftens namn används för både det sparade skriptet och den schemalagda uppgiften i systemet
+txt_5_1_ts: Schemaläggaren
+txt_5_1_w5: Torsdag
+txt_5_1_w3: Tisdag
+txt_5_1_w4: Onsdag
+txt_5_1_weekly: Varje vecka
+txt_5_1_weeks: veckor
+txt_5_0_bc: Klickbar sökväg
+txt_5_0_resetpm: Vill du återställa lösenordshanteraren? Alla lösenord som sparats i PeaZips lösenordshanterare tas då bort.
+txt_5_0_enum: Läs in mapparnas innehåll
+txt_5_0_music: Musik
+txt_5_0_ps: Öppna PowerShell här
+txt_5_0_perf: Prestanda
+txt_5_0_pictures: Bilder
+txt_5_0_removeall: Ta bort alla
+txt_5_0_resetbookmarks: Vill du återställa standardbokmärkena? Du kan sedan ändra dem under Bokmärken > Ordna.
+txt_5_0_sh: Sessionshistorik
+txt_5_0_skip: Hoppa över inläsningen av mapparnas innehåll i layouten
+txt_5_0_videos: Videor
+txt_4_9_frame: Kantlinje
+txt_4_9_listth: Lista och miniatyrer
+txt_4_9_shadow: Skugga
+txt_4_9_style: Stil
+txt_4_8_attach25: Bilaga på 25 MB
+txt_4_8_crop: Beskär
+txt_4_8_detailsno: Detaljer
+txt_4_8_details: Detaljer och miniatyrer
+txt_4_8_fit: Anpassa till
+txt_4_8_fitl: Anpassa till största
+txt_4_8_flip: Vänd
+txt_4_8_fullscreen: Helskärm
+txt_4_8_fun: Funktioner
+txt_4_8_h: Höjd
+txt_4_8_keeparchive: Behåll arkiv
+txt_4_8_noresize: Behåll originalstorlek
+txt_4_8_iconl: Stora bilder
+txt_4_8_iconm: Ikoner och bilder
+txt_4_8_imagemanager: Bildhanterare
+txt_4_8_immersive: Distraktionsfritt läge
+txt_4_8_listno: Lista
+txt_4_8_aspect: Behåll bildförhållandet
+txt_4_8_mirror: Spegla
+txt_4_8_presets: Förval
+txt_4_8_replace: Vill du ersätta originalbilderna? Välj Nej för att spara de ändrade bilderna som nya filer.
+txt_4_8_resize: Ändra storlek
+txt_4_8_rl: Rotera vänster
+txt_4_8_rr: Rotera höger
+txt_4_8_stop: Stoppa
+txt_4_8_t: Omforma
+txt_4_8_w: Bredd
+txt_4_7_pk: Skapa slumpmässigt lösenord/nyckelfil
+txt_4_7_spchar: Begränsa tecken till bokstäver och siffror
+txt_4_7_recycleask: Vill du flytta de markerade filerna till papperskorgen?
+txt_4_7_recycle: Flytta till papperskorgen
+txt_4_7_pcomp: Potentiell komprimering
+txt_4_6_am: Arkivhanterare
+txt_4_6_fm: Filhanterare
+txt_4_6_users: Användare
+txt_4_5_goupdate: En ny version är tillgänglig. Vill du gå till PeaZips webbplats för att hämta uppdateringen?
+txt_4_5_b: Nederst
+txt_4_5_koupdate: Det gick inte att söka efter uppdateringar eftersom uppdateringsservern inte kunde nås
+txt_4_5_update: Sök efter uppdateringar
+txt_4_5_dock: Docka
+txt_4_5_l: Vänster
+txt_4_5_noupdate: Du har den senaste versionen av PeaZip
+txt_4_5_properties: Egenskaper
+txt_4_5_r: Höger
+txt_4_5_pj: Sparade skript
+txt_4_5_shaddress: Visa adressfält
+txt_4_5_shnav: Visa sidofältet
+txt_4_5_shstatus: Visa statusfält
+txt_4_5_shtool: Visa verktygsfält
+txt_4_5_upxpj: Det går inte att exportera uppgiftsdefinitionen eftersom åtgärden eller alternativet kräver flera separata kommandon
+txt_4_5_t: Överst
+txt_4_4_confremoveall: Vill du ta bort alla anpassningsfiler för PeaZip (program och bokmärken)?
+txt_4_4_confremove: Ta bort PeaZips konfiguration?
+txt_4_3_pwmanhint: Dubbelklicka för att redigera objekt i lösenordslistan, högerklicka för alternativ, Ctrl+C för att kopiera lösenord
+txt_4_3_exppl: Exportera lösenordslista
+txt_4_3_expple: Krypterad (säkerhetskopiera Lösenordshanteraren)
+txt_4_3_keeppw: Behåll lösenord/nyckelfil för aktuell session
+txt_4_3_pwmanpwhint: Du måste ange ett lösenord eller en nyckelfil för att kryptera lösenordslistan. Därefter krävs autentisering för att öppna lösenordshanteraren. Du kan när som helst ändra lösenordet eller nyckelfilen här.
+txt_4_3_pwmanmaster: Ange/ändra huvudlösenord
+txt_4_3_pwmanlist: Lösenordslista
+txt_4_3_pwman: Lösenordshanteraren
+txt_4_3_pwmancorr: Lösenordshanterarens data verkar vara manipulerade eller skadade. Om du litar på dem, vill du behålla dem och försöka återställa lösenordslistan? Välj Nej för att återställa lösenordshanteraren (rekommenderas).
+txt_4_3_expplp: Klartext (för alla användningsområden)
+txt_4_3_recsrc: Rekursiv sökning som standard
+txt_4_3_resetpm: Vill du återställa Lösenordshanteraren? Alla sparade lösenord kommer att tas bort
+txt_4_3_breadcrumb: Visa adressen som en klickbar sökväg
+txt_4_2_arcabspath: Använd absoluta sökvägar
+txt_4_1_duplicateshint: Strängen "storlek"/"kontrollsumma" visas i CRC-kolumnen för alla dubblettkandidater som hittas i aktuell mapp eller med aktuellt sökfilter
+txt_4_1_adminhint: Tips: För att arbeta i skyddade mappar kan du begära högre behörighet med Alt+F10 eller välja Alternativ > Kör som administratör.
+txt_4_1_selected: (markerade)
+txt_4_1_duplicatesfound: dubbletter hittades
+txt_4_1_duplicatesfind: Sök efter dubbletter
+txt_4_1_runasadmin: Kör som administratör
+txt_4_1_simplesearch: Enkel sökning
+txt_4_0_thim: Visa bildminiatyrer
+txt_3_8_type_description_wim: WIM: Microsofts diskavbildningsformat
+txt_3_8_type_description_xz: XZ: Kraftfull filkomprimering baserad på LZMA2
+txt_3_7_donations: Donationer
+txt_3_7_nameasparent: Ge arkivet samma namn som de markerade objektens överordnade mapp när flera objekt läggs till
+txt_3_7_tracker: Ärendehanterare
+txt_3_7_sort: Sortera efter
+txt_3_7_swapbars: Låt verktygsfältet och adressfältet byta plats
+txt_3_7_themedbars: Tematiserade fält
+txt_3_6_ignoredd: Ignorera alltid sökvägar vid uppackning med dra och släpp
+txt_3_6_close: Stäng
+txt_3_6_resetapps: Vill du återställa listan Program? Den innehåller de program och skript du har valt för att öppna filer i stället för systemets standardprogram.
+txt_3_6_ethemes: Befintliga teman
+txt_3_5_td: Sök efter teman
+txt_3_5_managecustomthemes: Hantera teman
+txt_3_4_nopaths: Inga sökvägar
+txt_3_4_smallicons: Ikoner
+txt_3_3_skipunits: (Windows) Hämta volyminformation för nätverksenheter, långsammare start
+txt_3_3_stralt: Alternativt kommando när ingen parameter anges
+txt_3_3_apps: Program
+txt_3_3_multi: Markera flera objekt
+txt_3_3_runexp: Öppna ett program, en fil, en katalog eller en webbplats
+txt_3_3_apppath: PeaZips mapp
+txt_3_3_run: Kör
+txt_3_2_7zutf8nonascii: 7z/p7zip: använd -mcu för UTF-8 i ZIP-filnamn som innehåller andra tecken än ASCII
+txt_3_2_alltasks: Alla aktiviteter
+txt_3_2_conf: Konfigurering
+txt_3_2_donations: Donera till välgörenhetsorganisationer
+txt_3_1_sccenc: Teckenkodning för 7z/p7zip i konsolen
+txt_3_1_downloads: Hämtningar
+txt_3_1_lib: Bibliotek
+txt_3_1_more: Mer
+txt_3_1_openasarchive: Öppna som arkiv
+txt_3_1_sendto: Mappen för användarens Skicka till-meny
+txt_3_1_pathexc: Sökvägen är längre än tillåtet
+txt_3_1_recent: Senast använda filer
+txt_3_1_plsmartmin: Kör minimerat. Visa eller håll fönstret öppet endast vid behov.
+txt_3_1_src: Sökningar
+txt_3_1_systmp: Användarens mapp för tillfälliga filer
+txt_3_1_languagetools: Översätt
+txt_3_1_workingdir: Arbetskatalog
+txt_3_0_nonreadableorpw: Arkivet går inte att läsa. Det kan vara ogiltigt, en eller flera volymer kan saknas eller innehållsförteckningen kan vara krypterad. Vill du prova med ett lösenord?
+txt_3_0_readablepw: Arkivet går inte att läsa. Det kan vara lösenordsskyddat.
+txt_3_0_configure: Filassociationer och integrering med systemets menyer
+txt_3_0_resettmp: Återställ tillfälliga arbetsfiler
+txt_2_9_address: Adressfält
+txt_2_9_adv: Avancerade filter används för filer som hanteras av 7z eller FreeArc (se dokumentationen). De har företräde framför de grundläggande filter som används vid sökning och visas i panelerna Bokmärken och Historik.
+txt_2_9_columns: Kolumner
+txt_2_9_copyhere: Kopiera hit
+txt_2_9_noscan: Skanna inte filer som läggs till en layout
+txt_2_9_extconsole: Uppackningskonsolen är endast tillgänglig vid arkivbläddring
+txt_2_9_thl: Markera knappar
+txt_2_9_home: Hem
+txt_2_9_lt: Stort
+txt_2_9_mt: Medelstort
+txt_2_9_movehere: Flytta hit
+txt_2_9_nav: Navigering
+txt_2_9_navbar: Sidofält
+txt_2_9_none: Ingen
+txt_2_9_organize: Ordna
+txt_2_9_public: Offentlig
+txt_2_9_rec: Rekursiv sökning: söker även i undermappar och kan ta en stund
+txt_2_9_selected: Markerade
+txt_2_9_setapps: Ordna program
+txt_2_9_showmenu: Visa menyraden
+txt_2_9_st: Litet
+txt_2_9_test_pw2G: Kontrollera om arkiv mindre än 2 GB är krypterade
+txt_2_9_vst: Endast text
+txt_2_9_toolbar: Verktygsfält
+txt_2_9_tree: Träd
+txt_2_9_views: Vyer
+txt_2_8_experimental: (experimentell)
+txt_2_8_zcopy: (Windows) Tillåt att avbruten filkopiering återupptas (långsammare kopiering)
+txt_2_8_addvol: Att lägga till en hel volym till arkivet kan ta lång tid, vill du fortsätta?
+txt_2_8_uniterror: Kan inte få åtkomst till enheten
+txt_2_8_cannotconvert: Kan inte konvertera valda arkiv
+txt_2_8_convertbegin: Fortsätta med komprimeringssteget för att slutföra konverteringen?
+txt_2_8_convert: Konvertera
+txt_2_8_convertexisting: Konvertera befintliga arkiv
+txt_2_8_convertdelete: Vill du ta bort de tillfälliga filer och mappar som skapades vid konverteringen?
+txt_2_8_details: Detaljer
+txt_2_8_parallel: Utför jobb parallellt om möjligt
+txt_2_8_convertnote: Originalarkiven har i vilket fall som helst inte ändrats. Du väljer själv om du vill behålla eller ta bort dem.
+txt_2_8_custom: stöds inte direkt av PeaZip. Du kan ställa in hantering av egna filtyper under fliken ”Avancerat” vid uppackning. Vill du öppna filen?
+txt_2_8_unitrecommend: Det rekommenderas att antingen packa upp (högerklick > Packa upp markerade) eller öppna filsystem från datorns rotkatalog (Systemverktyg > Öppna enhet som arkiv)
+txt_2_8_viewasarchive: Öppna enhet som arkiv
+txt_2_8_nounit: Ingen enhet är markerad
+txt_2_8_rowselect: Radmarkering
+txt_2_8_statusbar: Statusfält
+txt_2_8_typeunit: Ange namn på logisk eller fysisk enhet
+txt_2_8_usedefaultoutpath: Använd alltid standardsökvägen för utdata
+txt_2_7_experimental: (experimentell, se dokumentation)
+txt_2_7_optional: (valfritt)
+txt_2_7_list_tryflatorpw: , möjliga lösningar: prova platt vy (F6), ange ett lösenord (F9) eller hämta en ny kopia av arkivet
+txt_2_7_separate: Lägg varje objekt i ett separat arkiv
+txt_2_7_pwsupported: arkivering med lösenord
+txt_2_7_cancel: Avbryt
+txt_2_7_encfn: Kryptera även filnamn (om det stöds av formatet)
+txt_2_7_setpw: Ange lösenord/nyckelfil
+txt_2_7_ext: Uppackning:
+txt_2_7_extfrom: Uppackning från arkiv:
+txt_2_7_es: Packa upp andra filtyper som stöds, t.ex. körbara filer och dokument från MS Office och OpenOffice.org
+txt_2_7_eu: Packa upp filtyper som saknar stöd genom att ange ett eget uppackningsverktyg
+txt_2_7_clipboard: Urklipp
+txt_2_7_goarclayout: Gå till arkivlayouten
+txt_2_7_goextlayout: Gå till uppackningslayouten
+txt_2_7_ok: OK
+txt_2_7_drag_archive: öppna filen som ett nytt arkiv? ("Nej" för att lägga filen till nuvarande arkivlayout)
+txt_2_7_oop: Öppna målsökvägen när jobbet avslutas
+txt_2_7_validatefn: Åtgärden stoppades. Ogiltigt filnamn:
+txt_2_7_validatecl: Åtgärden stoppades eftersom ett potentiellt farligt kommando upptäcktes (programmet tillåter till exempel inte att kommandon kedjas):
+txt_2_7_output: Utdata
+txt_2_7_pwnotset: Inget lösenord har angivits
+txt_2_7_pwarcset: Lösenord angivet
+txt_2_7_pwextset: Lösenord angivet, nu kan du packa upp/lista/testa krypterade arkiv
+txt_2_7_archivehint: Dra hit filer och mappar som du vill arkivera eller högerklicka för fler alternativ
+txt_2_7_exthint: Dra hit arkiv som du vill packa upp eller högerklicka för fler alternativ
+txt_2_7_setadvf: Ställ in avancerade filter
+txt_2_7_selpath: Sökväg till markerat objekt
+txt_2_7_separateerror: Det går inte att importera uppgiftens kommandorad när ”Lägg varje objekt i ett separat arkiv” är valt. Uppgiften utförs då med flera separata kommandon.
+txt_2_7_noinput: Layouten är tom. Använd ”Lägg till filer” eller ”Läs in layout” för att ange vilka arkiv som ska packas upp.
+txt_2_7_dirsize: Storleken på innehållet i mappar kontrolleras inte när den totala storleken beräknas
+txt_2_7_un7z_browse_flat: prova platt vy (F6)
+txt_2_7_updating: [Uppdaterar befintligt arkiv]
+txt_2_6_folders: (mappar)
+txt_2_6_advanced: Avancerat
+txt_2_6_plalways: Håll alltid fönstret öppet för granskning av uppgiftsrapporten
+txt_2_6_plsmart: Håll rapporten öppen vid fel, listning eller test
+txt_2_5_sessionio: (den här sessionen)
+txt_2_5_advanced: Avancerad redigering: Lämna mellanslag mellan parametersträngar och filnamn om det behövs
+txt_2_5_basic: Enkel redigering: Program och parametrar före indatanamn
+txt_2_5_cannotrun: Kan inte köras
+txt_2_5_custeditors: Egna redigerare, spelare, antivirusprogram m.m. (används i stället för systemets standardprogram)
+txt_2_5_delete: Ta bort
+txt_2_5_delete_fromarchive: Ta bort från arkivet
+txt_2_5_langflag: Visa det arkiverade objektets namn som text i UTF-8; avmarkera rutan för att ersätta utökade tecken med "?"
+txt_2_5_encpj: Koda jobbdefinitionens text i UTF-8
+txt_2_5_execommand: Körbar fil eller kommando
+txt_2_5_help: Hjälp
+txt_2_5_langhint: Tips: Om arkivets teckenuppsättning inte kan konverteras korrekt på den här datorn kan kommandot fungera bättre om utökade tecken ersätts med jokertecknet ”?”.
+txt_2_5_mini_help: Snabbhandledning
+txt_2_5_offline_help: PeaZips hjälpfil
+txt_2_5_tray: Minimera till meddelandefältet
+txt_2_5_remove: Ta bort
+txt_2_5_hintpaths: Högerklicka för att öppna datorns och användarens sökvägar
+txt_2_5_selectapp: Välj program
+txt_2_5_strafter: Sträng efter indatanamn
+txt_2_5_strbefore: Sträng före indatanamn
+txt_2_5_encoding: Teckenkodning
+txt_2_5_nopw: den här arkivtypen stöder inte kryptering
+txt_2_4_draghint: [dra till Utforskaren med adressfältet aktiverat]
+txt_2_4_tb: Anpassa verktygsfältets knappar (startar om PeaZip)
+txt_2_4_adding: Lägger till
+txt_2_4_advclip: Behåll flera markeringar i urklipp
+txt_2_4_yanswers: Yahoo Answers
+txt_2_4_itemsheight: Justera objektens höjd automatiskt
+txt_2_4_clearclipboard: Rensa Urklipp (Esc)
+txt_2_4_wcommons: Wikimedia Commons
+txt_2_4_copyfrom: Kopiera från
+txt_2_4_deletebookmarks: Vill du radera listan över bokmärkta filer och kataloger?
+txt_2_4_documents: Dokument
+txt_2_4_wenc: Wikipedia
+txt_2_4_extractfrom: Packa upp från
+txt_2_4_hexp: Hexvisare
+txt_2_4_operation: Åtgärd
+txt_2_4_path: sökvägen går inte att skriva till (utrymmet kan vara fullt eller skrivskyddat). Vill du välja en skrivbar målsökväg?
+txt_2_4_removefromclipboard: Ta bort från urklipp
+txt_2_4_stdclip: Standard: behåll en markering i urklipp och töm urklipp efter att urklippta objekt har klistrats in
+txt_2_4_totalmem: totalt minne
+txt_2_4_gvideo: Videor
+txt_2_4_wbook: Wikibooks
+txt_2_4_wnews: Wikinews
+txt_2_4_wsrc: Wikisource
+txt_2_4_wdict: Wiktionary
+txt_2_3_pw_errorchar: Citattecken i lösenord bör undvikas i PeaZip och i skript. Om du behöver skapa eller packa upp ett arkiv med det här lösenordet kan du stänga meddelandet. Du får sedan ange lösenordet direkt i konsolen.
+txt_2_3_envstr: Visa miljövariabler
+txt_2_3_never_pw: Fråga inte efter lösenord
+txt_2_3_home: Användarens hemmapp
+txt_2_3_on_pw: Vid uppacknings-, listnings- och testoperationer från systemmenyer:
+txt_2_3_test_pw100: Kontrollera om arkiv mindre än 100 MB är krypterade
+txt_2_3_test_pw: Kontrollera om arkiv är krypterade (kan ta tid)
+txt_exclude_recourse: Tillämpa ”undanta” även på undermappar
+txt_action_extopen: Funktionen "Packa upp och öppna med associerade program"
+txt_error_passwordnotmatch: Uppgifterna i fälten ”Lösenord” och ”Bekräfta” stämmer inte överens. Ange samma lösenord i båda fälten.
+txt_action_preview: Funktionen "Förhandsgranska med associerat program"
+txt_preview_hint: Funktionen "Förhandsgranskning" utför samma uppgift som "Packa upp och öppna" men till en tillfällig sökväg i målkatalogen, som automatiskt tas bort när arkivet stängs.
+txt_better: (bättre)
+txt_default2: (standard)
+txt_faster: (snabbare)
+txt_fastermem: (snabbare, lägre minnesanvändning)
+txt_tempdir: (PeaZips tillfälliga arbetskatalog)
+txt_stream: (anges av "Strömkontroll")
+txt_slowermem: (långsammare, högre minnesanvändning)
+txt_store: (lagra, snabbast)
+txt_newfolder: (i ny katalog)
+txt_7z_exitcodeunknown: : Okänt fel i uppgiften
+txt_list_isfolder:  [mapp]
+txt_none: <ingen>
+txt_fd: Diskett på 1,44 MB
+txt_7z_exitcode1: 1: Varning: jobbet kunde fortsätta trots fel. Vissa filer kan till exempel saknas eller vara låsta.
+txt_attach10: Bilaga på 10 MB
+txt_7z_exitcode2: 2: Ett allvarligt fel inträffade
+txt_7z_exitcode255: 255: Användaren avbröt uppgiften
+txt_fat32: 4 GB (max. FAT32-filstorlek)
+txt_dvd: DVD på 4,7 GB
+txt_attach5: Bilaga på 5 MB
+txt_cd650: CD på 650 MB
+txt_7z_exitcode7: 7: Felaktig kommandorad
+txt_cd700: CD på 700 MB
+txt_type_description_7z: 7Z: Funktionsrikt arkivformat med hög komprimeringsgrad
+txt_dvddl: DVD med dubbla lager på 8,5 GB
+txt_7z_exitcode8: 8: Fel: Det finns inte tillräckligt minnesutrymme för den begärda operationen
+txt_abort: Vill du avbryta de schemalagda filkopieringarna och filflyttningarna?
+txt_about: Om
+txt_action: Åtgärd
+txt_action_hint: Åtgärd när filer öppnas eller förhandsgranskas med tillhörande program
+txt_add: Lägg till
+txt_add_existing_archive: Lägg till (om arkivet finns)
+txt_add_archive: Lägg till arkiv
+txt_add_files: Lägg till filer
+txt_add_folder: Lägg till katalog
+txt_add_path: Lägg till sökväg
+txt_add_tolayout: Lägg till de markerade filerna och mapparna i arkivlayouten
+txt_add_toarchive: Lägg till i arkiv
+txt_add_tobookmarks: Lägg till i bokmärken
+txt_address_hint: Filter: du kan använda jokertecknen * och ?
+txt_adv_filters: Avancerade filter
+txt_algo: Algoritm
+txt_all: alla
+txt_all_default: Alla (standard)
+txt_all_type: Samma typ
+txt_all_date: Datum
+txt_all_psize: Komprimerad filstorlek
+txt_all_attributes: Samma attribut
+txt_all_size: Filstorlek
+txt_error_input_upx: tillåter bara en körbar fil som indata
+txt_always_pw: Fråga alltid efter lösenord
+txt_ignore_ext: Ignorera alltid sökvägar för "Packa upp och …"
+txt_ignore_disp: Ignorera alltid sökvägar för "Packa upp visade …"
+txt_ignore_sel: Ignorera alltid sökvägar för "Packa upp markerade …"
+txt_key_hint: PeaZip lägger nyckelfilens hashvärde före lösenordet. Du kan öppna arkivet i andra program som stöder samma metod, eller ange det Base64-kodade SHA-256-värde som PeaZip beräknar direkt följt av lösenordet.
+txt_timestamp: Lägg till en tidsstämpel i arkivnamnet
+txt_appoptions: Programinställningar
+txt_type_description_arc: ARC: Experimentellt arkivformat, kraftfullt, effektivt och funktionsrikt
+txt_archive: Arkiv
+txt_un7z_browse_ok: bläddringen i arkivet har slutförts
+txt_interface: Gränssnitt för arkivbläddrare
+txt_archivecreation: Skapa arkiv
+txt_tarbefore_hint: Arkivera först i TAR-format och använd sedan det valda formatet.
+txt_archive_hint: Arkivera, komprimera, dela upp och skydda filer, mappar och volymer
+txt_compressionratio_hint: Arkivets komprimeringsgrad
+txt_archiving: Arkivering:
+txt_cl_long: Argumenten verkar vara för långa för PeaZips gränssnitt. Välj färre indatafiler, till exempel genom att välja mappar i stället för enskilda filer.
+txt_overwrite_askbefore: Fråga innan överskrivning sker (används i konsolläget)
+txt_associated: Associerat program
+txt_attributes: Attribut
+txt_author: Författare
+txt_ren_existing: Byt automatiskt namn på befintliga filer
+txt_ren_extracted: Byt automatiskt namn på uppackade filer
+txt_autofolder: Vill du automatiskt skapa en ny katalog att packa upp arkivet till?
+txt_back: Bakåt
+txt_backend: Underliggande program
+txt_backupexe: Säkerhetskopiera den körbara filen (rekommenderas)
+txt_bettercompression: Bättre komprimering
+txt_blogs: Bloggar
+txt_blowfish: Blowfish448 (64-bitblock)
+txt_bookmarks: Bokmärken
+txt_browse: Bläddra
+txt_browser: Bläddrare
+txt_aborted_error: Bläddringen i arkivet avbröts eftersom den skulle ta för lång tid. Begränsa urvalet med sökfunktionen (F3) eller stäng av platt vy (F6). Du kan fortfarande packa upp, lista eller testa arkivet direkt.
+txt_list_browsing: Bläddring:
+txt_archive_root: Bläddring: Arkivets rotkatalog
+txt_type_description_bzip2: BZip2: Ganska kraftfull komprimering, medelsnabb
+txt_pw_empty: Ange ett lösenord eller en nyckelfil
+txt_add_error: Det går inte att lägga till, uppdatera eller ta bort objekt. Arkivet är skrivskyddat eller saknar stöd för åtgärden. Du kan tillåta redigering av andra arkivtyper än standardtyperna i arkivhanterarens inställningar.
+txt_un7z_browse_failure: kan inte bläddra i arkivet
+txt_list_error: Det går inte att lista arkivets innehåll. Kontrollera om arkivet är lösenordsskyddat eller skadat.
+txt_conf_cannotsave: Det går inte att spara konfigurationsfilen. Kontrollera att målet är skrivbart och att det finns ledigt utrymme.
+txt_check_hint: Kontrollera om data har skadats av misstag. Med hashalgoritmer kan du även upptäcka avsiktliga ändringar (se dokumentationen).
+txt_check: Beräkna kontrollsummor eller hashvärden för filer
+txt_check_select: Kontrollsumma/hashvärde
+txt_clear: Rensa
+txt_clearlayout: Rensa layouten
+txt_pj_hint: Klicka för att importera uppgiften. Dina ändringar återställs och den aktuella uppgiftsdefinitionen läses in från det grafiska gränssnittet.
+txt_autoclose: Gå alltid vidare utan att visa uppgiftsrapporten för granskning
+txt_cl: Kommandorad
+txt_compare: Jämför filer
+txt_compress: Komprimera
+txt_compress_executable: Komprimera körbara filer
+txt_compress_openforwriting: Komprimera filer som är öppna för skrivning
+txt_compression: Komprimering
+txt_compmanagement: Datorhantering
+txt_pw_confirm: Bekräfta
+txt_console: Konsol
+txt_console_interface: Konsol
+txt_content: Innehåll
+txt_controlpanel: Kontrollpanelen
+txt_convert: Konvertera disk till NTFS
+txt_copy: Kopiera
+txt_copyto: Kopiera till …
+txt_create: Skapa
+txt_create_archive: Skapa arkiv
+txt_title_create: Skapa arkiv, komprimera, kryptera, dela upp …
+txt_create_keyfile: Skapa nyckelfil
+txt_create_folder: Skapa ny mapp
+txt_create_theme: Skapa ett tema från de aktuella inställningarna
+txt_rr: Skapa återställningsposter
+txt_create_sfx: Skapa självuppackande arkiv
+txt_cr_current: Komprimeringsgrad för nuvarande sökväg eller filter
+txt_custom: Anpassad
+txt_type_description_custom: Anpassad (för avancerade användare): ange den körbara filens namn och parametrar
+txt_customapp: Eget program
+txt_custom_parameters: Anpassade parametrar
+txt_customsize: Anpassad storlek
+txt_cut: Klipp ut
+txt_datetime: Datum/tid
+txt_default: Standard
+txt_default_compression: Standardkomprimering
+txt_default_format: Standardformat
+txt_theme_default: Standardtema
+txt_hard_reset_hint: Radera bokmärkesfilen
+txt_desktop: Skrivbordet
+txt_dictionary: Ordlistestorlek
+txt_dirs: mapp(ar),
+txt_dis: Välj åtgärd:
+txt_disk_cleanup: Diskrensning
+txt_disk_defrag: Diskdefragmentering
+txt_disk_management: Diskhantering
+txt_dispaly: Visa resultat som
+txt_displayedmnu_obj: visade
+txt_displayedobjects: Visade objekt
+txt_nocompress: Komprimera inte
+txt_delete: Vill du ta bort de markerade filerna permanent? Åtgärden kan inte ångras och filerna kan inte återställas från papperskorgen.
+txt_wipe: Vill du radera de markerade filerna säkert? Åtgärden kan inte ångras och filerna kan inte återställas.
+txt_done: Klar
+txt_edit: Redigera
+txt_elapsed: förfluten tid:
+txt_error_emptycl: Tom kommandorad!
+txt_encrypt: Kryptera
+txt_encrypted: krypterad
+txt_encryption: Kryptering
+txt_note: Ange anteckning/beskrivning
+txt_random_keys: Ange slumpvis valda tecken
+txt_random_keys_hint: Ange slumpvis valda tecken (som du inte behöver komma ihåg)
+txt_ent: Entropiutvärdering
+txt_ent_tools: Flytta musen eller använd andra verktyg för att samla in entropi
+txt_eqorlarger: samma som eller större än markerat objekt
+txt_eqorrecent: samma som eller nyare än markerat objekt
+txt_eqorolder: samma som eller äldre än markerat objekt
+txt_eqorsmaller: samma som eller mindre än markerat objekt
+txt_equal: samma som markerat objekt
+txt_erase_hint: Säker radering: skriv över med slumpdata, dölj storleken, byt namn och ta sedan bort
+txt_extraction_error: Det gick inte att packa upp det markerade objektet. Ange lösenordet om arkivet är lösenordsskyddat.
+txt_exclude_hint: Undanta filer, en per rad. Använd * och ? som jokertecken. Du behöver inte omge namnen med " eller '.
+txt_exclusion_recourse: Tillämpa undantagsfilter även på undermappar
+txt_exclusion: Undanta
+txt_exe: Körbar fil
+txt_overwrite_qry: finns redan i målmappen. Vill du skriva över befintliga filer med filerna med samma namn från källmappen? Välj Avbryt för att hoppa över det här objektet.
+txt_confirm_overwrite: finns redan. Vill du skriva över filen? Välj Nej för att hoppa över den.
+txt_explore_outpath: Utforska målsökvägen
+txt_explore_path: Utforska sökvägen
+txt_ext: Filändelse:
+txt_caption_extract: Packa upp
+txt_ext_nopath: Packa upp (utan sökväg)
+txt_ext_all: Packa upp alla
+txt_ext_allhere: Packa upp alla här
+txt_ext_allto: Packa upp alla till 
+txt_extopen_custom: Packa upp och öppna med ett eget program
+txt_extopen_with: Packa upp och öppna med …
+txt_ext_disp_here: Packa upp visade objekt här
+txt_ext_disp: Packa upp visade objekt
+txt_ext_disp_to: Packa upp visade objekt till …
+txt_ext_here: Packa upp här
+txt_ext_sel_here: Packa upp markerade objekt här
+txt_ext_sel: Packa upp markerade objekt
+txt_ext_sel_to: Packa upp markerade objekt till …
+txt_extobj: Packa upp objektet
+txt_newfoldermenu: Packa upp till en ny mapp
+txt_extto: Packa upp till …
+txt_level_fast: Snabb
+txt_fastcompr: Snabb komprimering
+txt_fastopen: Snabböppning: avbryt listningen av mycket stora arkiv och använd filter i stället
+txt_level_fastest: Snabbast
+txt_favformats: Genvägar till favoritformat
+txt_file: Arkiv
+txt_filebrowser: Filbläddrare
+txt_filetools: Filverktyg
+txt_files: fil(er),
+txt_nfiles: Filer
+txt_fs: Filsystem
+txt_filters_recourse: Tillämpa filtren även i undermappar
+txt_filters: Filter
+txt_flat: Platt (visa alla)
+txt_list_flat: Platt vy
+txt_unit_floppy: Diskett
+txt_foldername: Mappnamn
+txt_nfolders: Mappar
+txt_error_input_multi: Formatet kan bara komprimera en fil åt gången. Välj ”Först TAR” för att först samla filerna i ett TAR-arkiv, eller välj ett annat format. Tips: Om du väljer arkivformat efter att du har valt filerna ställs ”Först TAR” in automatiskt.
+txt_fwd: Framåt
+txt_list_found: Hittade:
+txt_free: Ledigt
+txt_free2: ledigt
+txt_name_full: Fullständigt namn
+txt_function: Funktion
+txt_general: Allmänt
+txt_multithreading: Generisk multitrådning
+txt_go_browser: Gå till filbläddraren
+txt_go_path: Öppna sökvägen i PeaZip
+txt_guicl: Grafiskt gränssnitt och konsol
+txt_guipealauncher: Grafiskt gränssnitt
+txt_graphic: Grafikkatalog
+txt_gridaltcolor: Tabellernas alternativa radfärg
+txt_gridrowheight: Tabellernas radhöjd
+txt_gui: Grafiskt gränssnitt
+txt_type_description_gzip: GZip: Snabb komprimering
+txt_here: här
+txt_list_history: Historik
+txt_homeroot: Datorns/arkivets rotnivå
+txt_quickbrowse_hint: Om listningen avbryts kan du begränsa urvalet genom att söka eller använda filter. Du kan fortfarande packa upp, lista och testa arkivet.
+txt_backupexe_hint: Om den körbara filen inte fungerar efteråt kan du återställa originalet från den automatiska säkerhetskopian.
+txt_attach: Om e-postprogrammet stöder kommandot bifogas arkivet i ett nytt meddelande.
+txt_images: Bilder
+txt_include_hint: Ange en fil per rad som ska tas med. Du kan använda jokertecknen * och ?. Du behöver inte omge namnen med " eller '.
+txt_filters_hint: Filtren styr vilka filer 7z-programmet tar med eller undantar. Läs mer om hur filtren fungerar i dokumentationen för 7-Zip.
+txt_inclusion_recourse: Tillämpa inkluderingsfiltren även i undermappar
+txt_inclusion: Ta med
+txt_error_function: Den begärda funktionen är ogiltig
+txt_info: Info
+txt_infoall: Info för alla
+txt_infodisp: Info för visade objekt
+txt_infosel: Info för markerade objekt
+txt_inputinfo: Information om indata
+txt_input_list: Lista över indata:
+txt_iop: indata, utdata, parametrar
+txt_ipo: indata, parametrar, utdata
+txt_input: Indata
+txt_integrity: Integritetskontroll
+txt_chunk_size: Ogiltig storlek. Ange storleken som ett tal.
+txt_invertsel: Invertera markeringar
+txt_type_exe: är en körbar Windows-fil. Vill du köra den? Välj Nej för att försöka öppna den som ett arkiv. Vissa program fungerar bara om du först packar upp hela arkivet.
+txt_return_to_archive: är för närvarande öppet; vill du bläddra i det?
+txt_not_accessible: är inte längre tillgänglig
+txt_type_unsupported: är inte en arkivtyp som stöds av PeaZip
+txt_checkname_failed: är ett ogiltigt namn.
+txt_not_accessible_list: går inte att komma åt. Kontrollera att fillistan är korrekt och aktuell.
+txt_theme_create_error: Det gick inte att skapa temat. Välj ett giltigt mappnamn för temat och en sökväg som du kan skriva till.
+txt_theme_exists: finns redan. Ange en annan sökväg.
+txt_job_code: jobbkod:
+txt_job_definition_saved: Jobbdefinitionen har sparats i
+txt_job_success: Jobbet har slutförts!
+txt_join: Sammanfoga
+txt_joinfiles: Sammanfoga filer
+txt_keyfile: Nyckelfil
+txt_keyfile_not_found: Nyckelfilen saknas eller går inte att läsa. Välj en annan nyckelfil.
+txt_keyfile_notcreated: Ingen nyckelfil skapades
+txt_larger: större än markerat objekt
+txt_lastused: Senast använda
+txt_launch: Starta jobb
+txt_layout: Layout
+txt_filelist_savedas: Layouten sparades som
+txt_level: Nivå
+txt_license: Licens
+txt_caption_list: Lista
+txt_list_details: Lista (med detaljer)
+txt_list_all: Lista alla
+txt_list_disp: Lista visade objekt
+txt_list_sel: Lista markerade objekt
+txt_toggle_warning: Det kan ta lång tid att visa allt innehåll under den här sökvägen i platt vy. Vill du fortsätta?
+txt_loadfile: Läs in fil
+txt_loadlayout: Läs in layout
+txt_unit_hd: Lokal disk
+txt_localization: Språk
+txt_lpaqver: LPAQ-version
+txt_type_description_lpaq: LPAQ: Snabbare version av PAQ, mycket god komprimering
+txt_maininterface: Huvudgränssnitt
+txt_maxcomp: Maximal komprimering
+txt_level_maximum: Maximal
+txt_restartrequired: Du kan behöva starta om PeaZip för att ändringen ska börja gälla
+txt_required_memory: MB minnesutrymme krävs
+txt_method: Metod
+txt_misc: Diverse
+txt_modify: Ändra
+txt_morecontrols: Fler alternativ (historik, bokmärken, …)
+txt_morerecent: nyare än markerat objekt
+txt_ent_hint: Rör på musen, skriv i inmatningsfältet eller läs in filer för att samla in slumpdata från systemet …
+txt_moveto: Flytta till …
+txt_mypc: Datorns rotkatalog
+txt_list_na: i.u.
+txt_name: Namn
+txt_naming: Namngivning
+txt_unit_remote: Nätverksenhet
+txt_newarchive: Nytt arkiv
+txt_cnewfolder: Ny mapp
+txt_news: Nyheter
+txt_no: Nej
+txt_noinput: Inga tillgängliga indata togs emot
+txt_nocompress_hint: Ingen komprimering (snabbare)
+txt_split_noinput: Välj en fil att dela upp.
+txt_open_noinput: Välj ett arkiv. Om arkivet är uppdelat i flera volymer väljer du den första volymen.
+txt_list_nomatch: ingen träff
+txt_singlethread: Ingen multitrådning
+txt_none2: (ingen)
+txt_nonsolid: Ej solitt
+txt_level_normal: Normal
+txt_copy_error: kunde inte kopieras eller flyttas, felkod:
+txt_description: Anteckningar
+txt_compare_second: Välj nu en fil att jämföra med
+txt_peaobj: Objektkontroll
+txt_displayed_obj: objekt
+txt_olderthan: äldre än markerat objekt
+txt_on: på
+txt_ondblclick: Vid dubbelklick
+txt_opacity: Ogenomskinlighet
+txt_open: Öppna
+txt_openarchive: Öppna arkiv
+txt_title_open: Öppna arkiv, dekryptera, sammanfoga …
+txt_open_bookmark: Öppna bokmärke
+txt_cphere: Öppna Kommandotolken här
+txt_open_file: Öppna fil
+txt_open_files: Öppna filer
+txt_open_path: Öppna sökväg
+txt_opensource: Portabelt arkivprogram med öppen källkod
+txt_openwith: Öppna med …
+txt_aborted: Operationen avbröts
+txt_unit_cd: Optisk enhet
+txt_options: Alternativ
+txt_other: Övrigt
+txt_otherparams: Övriga parametrar (fri redigering)
+txt_oip: utdata, indata, parametrar
+txt_opi: utdata, parametrar, indata
+txt_output: utdata:
+txt_overwrite: Skriv över befintliga filer
+txt_compressed_size: Packad
+txt_paqver: PAQ-version
+txt_type_description_paq: PAQ: Långsam men extremt kraftfull komprimerare
+txt_pio: parametrar, indata, utdata
+txt_poi: parametrar, utdata, indata
+txt_parameters: Parametrar:
+txt_error_partial: Den här arkivtypen stöder inte uppackning av enstaka objekt
+txt_passes: Antal komprimeringspass
+txt_pw: Lösenord
+txt_pwlength: Lösenordslängd i antal tecken (4..64)
+txt_un7z_browse_pw: lösenord kanske krävs
+txt_un7z_browse_pw_other: lösenordet kan vara felaktigt
+txt_paste: Klistra in
+txt_path: Sökväg:
+txt_pea_appcolor: Programmets accentfärg
+txt_pea_textcolor: Textfärg i Pea
+txt_type_description_pea: PEA: Säkerhetsorienterat arkivformat med snabb komprimering
+txt_peazip_new: PeaZip (ny instans)
+txt_peazip_help: Support på webben
+txt_peazip_web: PeaZips webbplats
+txt_performall: Alla algoritmer
+txt_name_provide: Tecknen \ / : * ? ' " < > och | är inte tillåtna i filnamn
+txt_upxorstrip: Välj att ta bort symboler med strip, att komprimera filen med UPX eller båda delarna.
+txt_not_removable_file: Stäng filen så att PeaZip kan ta bort den:
+txt_not_removable: Stäng filerna som används så att PeaZip kan ta bort mappen:
+txt_custom_executable_missing: Ange namnet på den körbara filen
+txt_type_unsupported_select: Välj en arkivtyp som stöds:
+txt_no_theme_name: Ange ett namn på temat
+txt_please_wait: Var god vänta
+txt_copy_wait: Vänta tills de köade kopieringarna och flyttningarna är klara innan du köar fler.
+txt_previewwith: Förhandsgranska med …
+txt_projectadmin: Projektledare:
+txt_type_description_quad: QUAD/BALZ: ROLZ-baserade filkomprimerare med hög prestanda
+txt_quickdelete: Ta bort direkt
+txt_quit: Avsluta
+txt_unit_ram: RAM-disk
+txt_read: Läs:
+txt_recentarchives: Senast använda arkiv
+txt_rr_hint: Om data i arkivet skadas kan återställningsposter användas för att försöka reparera det.
+txt_search_refine: Förfina sökfiltret med jokertecknen ? och *
+txt_fefreshf5: Uppdatera fönstret (F5)
+txt_release: version:
+txt_unit_removable: Flyttbar enhet
+txt_remove_bookmark: Ta bort bokmärke
+txt_remove_external_unit: Säker borttagning av externa enheter
+txt_removeselected: Ta bort markerade objekt
+txt_rename: Byt namn
+txt_caption_repair: Reparera
+txt_restartrequired2: PeaZip måste startas om för att ändringen ska börja gälla
+txt_reset: Återställ
+txt_reset_archivename: Återställ arkivnamn
+txt_hardreset: Återställ bokmärken
+txt_reset_theme: Återställ till PeaZips standardtema
+txt_restore_att: återställ originalattribut
+txt_run_as: Kör som (kontot måste ha ett lösenord)
+txt_run_as2: Kör som annan användare
+txt_sample: Exempel:
+txt_saveas: Spara som
+txt_savehistory: Spara historik
+txt_save_infolder: Spara i katalog (auto)
+txt_savejob: Spara jobbdefinition som skript
+txt_savejobdefinition: Spara jobbdefinition som skript
+txt_savejobdefinition_hint: Exportera jobbet från det grafiska gränssnittet som ett skript för kommandoraden
+txt_savelayout: Spara layout
+txt_save_winstate: Spara huvudfönstrets läge
+txt_search: Sök även i undermappar (kan ta tid)
+txt_searchanddrag: Sök och dra hit
+txt_searchfor: Sök efter:
+txt_nrsearch: Sök endast här
+txt_search_hint: Sök i arkivets undermappar efter objekt som matchar filtren
+txt_search_web: Sök på Internet
+txt_list_searching: Söker …
+txt_securedelete: Säker filborttagning
+txt_default_description: Välj en funktion eller dra filer hit
+txt_selectall: Markera alla
+txt_selectdir: Välj katalog
+txt_selected_obj: markerade
+txt_selected_objects: Markerade objekt
+txt_sfx: Självuppackande
+txt_sendbymail: Skicka med e-post (om det stöds)
+txt_set_defaults: Ställ in programmets standardparametrar
+txt_settings: Inställningar
+txt_sfx_interface: sfx-gränssnitt
+txt_showhints: Visa tips och verktygstips
+txt_show_messages: Visa informationsmeddelanden
+txt_showpw: Visa lösenordsfältets innehåll
+txt_singlevol: En enda volym (dela inte upp)
+txt_size: Storlek
+txt_sizeb: Storlek (B)
+txt_skip_existing: Hoppa över befintliga filer
+txt_slowercomp: Långsammare komprimering men lika snabb uppackning
+txt_smaller: mindre än markerat objekt
+txt_solid: Solitt
+txt_solid_block: Blockstorlek
+txt_solid_auto: Solitt, justera automatiskt
+txt_solid_extension: Solitt, gruppera efter filändelse
+txt_listtest: Formatet stöder ännu inte listning eller testning
+txt_sortbysel: Sortera efter markeringsstatus
+txt_list_sorting: Sorterar …
+txt_speed: hastighet
+txt_split: Dela upp
+txt_type_description_split: Dela upp en fil med valfri integritetskontroll
+txt_split_file: Dela upp fil
+txt_list_nostats: ingen statistik tillgänglig
+txt_status: Status
+txt_level_store: Lagra
+txt_stream_control: Strömkontroll
+txt_strip: Ta bort symboler före UPX-komprimering (rekommenderas)
+txt_keyfile_created: Nyckelfilen har skapats:
+txt_suggestpw: Skapa slumpmässigt lösenord
+txt_noupx: Symbolerna togs bort. UPX-komprimeringen hoppades över.
+txt_syntax: Syntax:
+txt_sysbenchmark: Systemprestandatest
+txt_benchmark: Prestandatestet tar några minuter och använder all tillgänglig processorkraft och allt tillgängligt minne. Systemet kan sluta svara under testet. Vill du köra det ändå?
+txt_systools: Systemverktyg
+txt_tarbefore: Först TAR
+txt_type_description_tar: TAR: vanligt arkivformat i Unix-system
+txt_taskman: Aktivitetshanteraren
+txt_caption_test: Testa
+txt_testall: Testa alla
+txt_testdisp: Testa visade objekt
+txt_testpw: Testa lösenord/nyckelfil
+txt_testsel: Testa markerade objekt
+txt_col_hint: Välj en färg som passar ihop med ikonerna och resten av gränssnittet
+txt_bookmarks_hint: Klicka på ”Fler alternativ” i filbläddraren och växla från historik till bokmärken för att visa och redigera hela bokmärkeslistan.
+txt_archive_noinput_tolist: Layouten är tom. Lägg till filer eller mappar, eller välj ”Läs in layout” för att fylla i arkivets innehåll.
+txt_theme: Tema
+txt_icons_found: Temat har lästs in.
+txt_themename: Temanamn
+txt_icons_not_found: Det gick inte att läsa in temat korrekt. Byt till standardtemat eller ett tema som du vet fungerar.
+txt_theme_create_success: temat har skapats i
+txt_theming: Ange tema
+txt_extand_error: Den här funktionen kan bara utföras på ett objekt i taget
+txt_threads: Trådar
+txt_titlescolor: Rubrikfärg
+txt_to: till
+txt_toggle_browseflat: Växla mellan mappvy och platt vy (visa alla)
+txt_toggle_historybookmarks: Visa/dölj statusfältet
+txt_toolbarscolor: Verktygsfältens färg
+txt_tools: Verktyg
+txt_best: Prova de bästa inställningarna (långsamt)
+txt_type: Typ
+txt_level_ultra: Ultra
+txt_error_openfile: Kunde inte öppna den angivna filen
+txt_cl_hint: UNACE och UPX körs alltid i konsolläge. Listning, testning och prestandatest körs alltid i det grafiska gränssnittet.
+txt_ace_missing: Tillägget UNACE saknas. Du kan hämta det från PeaZips webbplats för att hantera ACE-arkiv. UNACE har sluten källkod och ingår därför inte i grundpaketet.
+txt_units: enheter
+txt_unit_unknown: Okänd enhetstyp
+txt_un7z_pw_untested: Ej testad
+txt_up: Upp en nivå
+txt_update: Uppdatera (om arkivet existerar)
+txt_type_description_upx: UPX: Komprimerar endast körbara filer
+txt_advfilters: Använd avancerade filter
+txt_openfiles_hint: Ta även med filer som andra program har öppnat för skrivning. Det kan vara användbart vid säkerhetskopiering.
+txt_usenet: Usenet
+txt_user_name: Användarnamn; använd användare@DOMÄN eller formen DOMÄN\användare om nödvändigt.
+txt_using: Använder:
+txt_volumepea: Volymkontroll
+txt_volume_size: Volymstorlek
+txt_type_ext_uns: har packats upp
+txt_websearch: Sökning på Internet
+txt_websites: Webbplatser
+txt_word: Ord
+txt_write: Skriv:
+txt_ramdompw_hint: Härifrån kan du kopiera det slumpmässigt genererade lösenordet
+txt_exe_hint: Ange namnet på det körbara programmet för anpassad komprimering, ange parametrarna och välj i vilken ordning de ska skickas. Du kan även redigera kommandot på fliken ”Konsol”.
+txt_pj_hint2: Du kan importera jobbdefinitionen från det grafiska gränssnittet till textfältet ovan. Där kan du redigera, köra eller spara den. Det ursprungliga jobbet finns kvar oförändrat i gränssnittet.
+txt_type_description_zip: ZIP: snabbt arkiv- och komprimeringsformat som är vanligt i Windows
+txt_zipcrypto_hint: ZipCrypto (äldre kryptering)
+
+=== end PeaZip text group ===
+
+=== PeaLauncher text group ===
+
+txt_6_9_remaining: återstående
+txt_6_5_abort: Avbryt
+txt_6_5_error: Fel
+txt_6_5_no: Nej
+txt_6_5_warning: Varning
+txt_6_5_yes: Ja
+txt_6_5_yesall: Ja till alla
+txt_5_6_update: Sök efter uppdateringar
+txt_5_6_cml: Språk för systemets snabbmeny
+txt_5_6_donations: Donationer
+txt_5_6_localization: Språk
+txt_5_6_runasadmin: Kör som administratör
+txt_5_6_help: Support på webben
+txt_5_5_cancelall: Avbryt alla
+txt_5_3_details: Detaljer
+txt_5_3_files: filer
+txt_5_3_folders: mappar
+txt_5_3_info: Info
+txt_5_3_list: Lista
+txt_5_3_os: Originalstorlek
+txt_5_3_ps: Komprimerad storlek
+txt_5_3_test: Testa
+txt_5_0_extract: Packar upp
+txt_5_0_from: från
+txt_5_0_in: i
+txt_5_0_to: till
+txt_4_5_search: sök
+txt_4_0_drag: Dra arkivet hit för uppackning, eller 
+txt_4_0_dragorselect: Dra hit eller välj fil
+txt_4_0_select: välj en fil
+txt_3_6_selectdir: Välj mapp
+txt_3_5_close: Stäng
+txt_3_0_details: På fliken ”Rapport” finns hela jobbloggen. Fliken ”Konsol” visar kommandoraden för jobbet.
+txt_3_0_hints: Möjliga felorsaker
+txt_3_0_arc: Källfiler kan vara låsta, otillgängliga eller skadade. Om arkivet är uppdelat i flera volymer kan någon volym saknas. Målenheten kan också vara full eller målmappen oåtkomlig.
+txt_3_0_ext: Arkivet kanske kräver ett annat lösenord för den här operationen
+txt_2_8_oop: Öppna målsökvägen när jobbet avslutas
+txt_2_7_validatefn: Åtgärden avbröts på grund av ett ogiltigt filnamn:
+txt_2_7_validatecl: Åtgärden avbröts på grund av ett potentiellt farligt kommando (programmet tillåter till exempel inte att kommandon kedjas):
+txt_2_6_open: Öppna arkiv
+txt_2_5_ace_missing: Tillägget UNACE saknas. Du kan hämta det från PeaZips webbplats för att hantera ACE-arkiv. UNACE har sluten källkod och ingår därför inte i grundpaketet.
+txt_2_3_pw_errorchar_gwrap: Citattecken kan inte användas i lösenord på det här systemet. Byt lösenord eller välj konsolläge för de underliggande programmen under Alternativ > Inställningar.
+txt_2_3_renameexisting: Byt automatiskt namn på redan befintliga filer
+txt_2_3_renameextracted: Byt automatiskt namn på uppackade filer
+txt_2_3_cancel: Avbryt
+txt_2_3_encryption: Kryptering
+txt_2_3_extinnew: Packa upp till ny mapp
+txt_2_3_keyfile: Nyckelfil
+txt_2_3_kf_not_found_gwrap: Nyckelfilen saknas eller går inte att läsa. Välj en annan nyckelfil.
+txt_2_3_moreoptions: Fler inställningar …
+txt_2_3_nopaths: Inga sökvägar
+txt_2_3_options: Alternativ
+txt_2_3_overexisting: Skriv över befintliga filer
+txt_2_3_pw: Lösenord
+txt_2_3_skipexisting: Hoppa över befintliga filer
+txt_job_unknown: : Ett okänt fel inträffade
+txt_stdjob: [animeringen stannar när jobbet är klart]
+txt_benchmarkjob: [systemet svarar långsammare under de minuter som prestandatestet pågår]
+txt_defragjob: [programmet svarar inte under defragmenteringen men kan köras i bakgrunden]
+txt_consolejob: [du kan se en detaljerad förloppsbeskrivning i jobbets konsolfönster]
+txt_job1: 1: Varning: jobbet kunde fortsätta trots fel. Vissa filer kan till exempel saknas eller vara låsta.
+txt_job127: 127: Kan inte genomföra den begärda operationen
+txt_job2: 2: Ett allvarligt fel inträffade
+txt_job255: 255: Jobbet stoppades av användaren
+txt_job7: 7: Fel: ogiltig kommandorad
+txt_job8: 8: Fel: minnet räcker inte för den begärda åtgärden
+txt_autoclose: Stäng det här fönstret när jobbet avslutas
+txt_crscale: Komprimeringsgrad (lägre är bättre):
+txt_console: Konsol
+txt_benchscale: Prestanda jämfört med en Core 2 Duo 6600, uttryckt i motsvarande MHz.
+txt_create: Skapar
+txt_done: Klar:
+txt_nocl: Tom kommandorad
+txt_error: Fel:
+txt_explore: Utforska
+txt_extto: Packa upp till
+txt_halt: Stäng av datorn när jobbet avslutas
+txt_halted: Stoppad:
+txt_hardware: hårdvara
+txt_high: hög prioritet
+txt_idle: tomgångsprioritet
+txt_input: Indata:
+txt_jpaused: Jobbet pausat
+txt_jresumed: Jobbet återupptogs
+txt_job_started: Jobbet startade
+txt_jobstatus: Jobbstatus:
+txt_jstopped: Jobbet stoppades av användaren
+txt_jobstopped: Jobbet stoppades av användaren. Klicka på länken till målmappen för att se resultatet hittills.
+txt_job_success: Jobbet har slutförts
+txt_lt: Lista/testa
+txt_normal: normal prioritet
+txt_ok: OK
+txt_output: Utdata:
+txt_pause: Pausa
+txt_paused: pausad,
+txt_p_high: Prioritet angiven som hög
+txt_p_idle: Prioriteten har ändrats till tomgångsprioritet
+txt_p_normal: Prioritet angiven som normal
+txt_p_realtime: Prioritet angiven som realtid
+txt_rating: Prestandavärde:
+txt_rt: realtidsprioritet
+txt_report: Rapport
+txt_resume: Återuppta
+txt_priority: Klicka för att ange jobbets prioritet
+txt_running: kör,
+txt_isrunning: Kör …
+txt_saveas: Spara som
+txt_savejob: Spara jobbdefinition som skript (kan innehålla lösenord)
+txt_savelog: Spara jobblogg
+txt_software: programvara
+txt_speedscale: Hastighet, logaritmisk skala (högre är bättre):
+txt_status: Status
+txt_stop: Stopp
+txt_bench: Systemprestandatest
+txt_threads: Trådar:
+txt_time: Tid:
+
+=== end PeaLauncher text group ===
+
+=== about text group ===
+
+PACKA UPP ARKIV
+Från systemets filhanterare
+- Högerklicka på ett eller flera arkiv och välj ”Packa upp här” eller ”Packa upp här (ny mapp vid behov)”. Det senare alternativet skapar en mapp om arkivet innehåller flera filer eller mappar på den översta nivån.
+- Välj ”Packa upp…” för fler alternativ. Du kan välja målmapp, ange ett lösenord och bestämma om befintliga filer ska hoppas över, byta namn eller skrivas över.
+
+Öppna ett arkiv i PeaZip genom att dubbelklicka på det eller dra det till PeaZips fönster eller programikon.
+- Markera de objekt du vill packa upp. Klicka på ”Packa upp” i verktygsfältet eller snabbmenyn. I dialogrutan kan du bland annat välja målmapp, ange ett lösenord och välja hur namnkonflikter ska hanteras.
+- Du kan också dra de markerade filerna och mapparna direkt till målmappen.
+- Klicka på pilen till höger om ”Packa upp” i verktygsfältet för att packa upp hela arkivet direkt till en vanlig målplats. Ctrl+Alt+E låter dig välja målmapp. Ctrl+Alt+Skift+E packar upp i arkivets mapp, Ctrl+Alt+D på skrivbordet och Ctrl+Alt+Skift+D i Dokument. Ctrl+0 använder föregående målmapp. Ctrl+1 till Ctrl+9 använder motsvarande bokmärke om det finns.
+
+För att packa upp flera arkiv på en gång kan du markera dem i PeaZip och välja ”Packa upp” i verktygsfältet eller snabbmenyn. Du kan också använda pilen för att välja målplats direkt.
+
+PACKA UPP MARKERADE OBJEKT
+Dubbelklicka på arkivet eller dra det till PeaZips fönster eller programikon.
+- Markera de objekt du vill packa upp och klicka på ”Packa upp” i verktygsfältet.
+- Du kan också dra de markerade filerna och mapparna till målmappen.
+- I snabbmenyn under ”Packa upp” kan du välja ”Packa upp markerade objekt” för ditt urval eller ”Packa upp visade objekt” för allt som visas i den aktuella mappen eller sökningen.
+
+ANGE LÖSENORD FÖR ATT ÖPPNA ELLER PACKA UPP ETT ARKIV
+Klicka på hänglåset för att ange ett lösenord och eventuellt en nyckelfil.
+Hänglåset finns både i filhanterarens statusfält och i uppackningsdialogen. Det ändrar färg när du har angett lösenordet.
+
+SKAPA ETT ARKIV
+Från systemets filhanterare
+- Markera filerna och mapparna och välj ”Lägg till i arkiv” i snabbmenyn eller i menyn ”Skicka till”. I dialogrutan som öppnas finns fler alternativ på fliken ”Avancerat”. Klicka på OK för att skapa arkivet.
+- Du kan också dra filerna och mapparna till PeaZips fönster eller programikon för att öppna samma dialogruta.
+
+Från PeaZip
+- Markera det du vill arkivera och klicka på ”Lägg till”.
+
+LÄGG TILL FILER OCH MAPPAR I ETT BEFINTLIGT ARKIV
+Öppna arkivet i PeaZip och dra de nya filerna och mapparna till arkivfönstret. Du kan också klicka på ”Lägg till” och välja vad du vill lägga till via snabbmenyn.
+Klicka på OK i dialogrutan för att uppdatera arkivet.
+
+DELA UPP ETT ARKIV I MINDRE FILER
+När du skapar ett arkiv öppnar du listan ”En enda volym (dela inte upp)” och väljer hur stor varje del (volym) ska vara.
+De flesta vanliga arkivformat kan delas upp på detta sätt.
+
+SKAPA ETT KRYPTERAT ARKIV
+Klicka på hänglåset i filhanterarens statusfält eller i dialogrutan för att skapa arkiv. Ange ett lösenord och eventuellt en nyckelfil.
+Markera ”Kryptera även filnamn” om du vill dölja namnen på filerna och mapparna i arkivet. Det fungerar med format som stöder funktionen, till exempel 7Z och ARC.
+Bredvid hänglåset visar PeaZip om kryptering är aktiverad och om det valda formatet stöder kryptering.
+
+SKAPA SEPARATA ARKIV
+Välj de objekt du vill arkivera via knappen ”Lägg till” i PeaZip, snabbmenyn i filhanteraren eller menyn ”Skicka till”. Markera ”Lägg varje objekt i ett separat arkiv” och klicka på OK.
+
+KONVERTERA ARKIV
+Markera arkiven i PeaZip och välj ”Konvertera” i verktygsfältet eller snabbmenyn. Du kan även ta med vanliga filer och mappar. Befintliga arkiv packas upp innan innehållet komprimeras på nytt.
+Med ”Konvertera befintliga arkiv” och ”Lägg varje objekt i ett separat arkiv” kan du konvertera flera arkiv på en gång. Avmarkera ”Lägg varje objekt i ett separat arkiv” för att samla innehållet i ett arkiv. Då komprimeras innehållet tillsammans.
+
+VÄLJ FORMAT OCH KOMPRIMERINGSNIVÅ DIREKT I SNABBMENYN
+På Windows kan du använda guiden för systemintegrering i menyn Alternativ för att lägga till snabbmenykommandon som skapar ZIP-arkiv, 7Z-arkiv eller självuppackande arkiv.
+För ZIP och 7Z kan du även lägga till kommandon för komprimeringsnivåerna snabbast, normal och ultra.
+
+LÖSENORDSHANTERAREN
+Öppna Verktyg > Lösenordshanteraren eller använd menyn till vänster om lösenordsfältet i lösenordsdialogen.
+Välj ett sparat lösenord i samma meny. Om du behöver använda lösenordet i ett annat program kan du kopiera det från lösenordshanteraren.
+För att spara lösenordslistan måste du skydda den med ett huvudlösenord, en nyckelfil eller båda. Du behöver samma uppgifter för att låsa upp listan igen.
+
+ANPASSA PROGRAMMET
+Under Alternativ > Språk kan du byta språk. Språkvalet finns också på den första fliken under Alternativ > Inställningar.
+På Windows öppnar Alternativ > Filassociationer och integrering med systemets menyer en guide för filassociationer, snabbmenyn och menyn ”Skicka till”.
+Under Alternativ > Inställningar kan du ändra programmets inställningar.
+I menyn Ordna kan du bland annat visa eller dölja verktygsfältet, adressfältet och sidopanelen.
+
+F1	Öppna hjälpen.
+F2	Byt namn på markerade objekt. Ctrl+F2 kopierar dem till en annan mapp och Skift+F2 flyttar dem.
+F3	Sök med den senast använda inställningen för undermappar. Ctrl+F3 söker i den aktuella mappen, Skift+F3 söker även i undermappar och Alt+F3 öppnar systemets sökfunktion.
+F4	Öppna navigeringsmenyn. Ctrl+F4 öppnar skrivbordet, Skift+F4 hemmappen och Ctrl+Skift+F4 datorns rot.
+F5	Uppdatera vyn.
+F6	Växla mellan mappvy och platt vy.
+F7	Lägg till ett bokmärke. Ctrl+F7 öppnar den valda sökvägen i ett nytt PeaZip-fönster, Skift+F7 i en kommandotolk och Alt+F7 i systemets filhanterare.
+F8	Öppna det första bokmärket. Ctrl+F8 öppnar det andra och Skift+F8 det tredje.
+F9	Ange lösenord eller nyckelfil. Skift+F9 öppnar lösenordshanteraren. Ctrl+F9 skapar en nyckelfil eller ett slumpmässigt lösenord. Ctrl+Skift+F9 öppnar avancerade filter eller stänger av dem om de är aktiva.
+F10	Aktivera menyraden. Ctrl+F10 kör som en annan användare. Alt+F10 kör som administratör på Windows Vista eller senare.
+F11	Maximera fönstret eller återställ dess storlek. Ctrl+Skift+F11 växlar till eller från distraktionsfritt läge.
+F12	Öppna dialogrutan där du väljer vilken funktion du vill köra.
+
+OM PEAZIP
+
+PeaZip är en fil- och arkivhanterare med öppen källkod för Linux, macOS och Windows. Programmet finns i både portabel och installerbar version.
+
+Med PeaZip kan du söka i arkiv med flera filter, skapa och packa upp flera arkiv på en gång och skapa självuppackande arkiv. Du kan även exportera uppgifter som kommandorader, spara inställningar för arkivering och uppackning, bokmärka arkiv och mappar samt genomsöka eller öppna filer med valfria program.
+
+Andra funktioner är kryptering, robust filkopiering, uppdelning och sammanslagning av filer, säker radering, filjämförelse, beräkning av kontrollsummor och hashvärden, prestandatest och generering av slumpmässiga lösenord och nyckelfiler.
+
+Hämta PeaZip: https://peazip.github.io
+Läs mer: https://peazip.github.io/peazip-free-archiver.html
+Hjälp: https://peazip.github.io/peazip-help.html
+Vanliga frågor: https://peazip.github.io/peazip-help-faq.html
+
+Tack till alla som utvecklar de fria programkomponenter som PeaZip använder och till alla användare som bidrar med synpunkter, erfarenheter och råd. En lista över komponenterna finns på PeaZips webbplats.

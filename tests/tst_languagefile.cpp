@@ -34,6 +34,27 @@ class TestLanguageFile : public QObject
     Q_OBJECT
 
 private slots:
+    void shippedFilesParse_data()
+    {
+        QTest::addColumn<QString>("path");
+        const QDir lang(QStringLiteral(CEAZIP_LANG_DIR));
+        const QStringList files = lang.entryList({QStringLiteral("*.txt")}, QDir::Files, QDir::Name);
+        QVERIFY(files.size() >= 50);
+        for (const QString &file : files)
+            QTest::newRow(qPrintable(file)) << lang.filePath(file);
+    }
+
+    void shippedFilesParse()
+    {
+        QFETCH(QString, path);
+        const std::optional<LanguageFile> file = readLanguageFile(path);
+        QVERIFY(file);
+        QVERIFY(!file->languageName.isEmpty());
+        // Each translator's credit is kept.
+        QVERIFY(!file->translators.isEmpty());
+        QVERIFY(file->texts.size() > 100);
+    }
+
     void header()
     {
         const auto file = readLanguageFile(kFirst + QStringLiteral("/xx.txt"));

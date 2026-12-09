@@ -27,6 +27,11 @@ include(cmake/CeaZipCompilerOptions.cmake)
 
 add_subdirectory(src)
 
+# PeaZip's language files, found by core::languageFolders() there.
+install(DIRECTORY lang/ DESTINATION ${CMAKE_INSTALL_DATADIR}/ceazip/lang
+        FILES_MATCHING PATTERN "*.txt")
+install(FILES lang/CREDITS.md DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME TRANSLATIONS.md)
+
 if(CEAZIP_BUILD_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)

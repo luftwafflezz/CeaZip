@@ -224,10 +224,11 @@ license. Check each theme's `theme.txt` before bundling any of them.
 **Language files (`res/share/lang/*.txt`).** 55 translations by volunteer
 translators, each with a "Translated by" line. They ship inside PeaZip's
 LGPL repository and are maintained in
-[peazip/PeaZip-Translations](https://github.com/peazip/PeaZip-Translations);
-confirm that repository's license before reusing them, and keep every
-translator's credit if we do. Strings that CeaZip changes need new
-translations anyway.
+[peazip/PeaZip-Translations](https://github.com/peazip/PeaZip-Translations),
+which has no license file of its own. CeaZip ships them, unchanged and
+with every translator's credit, in `lang/` (see `lang/CREDITS.md`), as
+part of PeaZip's LGPL repository; the owner's call, made on 2026-12-09.
+Strings that CeaZip changes need new translations anyway.
 
 **Help PDF (`res/share/peazip_help.pdf`).** PeaZip's manual. Not
 translated or bundled; CeaZip writes its own documentation.

@@ -95,14 +95,12 @@ none of its own). A value already set in CeaZip is never replaced.
 Without PeaZip, CeaZip starts with your home folder and your desktop's
 user folders (Documents, Downloads...) as bookmarks.
 
-CeaZip's interface is in English. It can show other languages using
-PeaZip's language files, chosen under *Options > Language* (the change
-applies after restarting). It looks for them in
-`~/.local/share/CeaZip/lang` and `/usr/share/ceazip/lang`, then where an
-installed PeaZip keeps them (`/usr/share/peazip/lang`,
-`/usr/lib/peazip/res/share/lang`, `/opt/peazip/res/share/lang`). CeaZip
-does not ship translations of its own yet; texts that PeaZip does not
-have stay in English.
+CeaZip's interface is in English. It can show 55 other languages using
+PeaZip's language files, which CeaZip ships in [lang/](lang/) and installs
+to `/usr/share/ceazip/lang`; choose one under *Options > Language* (the
+change applies after restarting). Files in `~/.local/share/CeaZip/lang`
+come first, and an installed PeaZip's are used too. Texts that PeaZip
+does not have stay in English.
 
 ### Source layout
 
@@ -138,6 +136,10 @@ translations; the header to use is in
 CeaZip is based on **PeaZip**, Copyright (C) 2006-2026 Giorgio Tani,
 released under the LGPLv3. All credit for PeaZip's design, features and
 original code belongs to Giorgio Tani and PeaZip's contributors.
+
+The translations in [lang/](lang/) are PeaZip's, by its volunteer
+translators, each credited in its file and in
+[lang/CREDITS.md](lang/CREDITS.md).
 
 CeaZip is an independent project and is not affiliated with or endorsed by
 the PeaZip project. Please report CeaZip problems here, not to PeaZip.
