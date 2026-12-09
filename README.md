@@ -56,6 +56,22 @@ On Fedora:
 sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel 7zip
 ```
 
+### Settings and languages
+
+CeaZip keeps its settings in `~/.config/CeaZip/CeaZip.conf`. The first
+time it starts, it imports what it can use from PeaZip's settings
+(`~/.config/peazip/conf.txt`), if PeaZip has been used on the machine:
+for now the language and what extraction does with existing files.
+
+CeaZip's interface is in English. It can show other languages using
+PeaZip's language files, chosen under *Options > Language* (the change
+applies after restarting). It looks for them in
+`~/.local/share/CeaZip/lang` and `/usr/share/ceazip/lang`, then where an
+installed PeaZip keeps them (`/usr/share/peazip/lang`,
+`/usr/lib/peazip/res/share/lang`, `/opt/peazip/res/share/lang`). CeaZip
+does not ship translations of its own yet; texts that PeaZip does not
+have stay in English.
+
 ### Source layout
 
 | Directory | Contents |
@@ -65,6 +81,7 @@ sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel 7zip
 | `src/app/` | The `ceazip` Qt Widgets application (`ceazip_app` library plus `main.cpp`). |
 | `tests/` | Qt Test unit tests, one per module; `tests/data/` holds captured 7-Zip output. |
 | `cmake/` | Shared CMake settings (warnings, Qt defines). |
+| `tools/peazip/` | Generator for the tables taken from PeaZip's sources (`conf.txt` layout, English texts). |
 
 More modules (`pea/`, `crypto/`, `platform/`) are added as
 their translation starts; see the plan's "Target layout".
