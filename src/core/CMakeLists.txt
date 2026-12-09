@@ -18,6 +18,8 @@ add_library(ceazip_core STATIC
     FileTypeTable.cpp
     FileTypes.h
     FileTypes.cpp
+    Location.h
+    Location.cpp
     LanguageFile.h
     LanguageFile.cpp
     PeaZipConf.h

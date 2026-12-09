@@ -160,6 +160,30 @@ private slots:
         QCOMPARE(ceazip::core::opensAsArchive(path, browsePackages), expected);
     }
 
+    void canBrowse_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<bool>("browsePackages");
+        QTest::addColumn<bool>("expected");
+
+        QTest::newRow("zip") << "x.zip" << false << true;
+        QTest::newRow("iso, not browsing packages") << "x.iso" << false << false;
+        QTest::newRow("iso, browsing packages") << "x.iso" << true << true;
+        // Archives PeaZip opens with other backends, which CeaZip lacks.
+        QTest::newRow("pea") << "x.pea" << true << false;
+        QTest::newRow("zstd") << "x.zst" << true << false;
+        QTest::newRow("zpaq") << "x.zpaq" << true << false;
+        QTest::newRow("text") << "x.txt" << true << false;
+    }
+
+    void canBrowse()
+    {
+        QFETCH(QString, path);
+        QFETCH(bool, browsePackages);
+        QFETCH(bool, expected);
+        QCOMPARE(ceazip::core::canBrowse(path, browsePackages), expected);
+    }
+
     void nameFilters()
     {
         const QStringList filters = archiveNameFilters();
