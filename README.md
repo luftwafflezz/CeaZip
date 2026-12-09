@@ -77,6 +77,11 @@ browses folders and archives in one list:
 - Inside an archive, *Flat view* (F6) lists every item with its path
   instead of one folder at a time. Extract, Extract selected and Test act
   on the archive shown.
+- *Add to archive* (Ctrl+N) creates an archive from the files and
+  folders selected: 7z, zip, tar, gzip, bzip2, xz or wim, with a
+  compression level and method, a password (and, for 7z, encrypted file
+  names), and splitting into volumes. An existing archive is never added
+  to: the new one gets a free name (`notes - 1.7z`).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   Archives that need a program other than 7-Zip (PEA, ZPAQ, FreeArc...)

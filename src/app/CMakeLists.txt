@@ -8,6 +8,8 @@ add_library(ceazip_app STATIC
     MainWindow.h
     MainWindow.cpp
     MainWindowPlaces.cpp
+    CreateArchiveDialog.h
+    CreateArchiveDialog.cpp
     ArchiveModel.h
     ArchiveModel.cpp
     FoldersFirstProxy.h

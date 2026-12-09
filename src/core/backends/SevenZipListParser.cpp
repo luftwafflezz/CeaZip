@@ -136,10 +136,32 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
     ArchiveEntry entry;
     bool inRecord = false;
 
+    // The archive's own path, from the header: names the item of formats
+    // that keep none (bzip2, xz, and gzip without a stored name), as its
+    // file name without the last extension.
+    QString streamName;
+    for (qsizetype h = headerStart + 1; headerStart >= 0 && h < itemsStart; ++h) {
+        QStringView key;
+        QStringView value;
+        if (splitSevenZipField(lines.at(h), &key, &value) && key == QLatin1StringView("Path")) {
+            streamName = archiveFileName(value.toString());
+            const qsizetype dot = streamName.lastIndexOf(QLatin1Char('.'));
+            if (dot > 0)
+                streamName.truncate(dot);
+            break;
+        }
+    }
+
     auto finishRecord = [&]() {
         if (!inRecord)
             return;
         inRecord = false;
+        if (entry.path.isEmpty() && !entry.isFolder && !streamName.isEmpty()) {
+            entry.path = streamName;
+            entry.name = streamName;
+            entry.extension = archiveFileExtension(streamName);
+            streamName.clear(); // One stream only.
+        }
         if (entry.name.isEmpty()) {
             entry = ArchiveEntry();
             return;

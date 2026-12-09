@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: the Create archive dialog
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+//
+// After PeaZip's add panel (peach.pas, by Giorgio Tani,
+// https://github.com/peazip/PeaZip, revision a0fcc32; LGPL-3.0-or-later).
+// Changed: written for Qt as a dialog, with the options of 7-Zip only.
+
+#pragma once
+
+#include "core/backends/SevenZipAddCommand.h"
+
+#include <QDialog>
+#include <QStringList>
+
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QSpinBox;
+
+namespace ceazip::core {
+class Settings;
+}
+
+namespace ceazip::app {
+
+// Asks how to archive inputs (absolute paths on disk): where, of which
+// type, how compressed, with which password, split or not. On accept, it
+// remembers the type, level and method in settings.
+class CreateArchiveDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    CreateArchiveDialog(const QStringList &inputs, core::Settings &settings,
+                        QWidget *parent = nullptr);
+
+    QStringList inputs() const { return m_inputs; }
+    // The archive to create: the folder and name chosen, with the type's
+    // extension, made unique so an existing archive is never added to.
+    QString archivePath() const;
+    core::SevenZipAddOptions options() const;
+    QString password() const;
+    // Why the choices cannot be used, or nothing.
+    QString problem() const;
+
+    void accept() override;
+
+private:
+    core::ArchiveType type() const;
+    void onTypeChanged();
+    void updateEnabled();
+    QString defaultName() const;
+    void chooseFolder();
+
+    QStringList m_inputs;
+    core::Settings &m_settings;
+    QString m_shownDefault; // The name as filled in, until edited.
+    QLineEdit *m_folder = nullptr;
+    QLineEdit *m_name = nullptr;
+    QLabel *m_extension = nullptr;
+    QComboBox *m_type = nullptr;
+    QComboBox *m_level = nullptr;
+    QComboBox *m_method = nullptr;
+    QCheckBox *m_solid = nullptr;
+    QLineEdit *m_password = nullptr;
+    QLineEdit *m_confirmPassword = nullptr;
+    QCheckBox *m_encryptNames = nullptr;
+    QCheckBox *m_zipAes = nullptr;
+    QComboBox *m_split = nullptr;
+    QSpinBox *m_volumeSize = nullptr;
+    QComboBox *m_volumeUnit = nullptr;
+    QLabel *m_problem = nullptr;
+};
+
+} // namespace ceazip::app

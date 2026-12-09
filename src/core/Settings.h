@@ -7,6 +7,7 @@
 
 #include "core/Bookmarks.h"
 
+#include "core/backends/SevenZipAddCommand.h"
 #include "core/backends/SevenZipCommand.h"
 
 #include <QString>
@@ -74,6 +75,15 @@ public:
     void setRecentFolders(const QStringList &paths);
     bool saveHistory() const;
     void setSaveHistory(bool save);
+
+    // The last type, level and method used to create an archive (7z,
+    // Normal and its default method at first).
+    ArchiveType createType() const;
+    void setCreateType(ArchiveType type);
+    CompressionLevel createLevel() const;
+    void setCreateLevel(CompressionLevel level);
+    QString createMethod() const;
+    void setCreateMethod(const QString &method);
 
     // True once a PeaZip conf.txt has been imported.
     bool peazipImported() const;

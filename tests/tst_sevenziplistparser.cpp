@@ -137,6 +137,19 @@ private slots:
                  QStringList{QStringLiteral("src/dir/a.txt : Cannot open the file as archive")});
     }
 
+    void singleStreamNamedAfterArchive()
+    {
+        // bzip2 and xz keep no name: the item is the archive's name
+        // without its extension, as PeaZip shows it.
+        const ArchiveListing listing = parseSevenZipTechnicalListing(readData("list-bzip2.txt"));
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.entries.size(), 1);
+        QCOMPARE(listing.entries.first().path, QStringLiteral("notes.txt"));
+        QCOMPARE(listing.entries.first().name, QStringLiteral("notes.txt"));
+        QVERIFY(!listing.entries.first().isFolder);
+        QCOMPARE(listing.fileCount, 1);
+    }
+
     void windowsLineEndings()
     {
         QString text = readData("list-7z.txt");

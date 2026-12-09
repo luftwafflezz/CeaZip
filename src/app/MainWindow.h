@@ -184,7 +184,11 @@ private:
     // Path of the 7z program, or an empty string after telling the user
     // that none was found.
     QString sevenZipProgram();
-    void runTask(const QString &title, const QStringList &arguments, const QString &outputFolder);
+    // Runs 7-Zip with arguments in a task dialog, password going to its
+    // standard input; the runner reports the end.
+    launcher::TaskRunner *runTask(const QString &title, const QStringList &arguments,
+                                  const QString &outputFolder, const QString &password);
+    void createArchive();
     QStringList selectedPaths() const;
     bool browsePackages() const;
 
@@ -212,6 +216,7 @@ private:
     QString m_pendingSelect; // Name to select once the disk folder loads.
 
     QAction *m_openAction = nullptr;
+    QAction *m_addAction = nullptr;
     QAction *m_testAction = nullptr;
     QAction *m_extractAction = nullptr;
     QAction *m_extractSelectedAction = nullptr;

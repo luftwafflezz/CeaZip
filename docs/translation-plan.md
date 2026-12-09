@@ -159,7 +159,8 @@ maps LCL controls to Qt widgets as a starting point.
 4. **File and archive browser.** The main window's browser, address bar,
    bookmarks and history. (Done.)
 5. **Creating archives.** Add panel, compression options and presets, the
-   other backends one at a time, script export.
+   other backends one at a time, script export. (Creating archives with
+   7-Zip: done. Presets, script export and the other backends: next.)
 6. **PEA and file tools.** Decide the crypto question (below), then
    `pea.pas`: PEA read/write, split/join, secure delete, compare, hashing,
    with PeaZip-made archives as tests.

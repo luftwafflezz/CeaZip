@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for creating archives from the main window, with 7-Zip
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "app/CreateArchiveDialog.h"
+#include "app/MainWindow.h"
+#include "app/TaskDialog.h"
+
+#include "core/Location.h"
+#include "core/Settings.h"
+#include "core/backends/SevenZipCommand.h"
+#include "core/backends/SevenZipListParser.h"
+#include "core/backends/SevenZipLocator.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QLineEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTreeView>
+
+#include "WindowTestSupport.h"
+
+using namespace ceazip;
+using core::diskLocation;
+using testsupport::writeFile;
+
+namespace {
+
+app::TaskDialog *visibleTaskDialog()
+{
+    const QWidgetList widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        auto *dialog = qobject_cast<app::TaskDialog *>(widget);
+        if (dialog && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+bool taskDialogFinished()
+{
+    app::TaskDialog *dialog = visibleTaskDialog();
+    if (!dialog)
+        return false;
+    auto *buttons = dialog->findChild<QDialogButtonBox *>();
+    return buttons && buttons->button(QDialogButtonBox::Close)->isEnabled();
+}
+
+void closeTaskDialog()
+{
+    if (app::TaskDialog *dialog = visibleTaskDialog())
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
+}
+
+} // namespace
+
+class TestCreateArchive : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        m_sevenZip = core::findSevenZip(QString());
+        if (m_sevenZip.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("7-Zip is not installed, and CEAZIP_REQUIRE_7Z is set");
+            QSKIP("7-Zip is not installed");
+        }
+        QVERIFY(m_tmp.isValid());
+        qputenv("HOME", QFile::encodeName(m_tmp.path()));
+    }
+
+    void init()
+    {
+        m_watchers = std::make_unique<QObject>();
+        m_work = std::make_unique<QTemporaryDir>(m_tmp.filePath(QStringLiteral("work-XXXXXX")));
+        QVERIFY(m_work->isValid());
+        writeFile(path("notes.txt"), "notes\n");
+        writeFile(path("docs/a.txt"), "a\n");
+        writeFile(path("docs/sub/b.txt"), "b\n");
+        m_settings = std::make_unique<core::Settings>(m_tmp.filePath(QStringLiteral("CeaZip.conf")));
+        m_window = std::make_unique<app::MainWindow>(*m_settings);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        m_window->navigate(diskLocation(m_work->path()));
+        QTRY_VERIFY(names().contains(QStringLiteral("notes.txt")));
+    }
+
+    void cleanup()
+    {
+        testsupport::closeOtherWindows(m_window.get());
+        m_window.reset();
+        m_settings.reset();
+        QFile::remove(m_tmp.filePath(QStringLiteral("CeaZip.conf")));
+        m_work.reset();
+        m_watchers.reset();
+    }
+
+    void actionNeedsASelectionOnDisk()
+    {
+        QAction *add = addAction();
+        QVERIFY(!add->isEnabled());
+        select({QStringLiteral("notes.txt")});
+        QVERIFY(add->isEnabled());
+    }
+
+    void createsEachType_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QStringList>("items");
+        QTest::addColumn<QString>("archive");
+        QTest::addColumn<QStringList>("listed");
+        QTest::newRow("7z") << "7z" << QStringList{"notes.txt", "docs"} << "%1.7z"
+                            << QStringList{"notes.txt", "docs/a.txt", "docs/sub/b.txt"};
+        QTest::newRow("zip") << "zip" << QStringList{"docs"} << "docs.zip"
+                             << QStringList{"docs/a.txt", "docs/sub/b.txt"};
+        QTest::newRow("tar") << "tar" << QStringList{"docs"} << "docs.tar"
+                             << QStringList{"docs/a.txt", "docs/sub/b.txt"};
+        QTest::newRow("gzip") << "gzip" << QStringList{"notes.txt"} << "notes.txt.gz"
+                              << QStringList{"notes.txt"};
+        QTest::newRow("bzip2") << "bzip2" << QStringList{"notes.txt"} << "notes.txt.bz2"
+                               << QStringList{"notes.txt"};
+        QTest::newRow("xz") << "xz" << QStringList{"notes.txt"} << "notes.txt.xz"
+                            << QStringList{"notes.txt"};
+        QTest::newRow("wim") << "wim" << QStringList{"docs"} << "docs.wim"
+                             << QStringList{"docs/a.txt", "docs/sub/b.txt"};
+    }
+
+    void createsEachType()
+    {
+        QFETCH(QString, type);
+        QFETCH(QStringList, items);
+        QFETCH(QString, archive);
+        QFETCH(QStringList, listed);
+        // Several items take the name of their folder.
+        archive = archive.arg(QDir(m_work->path()).dirName());
+        select(items);
+        createWith([&type](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(type);
+        });
+        QVERIFY(QFile::exists(path(archive)));
+        QStringList contents = list(path(archive));
+        contents.sort();
+        listed.sort();
+        QCOMPARE(contents, listed);
+        // The new archive is selected.
+        QTRY_COMPARE(currentName(), archive);
+    }
+
+    void encryptsWithPassword()
+    {
+        select({QStringLiteral("docs")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))
+                ->setText(QStringLiteral("pw"));
+            dialog->findChild<QCheckBox *>(QStringLiteral("encryptNames"))->setChecked(true);
+        });
+        // Names are hidden without the password, and readable with it.
+        QVERIFY(list(path("docs.7z"), QStringLiteral("wrong")).isEmpty());
+        QVERIFY(list(path("docs.7z"), QStringLiteral("pw")).contains(QStringLiteral("docs/a.txt")));
+        QVERIFY(test(path("docs.7z"), QStringLiteral("pw")));
+        QVERIFY(!test(path("docs.7z"), QStringLiteral("wrong")));
+    }
+
+    void zipPasswordUsesAes()
+    {
+        select({QStringLiteral("docs")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zip"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))
+                ->setText(QStringLiteral("pw"));
+        });
+        QVERIFY(test(path("docs.zip"), QStringLiteral("pw")));
+        QVERIFY(!test(path("docs.zip"), QStringLiteral("wrong")));
+        QVERIFY(technicalListing(path("docs.zip"), QStringLiteral("pw")).contains(QStringLiteral("AES-256")));
+    }
+
+    void splitsIntoVolumes()
+    {
+        QByteArray noise;
+        for (int i = 0; i < 6000; ++i)
+            noise.append(char((i * 7919) % 251));
+        writeFile(path("noise.bin"), noise);
+        QTRY_VERIFY(names().contains(QStringLiteral("noise.bin")));
+        select({QStringLiteral("noise.bin")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("level"))->setCurrentText(QStringLiteral("Store"));
+            dialog->findChild<QComboBox *>(QStringLiteral("split"))->setCurrentIndex(1);
+            dialog->findChild<QSpinBox *>(QStringLiteral("volumeSize"))->setValue(2);
+            dialog->findChild<QComboBox *>(QStringLiteral("volumeUnit"))->setCurrentText(QStringLiteral("KB"));
+        });
+        QVERIFY(QFile::exists(path("noise.7z.001")));
+        QVERIFY(QFile::exists(path("noise.7z.003")));
+        QVERIFY(list(path("noise.7z.001")).contains(QStringLiteral("noise.bin")));
+        QTRY_COMPARE(currentName(), QStringLiteral("noise.7z.001"));
+    }
+
+    void existingArchiveGetsANewName()
+    {
+        writeFile(path("notes.7z"), "not to be touched\n");
+        QTRY_VERIFY(names().contains(QStringLiteral("notes.7z")));
+        select({QStringLiteral("notes.txt")});
+        createWith([](app::CreateArchiveDialog *) {});
+        QCOMPARE(QFile(path("notes.7z")).size(), qint64(18));
+        QVERIFY(list(path("notes - 1.7z")).contains(QStringLiteral("notes.txt")));
+    }
+
+private:
+    QString path(const QString &name) const { return m_work->filePath(name); }
+
+    QAction *addAction() const
+    {
+        auto *action = m_window->findChild<QAction *>(QStringLiteral("addToArchive"));
+        if (!action)
+            qFatal("no addToArchive action");
+        return action;
+    }
+
+    QStringList names() const
+    {
+        QStringList result;
+        const QAbstractItemModel *model = m_view->model();
+        const QModelIndex root = m_view->rootIndex();
+        for (int row = 0; row < model->rowCount(root); ++row)
+            result << model->index(row, 0, root).data().toString();
+        return result;
+    }
+
+    QString currentName() const { return m_view->currentIndex().siblingAtColumn(0).data().toString(); }
+
+    void select(const QStringList &wanted)
+    {
+        QTRY_VERIFY(names().contains(wanted.first()));
+        m_view->selectionModel()->clearSelection();
+        const QAbstractItemModel *model = m_view->model();
+        const QModelIndex root = m_view->rootIndex();
+        for (int row = 0; row < model->rowCount(root); ++row) {
+            const QModelIndex index = model->index(row, 0, root);
+            if (wanted.contains(index.data().toString()))
+                m_view->selectionModel()->select(
+                    index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        QCOMPARE(m_view->selectionModel()->selectedRows().size(), wanted.size());
+    }
+
+    // Opens the dialog, lets set() choose, creates, and waits for the task.
+    void createWith(const std::function<void(app::CreateArchiveDialog *)> &set)
+    {
+        bool shown = false;
+        testsupport::whenShown<app::CreateArchiveDialog>(
+            m_watchers.get(), [&](app::CreateArchiveDialog *dialog) {
+                shown = true;
+                set(dialog);
+                dialog->accept();
+            });
+        addAction()->trigger();
+        QTRY_VERIFY(shown);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = visibleTaskDialog()->findChild<QLabel *>()->text();
+        closeTaskDialog();
+        QVERIFY2(!text.contains(QStringLiteral("fail"), Qt::CaseInsensitive), qPrintable(text));
+    }
+
+    QString run(const QStringList &arguments) const
+    {
+        QProcess process;
+        process.start(m_sevenZip, arguments);
+        if (!process.waitForFinished(30000))
+            return QString();
+        return QString::fromUtf8(process.readAllStandardOutput());
+    }
+
+    // Files in archive, as CeaZip reads 7-Zip's listing (empty when it
+    // cannot).
+    QStringList list(const QString &archive, const QString &password = QStringLiteral("x")) const
+    {
+        QProcess process;
+        process.start(m_sevenZip, core::sevenZipListArguments(archive));
+        process.write(core::sevenZipPasswordInput(password));
+        process.closeWriteChannel();
+        if (!process.waitForFinished(30000))
+            return {};
+        const core::ArchiveListing listing =
+            core::sevenZipListingFromRun(QString::fromUtf8(process.readAllStandardOutput()),
+                                         QString::fromUtf8(process.readAllStandardError()));
+        QStringList paths;
+        if (!listing.valid || listing.needsPassword)
+            return paths;
+        for (const core::ArchiveEntry &entry : listing.entries) {
+            if (!entry.isFolder)
+                paths << entry.path;
+        }
+        return paths;
+    }
+
+    QString technicalListing(const QString &archive, const QString &password) const
+    {
+        return run({QStringLiteral("l"), QStringLiteral("-slt"), QStringLiteral("-p") + password, archive});
+    }
+
+    bool test(const QString &archive, const QString &password) const
+    {
+        QProcess process;
+        process.start(m_sevenZip, {QStringLiteral("t"), QStringLiteral("-p") + password, archive});
+        return process.waitForFinished(30000) && process.exitStatus() == QProcess::NormalExit
+            && process.exitCode() == 0;
+    }
+
+    QString m_sevenZip;
+    QTemporaryDir m_tmp;
+    std::unique_ptr<QTemporaryDir> m_work;
+    std::unique_ptr<QObject> m_watchers;
+    std::unique_ptr<core::Settings> m_settings;
+    std::unique_ptr<app::MainWindow> m_window;
+    QTreeView *m_view = nullptr;
+};
+
+QTEST_MAIN(TestCreateArchive)
+#include "tst_createarchive.moc"

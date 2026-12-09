@@ -12,7 +12,10 @@
 #include <QDir>
 #include <QSettings>
 
+#include <array>
 #include <optional>
+#include <string_view>
+#include <utility>
 
 namespace ceazip::core {
 
@@ -298,6 +301,84 @@ bool Settings::saveHistory() const
 void Settings::setSaveHistory(bool save)
 {
     m_settings->setValue(kSaveHistory, save);
+}
+
+namespace {
+
+const QString kCreateType = QStringLiteral("create/type");
+const QString kCreateLevel = QStringLiteral("create/level");
+const QString kCreateMethod = QStringLiteral("create/method");
+
+// Stored by name, so the file stays readable and survives reordering.
+constexpr std::array<std::pair<ArchiveType, std::string_view>, 7> kTypeNames{{
+    {ArchiveType::SevenZip, "7z"},
+    {ArchiveType::Zip, "zip"},
+    {ArchiveType::Tar, "tar"},
+    {ArchiveType::Gzip, "gzip"},
+    {ArchiveType::Bzip2, "bzip2"},
+    {ArchiveType::Xz, "xz"},
+    {ArchiveType::Wim, "wim"},
+}};
+constexpr std::array<std::pair<CompressionLevel, std::string_view>, 6> kLevelNames{{
+    {CompressionLevel::Store, "store"},
+    {CompressionLevel::Fastest, "fastest"},
+    {CompressionLevel::Fast, "fast"},
+    {CompressionLevel::Normal, "normal"},
+    {CompressionLevel::Maximum, "maximum"},
+    {CompressionLevel::Ultra, "ultra"},
+}};
+
+template <typename Enum, std::size_t N>
+Enum fromName(const std::array<std::pair<Enum, std::string_view>, N> &names, const QString &name,
+              Enum fallback)
+{
+    for (const auto &[value, text] : names) {
+        if (name == QLatin1StringView(text.data(), qsizetype(text.size())))
+            return value;
+    }
+    return fallback;
+}
+
+template <typename Enum, std::size_t N>
+QString toName(const std::array<std::pair<Enum, std::string_view>, N> &names, Enum value)
+{
+    for (const auto &[candidate, text] : names) {
+        if (candidate == value)
+            return QString::fromLatin1(text.data(), qsizetype(text.size()));
+    }
+    return QString();
+}
+
+} // namespace
+
+ArchiveType Settings::createType() const
+{
+    return fromName(kTypeNames, m_settings->value(kCreateType).toString(), ArchiveType::SevenZip);
+}
+
+void Settings::setCreateType(ArchiveType type)
+{
+    m_settings->setValue(kCreateType, toName(kTypeNames, type));
+}
+
+CompressionLevel Settings::createLevel() const
+{
+    return fromName(kLevelNames, m_settings->value(kCreateLevel).toString(), CompressionLevel::Normal);
+}
+
+void Settings::setCreateLevel(CompressionLevel level)
+{
+    m_settings->setValue(kCreateLevel, toName(kLevelNames, level));
+}
+
+QString Settings::createMethod() const
+{
+    return m_settings->value(kCreateMethod).toString();
+}
+
+void Settings::setCreateMethod(const QString &method)
+{
+    m_settings->setValue(kCreateMethod, method);
 }
 
 bool Settings::peazipImported() const
