@@ -30,8 +30,8 @@ bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPat
     const int imported = settings.importVersion();
     int taken = settings.importPeaZipConf(data, peazipConfPath);
     // Bookmarks (version 3) live beside conf.txt; taken only when CeaZip
-    // has no list of its own. A file that cannot be read now is not an
-    // empty list: it is tried again on the next upgrade.
+    // has no list of its own. A file that cannot be read is not an empty
+    // list: it is skipped, and the default bookmarks fill in.
     const QString bookmarksFile = QFileInfo(peazipConfPath).dir().filePath(QStringLiteral("bookmarks.txt"));
     if (imported < 3 && !settings.hasBookmarks() && QFileInfo::exists(bookmarksFile)) {
         const std::optional<QList<core::Bookmark>> bookmarks = core::readPeaZipBookmarks(

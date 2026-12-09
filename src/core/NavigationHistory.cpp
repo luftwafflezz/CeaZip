@@ -64,6 +64,11 @@ void NavigationHistory::dropBackTarget()
         m_back.removeLast();
 }
 
+void NavigationHistory::replaceCurrent(const Location &location)
+{
+    m_current = location;
+}
+
 void NavigationHistory::dropForwardTarget()
 {
     if (!m_forward.isEmpty())

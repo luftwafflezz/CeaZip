@@ -72,6 +72,18 @@ private slots:
         QCOMPARE(history.current(), kHome);
     }
 
+    void replacingCurrent()
+    {
+        NavigationHistory history(kHome);
+        history.visit(kZip);
+        history.goBack();
+        history.replaceCurrent(kDocs);
+        QCOMPARE(history.current(), kDocs);
+        // Back and Forward are as they were.
+        QVERIFY(!history.backTarget());
+        QCOMPARE(history.forwardTarget(), std::optional<Location>(kZip));
+    }
+
     void visitClearsForward()
     {
         NavigationHistory history(kHome);

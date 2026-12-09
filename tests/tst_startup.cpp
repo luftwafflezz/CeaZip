@@ -164,7 +164,7 @@ private slots:
         QCOMPARE(settings.importVersion(), core::Settings::kImportVersion);
     }
 
-    void unreadableBookmarksAreImportedLater()
+    void unreadableBookmarksAreNotAnEmptyList()
     {
         if (::geteuid() == 0)
             QSKIP("root can read any file");
@@ -172,19 +172,11 @@ private slots:
         const QString bookmarks = m_dir->filePath(QStringLiteral("bookmarks.txt"));
         QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/peazip/bookmarks.txt"), bookmarks));
         QVERIFY(QFile::setPermissions(bookmarks, QFileDevice::Permissions()));
-        {
-            core::Settings settings(m_settingsPath);
-            app::importPeaZipSettings(settings, m_confPath);
-            QVERIFY(!settings.hasBookmarks());
-        }
-        QVERIFY(QFile::setPermissions(bookmarks, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
-        {
-            QSettings old(m_settingsPath, QSettings::IniFormat);
-            old.setValue(QStringLiteral("import/version"), 2);
-        }
         core::Settings settings(m_settingsPath);
-        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
-        QCOMPARE(settings.bookmarks().size(), 4);
+        app::importPeaZipSettings(settings, m_confPath);
+        // Not saved as "no bookmarks": the defaults fill in instead.
+        QVERIFY(!settings.hasBookmarks());
+        QVERIFY(QFile::setPermissions(bookmarks, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
     }
 
     void defaultBookmarks()

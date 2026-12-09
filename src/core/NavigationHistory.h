@@ -35,6 +35,8 @@ public:
     // Forget the place Back (or Forward) would go to, when it is gone; the
     // one before it becomes the target.
     void dropBackTarget();
+    // The current place becomes location, without a step in Back.
+    void replaceCurrent(const Location &location);
     void dropForwardTarget();
 
     // Places kept on the back stack; older ones are dropped.
