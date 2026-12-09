@@ -7,6 +7,7 @@ which are committed:
 |---|---|---|
 | `src/core/PeaZipConfSchema.cpp` | `peach.pas`: `readconf_defaults`, `writeconf_defaults` | The line layout of PeaZip's `conf.txt`: each group's label and the names of its value lines. |
 | `src/core/DefaultTexts.cpp` | `load_default_texts` in `peach.pas` and `unitgwrap.pas` | PeaZip's built-in English texts, by text group and key. |
+| `src/core/FileTypeTable.cpp` | `testext` in `list_utils.pas` | File extensions and the type code PeaZip gives each. The special cases in `testext` are in `src/core/FileTypes.cpp`. |
 
 The script is run by hand when CeaZip moves to a newer PeaZip revision:
 

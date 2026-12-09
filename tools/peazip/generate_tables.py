@@ -5,8 +5,9 @@
 # Copyright (C) 2026 _luftwaffle and CeaZip contributors
 #
 # Writes src/core/PeaZipConfSchema.cpp (the line layout of PeaZip's
-# conf.txt) and src/core/DefaultTexts.cpp (PeaZip's built-in English
-# texts). See tools/peazip/README.md.
+# conf.txt), src/core/DefaultTexts.cpp (PeaZip's built-in English texts)
+# and src/core/FileTypeTable.cpp (file types by extension). See
+# tools/peazip/README.md.
 
 import argparse
 import re
@@ -30,11 +31,13 @@ def fail(message):
 
 
 def routine(lines, header):
-    """Lines of the Pascal routine whose declaration line is `header`."""
-    try:
-        start = lines.index(header)
-    except ValueError:
+    """Lines of the Pascal routine whose declaration line is `header`. A unit
+    declares its routines in its interface too; the body is at the last
+    occurrence."""
+    starts = [k for k, line in enumerate(lines) if line == header]
+    if not starts:
         fail(f"routine not found: {header}")
+    start = starts[-1]
     # The routine ends with the last "end;" before the next routine; inner
     # blocks sometimes close at the left margin too.
     following = re.compile(r"(procedure|function)\s")
@@ -247,6 +250,38 @@ def default_texts(lines, path):
     return texts
 
 
+TYPE_ENTRY = re.compile(r"((?:'[^']*'\s*,\s*)*'[^']*')\s*:\s*testext\s*:=\s*(\d+)\s*;")
+QUOTED = re.compile(r"'([^']*)'")
+# Labels of testext's case that are not plain "extensions: code" entries
+# (".00" after ".rar", and the "[Content]" file name, which has no
+# extension); FileTypes.cpp handles them in code.
+TYPE_SPECIAL = {".00", "", "[Content]"}
+
+
+def file_types(lines):
+    """[(extension, code)] from the case in list_utils.pas' testext."""
+    body = "\n".join(re.sub(r"//.*", "", l) for l in routine(lines, "function testext(s: ansistring): integer;"))
+    start = body.find("case ext of")
+    end = body.rfind("else")
+    if start < 0 or end < start:
+        fail("testext: case not found")
+    cases = body[start + len("case ext of"):end]
+    entries = []
+    for match in TYPE_ENTRY.finditer(cases):
+        code = int(match.group(2))
+        entries += [(ext, code) for ext in QUOTED.findall(match.group(1))]
+    listed = {ext for ext, _ in entries}
+    leftover = set(QUOTED.findall(cases)) - listed
+    if leftover != TYPE_SPECIAL:
+        fail(f"testext: unexpected case labels {sorted(leftover ^ TYPE_SPECIAL)}")
+    extensions = [ext for ext, _ in entries]
+    if len(extensions) != len(set(extensions)):
+        fail("testext: an extension is listed twice")
+    if any(ext != ext.lower() or not ext.startswith(".") for ext in extensions):
+        fail("testext: an extension is not lower case or lacks its dot")
+    return entries
+
+
 def cpp_string(text):
     escaped = text.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"sv'
@@ -327,6 +362,20 @@ def write_texts(texts, revision):
     (CORE / "DefaultTexts.cpp").write_text("\n".join(out), encoding="utf-8")
 
 
+def write_file_types(entries, revision):
+    out = [header("PeaZip's table of file types by extension (generated)", "list_utils.pas",
+                  revision),
+           '#include "core/FileTypeTable.h"', "", "#include <array>", "",
+           "namespace ceazip::core {", "", "namespace {", "",
+           "using namespace std::string_view_literals;", "",
+           f"constexpr std::array<FileTypeEntry, {len(entries)}> kTypes{{{{"]
+    out += [f"    {{{cpp_string(ext)}, {code}}}," for ext, code in entries]
+    out += ["}};", "", "} // namespace", "",
+            "std::span<const FileTypeEntry> fileTypeTable()", "{", "    return kTypes;", "}", "",
+            "} // namespace ceazip::core", ""]
+    (CORE / "FileTypeTable.cpp").write_text("\n".join(out), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("peazip", type=Path, help="PeaZip source checkout")
@@ -337,6 +386,7 @@ def main():
     dev = args.peazip / "peazip-sources" / "dev"
     peach = (dev / "peach.pas").read_text(encoding="utf-8").splitlines()
     gwrap = (dev / "unitgwrap.pas").read_text(encoding="utf-8").splitlines()
+    listutils = (dev / "list_utils.pas").read_text(encoding="utf-8").splitlines()
 
     groups = conf_groups(peach)
     # Each unit fills its own text group of the language file.
@@ -346,9 +396,12 @@ def main():
     if len(keys) != len(set(keys)):
         fail("duplicate text keys within a group")
 
+    types = file_types(listutils)
+
     write_schema(groups, args.revision)
     write_texts(texts, args.revision)
-    print(f"{len(groups)} conf groups, {len(texts)} texts")
+    write_file_types(types, args.revision)
+    print(f"{len(groups)} conf groups, {len(texts)} texts, {len(types)} file types")
 
 
 if __name__ == "__main__":

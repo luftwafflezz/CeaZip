@@ -14,6 +14,7 @@
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
 #include "core/Settings.h"
+#include "core/FileTypes.h"
 #include "core/LanguageFile.h"
 #include "core/backends/SevenZipLocator.h"
 #include "launcher/TaskRunner.h"
@@ -37,6 +38,12 @@
 #include <QTreeView>
 
 namespace ceazip::app {
+
+QStringList openArchiveFilters()
+{
+    const QString patterns = core::archiveNameFilters().join(QLatin1Char(' '));
+    return {MainWindow::tr("Archives (%1)").arg(patterns), MainWindow::tr("All files (*)")};
+}
 
 MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     : QMainWindow(parent)
@@ -257,7 +264,10 @@ void MainWindow::chooseArchive()
 {
     const QString start =
         m_archivePath.isEmpty() ? QDir::homePath() : QFileInfo(m_archivePath).absolutePath();
-    const QString path = QFileDialog::getOpenFileName(this, tr("Open archive"), start);
+    // The archive filter lists some 240 patterns; show only its name.
+    const QString path = QFileDialog::getOpenFileName(
+        this, tr("Open archive"), start, openArchiveFilters().join(QStringLiteral(";;")), nullptr,
+        QFileDialog::HideNameFilterDetails);
     if (!path.isEmpty())
         openArchive(path);
 }
