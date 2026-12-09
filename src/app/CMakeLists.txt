@@ -11,6 +11,8 @@ add_library(ceazip_app STATIC
     ArchiveModel.cpp
     TaskDialog.h
     TaskDialog.cpp
+    PeaZipTranslator.h
+    PeaZipTranslator.cpp
 )
 add_library(CeaZip::App ALIAS ceazip_app)
 
