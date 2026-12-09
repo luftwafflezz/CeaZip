@@ -642,7 +642,8 @@ void MainWindow::testArchive()
         const QString program = streamProgram(*tool);
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-                    core::streamTestArguments(*tool, archive), QString(), QByteArray(), program);
+                    core::streamTestArguments(*tool, core::linkTarget(archive)), QString(),
+                    QByteArray(), program);
         return;
     }
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
@@ -677,42 +678,83 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
 }
 
 void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
-                               const QString &folder)
+                               const QString &parentFolder)
 {
     const QString program = streamProgram(tool);
     if (program.isEmpty())
         return;
+    // Taken: also by a link to nothing, which the tools refuse.
+    auto taken = [](const QString &path) {
+        const QFileInfo info(path);
+        return info.exists() || info.isSymLink();
+    };
+    auto takenByAFile = [](const QString &path) {
+        const QFileInfo info(path);
+        return (info.exists() || info.isSymLink()) && !info.isDir();
+    };
+    // zstd and brotli keep the file they compress: "notes.txt" beside
+    // "notes.txt.zst" leaves the folder that name.
+    QString folder = parentFolder;
+    if (takenByAFile(folder))
+        folder += QStringLiteral("_extracted");
+    if (takenByAFile(folder))
+        folder = core::freeNumberedPath(folder, takenByAFile);
     if (!QDir().mkpath(folder)) {
-        statusBar()->showMessage(tr("%1 could not be created.").arg(folder));
+        QMessageBox::warning(this, tr("Cannot extract"), tr("%1 could not be created.").arg(folder));
         return;
     }
     const QString item = core::streamListing(archive).entries.first().path;
-    QString output = QDir(folder).filePath(item);
-    QStringList arguments;
-    auto exists = [](const QString &path) { return QFileInfo::exists(path); };
-    if (QFileInfo::exists(output)) {
-        // The overwrite policy, as 7-Zip's -ao switches apply it.
-        switch (m_settings.overwritePolicy()) {
-        case core::OverwritePolicy::Skip:
-            statusBar()->showMessage(tr("%1 exists already: kept, nothing extracted.").arg(output));
-            return;
-        case core::OverwritePolicy::RenameExtracted:
-            output = core::freeNumberedPath(output, exists);
-            break;
-        case core::OverwritePolicy::RenameExisting:
-            if (!QFile::rename(output, core::freeNumberedPath(output, exists))) {
-                statusBar()->showMessage(tr("%1 could not be renamed.").arg(output));
-                return;
-            }
-            break;
-        case core::OverwritePolicy::Overwrite:
-            arguments << QStringLiteral("-f");
-            break;
-        }
+    const QString output = QDir(folder).filePath(item);
+    const core::OverwritePolicy policy = m_settings.overwritePolicy();
+    if (taken(output) && policy == core::OverwritePolicy::Skip) {
+        statusBar()->showMessage(tr("%1 exists already: kept, nothing extracted.").arg(output));
+        return;
     }
-    arguments << core::streamExtractArguments(tool, archive, output);
-    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments, folder,
-            QByteArray(), program);
+    // Written beside it under another name, and put in place only once
+    // whole: a broken archive or Stop leaves what was there.
+    const QString part = core::freeNumberedPath(
+        QDir(folder).filePath(QLatin1Char('.') + item + QStringLiteral(".part")), taken);
+    launcher::TaskRunner *runner =
+        runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+                core::streamExtractArguments(tool, core::linkTarget(archive), part), folder,
+                QByteArray(), program);
+    if (!runner)
+        return;
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, part, output, policy, taken](const launcher::TaskResult &result) {
+                if (!result.succeeded()) {
+                    QFile::remove(part);
+                    return;
+                }
+                // The overwrite policy, as 7-Zip's -ao switches apply it.
+                QString target = output;
+                if (taken(output)) {
+                    bool cleared = true;
+                    switch (policy) {
+                    case core::OverwritePolicy::Skip: // A file that appeared meanwhile.
+                    case core::OverwritePolicy::RenameExtracted:
+                        target = core::freeNumberedPath(output, taken);
+                        break;
+                    case core::OverwritePolicy::RenameExisting:
+                        cleared = QFile::rename(output, core::freeNumberedPath(output, taken));
+                        break;
+                    case core::OverwritePolicy::Overwrite:
+                        cleared = QFile::remove(output);
+                        break;
+                    }
+                    if (!cleared) {
+                        QFile::remove(part);
+                        QMessageBox::warning(this, tr("Cannot extract"),
+                                             tr("%1 could not be replaced.").arg(output));
+                        return;
+                    }
+                }
+                if (!QFile::rename(part, target)) {
+                    QMessageBox::warning(this, tr("Cannot extract"),
+                                         tr("%1 could not be written.").arg(target));
+                    QFile::remove(part);
+                }
+            });
 }
 
 QString MainWindow::streamProgram(core::StreamTool tool)
@@ -821,6 +863,15 @@ void MainWindow::createArchive()
                                            command.arguments, folder, input, command.program);
     if (!runner)
         return;
+    if (core::streamToolForType(options.type)) {
+        // Stopped or failed, zstd and brotli leave a cut-off file that
+        // looks whole. The name was free: nothing else is lost.
+        connect(runner, &launcher::TaskRunner::finished, this,
+                [archive](const launcher::TaskResult &result) {
+                    if (!result.succeeded())
+                        QFile::remove(archive);
+                });
+    }
     connect(runner, &launcher::TaskRunner::finished, this,
             [this, folder, created](const launcher::TaskResult &result) {
                 if (!result.succeeded() || location() != core::diskLocation(folder))

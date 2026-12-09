@@ -35,9 +35,10 @@ QString streamToolName(StreamTool tool)
 std::optional<StreamTool> streamToolFor(const QString &path)
 {
     const QString extension = QFileInfo(path).suffix().toLower();
-    if (extension == QLatin1String("zst") || extension == QLatin1String("tzst"))
+    if (extension == QLatin1String("zst") || extension == QLatin1String("zstd")
+        || extension == QLatin1String("tzst"))
         return StreamTool::Zstd;
-    if (extension == QLatin1String("br") || extension == QLatin1String("tbr"))
+    if (extension == QLatin1String("br"))
         return StreamTool::Brotli;
     return std::nullopt;
 }
@@ -102,18 +103,25 @@ QStringList streamExtractArguments(StreamTool tool, const QString &archive, cons
 {
     // compose_unzstd_cl / compose_unbrotli_cl; --long=31 reads what was
     // written with a long window.
+    // Not quiet: zstd's reasons for refusing (a link, a file there) are
+    // warnings -q hides.
     if (tool == StreamTool::Zstd)
-        return {QStringLiteral("-d"), QStringLiteral("-q"), QStringLiteral("--long=31"),
-                QStringLiteral("-o"), output, QStringLiteral("--"), archive};
+        return {QStringLiteral("-d"), QStringLiteral("--long=31"), QStringLiteral("-o"), output,
+                QStringLiteral("--"), archive};
     return {QStringLiteral("-d"), QStringLiteral("-o"), output, QStringLiteral("--"), archive};
 }
 
 QStringList streamTestArguments(StreamTool tool, const QString &archive)
 {
     if (tool == StreamTool::Zstd)
-        return {QStringLiteral("-t"), QStringLiteral("-q"), QStringLiteral("--long=31"),
-                QStringLiteral("--"), archive};
+        return {QStringLiteral("-t"), QStringLiteral("--long=31"), QStringLiteral("--"), archive};
     return {QStringLiteral("-t"), QStringLiteral("--"), archive};
+}
+
+QString linkTarget(const QString &path)
+{
+    const QString canonical = QFileInfo(path).canonicalFilePath();
+    return canonical.isEmpty() ? path : canonical;
 }
 
 QString freeNumberedPath(const QString &path, const std::function<bool(const QString &)> &exists)
@@ -151,7 +159,8 @@ CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archi
     QString program = findStreamTool(*tool);
     if (program.isEmpty())
         program = streamToolName(*tool);
-    return {program, streamCompressArguments(*tool, inputs.first(), archive, options.level)};
+    return {program,
+            streamCompressArguments(*tool, linkTarget(inputs.first()), archive, options.level)};
 }
 
 ArchiveListing streamListing(const QString &archive)
@@ -160,7 +169,7 @@ ArchiveListing streamListing(const QString &archive)
     const std::optional<StreamTool> tool = streamToolFor(archive);
     QString name = QFileInfo(archive).fileName();
     const QString lower = name.toLower();
-    if (lower.endsWith(QLatin1String(".tzst")) || lower.endsWith(QLatin1String(".tbr")))
+    if (lower.endsWith(QLatin1String(".tzst")))
         name = name.left(name.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".tar");
     else
         name = sevenZipStreamItemName(name);

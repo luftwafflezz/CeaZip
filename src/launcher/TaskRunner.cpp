@@ -99,6 +99,10 @@ void TaskRunner::readStandardError()
     if (text.isEmpty())
         return;
     m_errorOutput += text;
+    if (!m_sevenZipCodes) {
+        emit outputReceived(text);
+        return;
+    }
     const int percent = parseSevenZipProgress(QStringView(m_errorOutput).right(kProgressTail));
     if (percent >= 0 && percent != m_progress) {
         m_progress = percent;

@@ -37,7 +37,7 @@ enum class StreamTool { Zstd, Brotli };
 
 // The program's name ("zstd", "brotli").
 QString streamToolName(StreamTool tool);
-// The tool for a file by its extension (.zst, .tzst, .br, .tbr).
+// The tool for a file by its extension (.zst, .zstd, .tzst, .br).
 std::optional<StreamTool> streamToolFor(const QString &path);
 // The program, found on PATH; empty when it is not installed.
 QString findStreamTool(StreamTool tool);
@@ -46,6 +46,10 @@ QStringList streamCompressArguments(StreamTool tool, const QString &input, const
                                     CompressionLevel level);
 QStringList streamExtractArguments(StreamTool tool, const QString &archive, const QString &output);
 QStringList streamTestArguments(StreamTool tool, const QString &archive);
+
+// The file path names, through links (zstd refuses a link it is given);
+// path itself when it names nothing.
+QString linkTarget(const QString &path);
 
 // path, numbered as 7-Zip numbers a file it renames ("a.txt" gives
 // "a_1.txt", "a_2.txt"...): the first that does not exist.
@@ -65,7 +69,7 @@ CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archi
                                    const QStringList &inputs, const SevenZipAddOptions &options);
 
 // The listing of such a file, without running anything: its one item,
-// named after it without the extension (".tzst" and ".tbr" give ".tar").
+// named after it without the extension (".tzst" gives ".tar").
 ArchiveListing streamListing(const QString &archive);
 
 } // namespace ceazip::core

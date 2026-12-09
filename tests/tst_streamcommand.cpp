@@ -6,6 +6,9 @@
 #include "core/backends/StreamCommand.h"
 
 #include <QSet>
+#include <QFile>
+#include <QFileInfo>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace ceazip::core;
@@ -59,11 +62,12 @@ private slots:
 
     void extractAndTest()
     {
+        // Not quiet: zstd's reasons are warnings.
         QCOMPARE(streamExtractArguments(StreamTool::Zstd, QStringLiteral("/h/-a.zst"),
                                         QStringLiteral("/o/-a")),
-                 (QStringList{"-d", "-q", "--long=31", "-o", "/o/-a", "--", "/h/-a.zst"}));
+                 (QStringList{"-d", "--long=31", "-o", "/o/-a", "--", "/h/-a.zst"}));
         QCOMPARE(streamTestArguments(StreamTool::Zstd, QStringLiteral("/h/a.zst")),
-                 (QStringList{"-t", "-q", "--long=31", "--", "/h/a.zst"}));
+                 (QStringList{"-t", "--long=31", "--", "/h/a.zst"}));
         QCOMPARE(streamExtractArguments(StreamTool::Brotli, QStringLiteral("/h/a.br"),
                                         QStringLiteral("/o/a")),
                  (QStringList{"-d", "-o", "/o/a", "--", "/h/a.br"}));
@@ -106,11 +110,26 @@ private slots:
         QCOMPARE(streamToolForType(ArchiveType::Xz), std::nullopt);
     }
 
+    void linkTargets()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath(QStringLiteral("a")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QVERIFY(QFile::link(file.fileName(), dir.filePath(QStringLiteral("l"))));
+        QCOMPARE(linkTarget(dir.filePath(QStringLiteral("l"))),
+                 QFileInfo(file.fileName()).canonicalFilePath());
+        QCOMPARE(linkTarget(dir.filePath(QStringLiteral("none"))), dir.filePath(QStringLiteral("none")));
+    }
+
     void tools()
     {
         QCOMPARE(streamToolFor(QStringLiteral("/h/a.zst")), std::optional(StreamTool::Zstd));
         QCOMPARE(streamToolFor(QStringLiteral("/h/a.tzst")), std::optional(StreamTool::Zstd));
         QCOMPARE(streamToolFor(QStringLiteral("/h/a.BR")), std::optional(StreamTool::Brotli));
+        QCOMPARE(streamToolFor(QStringLiteral("/h/a.zstd")), std::optional(StreamTool::Zstd));
+        QCOMPARE(streamListing(QStringLiteral("/h/a.txt.zstd")).entries.first().path, QStringLiteral("a.txt"));
         QCOMPARE(streamToolFor(QStringLiteral("/h/a.7z")), std::nullopt);
         QCOMPARE(streamToolName(StreamTool::Zstd), QStringLiteral("zstd"));
         QCOMPARE(streamToolName(StreamTool::Brotli), QStringLiteral("brotli"));

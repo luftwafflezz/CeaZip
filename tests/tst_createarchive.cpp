@@ -23,6 +23,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -191,21 +192,27 @@ private slots:
     {
         QTest::addColumn<QString>("type");
         QTest::addColumn<QString>("archive");
-        QTest::newRow("zstd") << "zstd" << "notes.txt.zst";
-        QTest::newRow("brotli") << "brotli" << "notes.txt.br";
+        QTest::addColumn<QString>("item");
+        QTest::newRow("zstd") << "zstd" << "notes.txt.zst" << "notes.txt";
+        QTest::newRow("brotli") << "brotli" << "notes.txt.br" << "notes.txt";
+        // zstd refuses links it is given.
+        QTest::newRow("zstd, link") << "zstd" << "link.txt.zst" << "link.txt";
     }
 
     void createsStreamArchives()
     {
         QFETCH(QString, type);
         QFETCH(QString, archive);
+        QFETCH(QString, item);
         const QString program = QStandardPaths::findExecutable(type);
         if (program.isEmpty()) {
             if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
                 QFAIL(qPrintable(type + QStringLiteral(" is not installed")));
             QSKIP("not installed");
         }
-        select({QStringLiteral("notes.txt")});
+        QFile::link(path("notes.txt"), path("link.txt"));
+        QTRY_VERIFY(names().contains(QStringLiteral("link.txt")));
+        select({item});
         createWith([&type](app::CreateArchiveDialog *dialog) {
             dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(type);
         });
@@ -215,6 +222,46 @@ private slots:
         QCOMPARE(process.exitCode(), 0);
         QCOMPARE(process.readAllStandardOutput(), QByteArray("notes\n"));
         QTRY_COMPARE(currentName(), archive);
+    }
+
+    void stoppedStreamLeavesNothing()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zstd"));
+        if (program.isEmpty())
+            QSKIP("zstd is not installed");
+        // Long enough to stop: random data at zstd's slowest level.
+        QFile big(path("big.bin"));
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        QByteArray block(1 << 20, Qt::Uninitialized);
+        for (int i = 0; i < 64; ++i) {
+            for (char &c : block)
+                c = char(QRandomGenerator::global()->generate());
+            big.write(block);
+        }
+        big.close();
+        QTRY_VERIFY(names().contains(QStringLiteral("big.bin")));
+        select({QStringLiteral("big.bin")});
+        bool shown = false;
+        testsupport::whenShown<app::CreateArchiveDialog>(
+            m_watchers.get(), [&](app::CreateArchiveDialog *dialog) {
+                shown = true;
+                dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zstd"));
+                dialog->findChild<QComboBox *>(QStringLiteral("level"))->setCurrentText(QStringLiteral("Ultra"));
+                dialog->accept();
+            });
+        addAction()->trigger();
+        QTRY_VERIFY(shown);
+        QTRY_VERIFY(visibleTaskDialog());
+        QTRY_VERIFY(QFile::exists(path("big.bin.zst")));
+        QVERIFY(!taskDialogFinished());
+        for (QPushButton *button : visibleTaskDialog()->findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("Stop"))
+                button->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        // No cut-off archive that looks whole.
+        QTRY_VERIFY(!QFile::exists(path("big.bin.zst")));
     }
 
     void encryptsWithPassword()
