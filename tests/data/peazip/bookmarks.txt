@@ -54,6 +54,14 @@ Computer's root
 
 
 
+0
+/home/u/report.pdf
+*
+
+
+
+
+
  
 0
 /ignored/after/end/

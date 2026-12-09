@@ -33,7 +33,10 @@ bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPat
     // has no list of its own.
     const QString bookmarksFile = QFileInfo(peazipConfPath).dir().filePath(QStringLiteral("bookmarks.txt"));
     if (imported < 3 && !settings.hasBookmarks() && QFileInfo::exists(bookmarksFile))
-        settings.setBookmarks(core::readPeaZipBookmarks(bookmarksFile, core::probeDisk));
+        settings.setBookmarks(core::readPeaZipBookmarks(
+            bookmarksFile, core::probeDisk, [&settings](const QString &path) {
+                return core::canBrowse(path, settings.browsePackages());
+            }));
     settings.sync();
     return true;
 }

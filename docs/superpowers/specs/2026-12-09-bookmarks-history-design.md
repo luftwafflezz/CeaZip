@@ -19,8 +19,9 @@ find.
   view (browse or flat), description, use count, last use and creation
   date. *Add to Bookmarks* (Ctrl+D) bookmarks the location shown;
   *Remove bookmark* removes the one selected in the side panel; a
-  *Bookmarks* menu lists them. Activating one goes there (in its view) and
-  counts the use.
+  *Bookmarks* menu lists them. Activating one (double-click or Enter, as
+  in the file list) goes there and counts the use; its view applies to
+  that visit and does not replace the saved default view.
 - **History**: the 8 most recent archives and the 8 most recent folders
   (PeaZip's `srec1..8`, `srecf1..8`), recorded as the browser enters them,
   shown in the side panel and openable from there; *Clear history*; and
@@ -43,7 +44,9 @@ inside it (`docs/*`).
 
 Mapping (calls made in this design):
 - A path ending in `/` is a folder on disk; another path is a folder if the
-  disk says so, else an archive.
+  disk says so, else an archive if CeaZip can browse it. Other files
+  (PeaZip also bookmarks selected files) are skipped: CeaZip bookmarks
+  places.
 - The include filter becomes the folder inside an archive: `*` or empty is
   the root; `a/b/*` is `a/b`; a filter with other wildcards is the root.
   The exclude filter is dropped (CeaZip has no content filter yet).

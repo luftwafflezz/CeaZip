@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "core/Bookmarks.h"
+#include "core/FileTypes.h"
 #include "core/History.h"
 
 #include <QTest>
@@ -19,9 +20,14 @@ PathKind fakeProbe(const QString &path)
     if (path == QStringLiteral("/home/u/plain"))
         return PathKind::Folder;
     if (path.endsWith(QStringLiteral(".zip")) || path.endsWith(QStringLiteral(".7z"))
-        || path.endsWith(QStringLiteral(".tar")))
+        || path.endsWith(QStringLiteral(".tar")) || path.endsWith(QStringLiteral(".pdf")))
         return PathKind::File;
     return PathKind::Missing;
+}
+
+bool browse(const QString &path)
+{
+    return canBrowse(path, true);
 }
 
 QDateTime localTime(const char *text)
@@ -38,7 +44,7 @@ class TestBookmarks : public QObject
 private slots:
     void parsesPeaZipBookmarks()
     {
-        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks.txt", fakeProbe);
+        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks.txt", fakeProbe, browse);
         QCOMPARE(list.size(), 5);
 
         QCOMPARE(list[0].location, diskLocation("/home/u"));
@@ -64,18 +70,29 @@ private slots:
 
         // No trailing '/', but the disk says it is a folder.
         QCOMPARE(list[4].location, diskLocation("/home/u/plain"));
+        // A file that is no archive (PeaZip bookmarks selected files) is
+        // skipped: CeaZip bookmarks places.
+    }
+
+    void byteOrderMarkBeforeFlatBookmark()
+    {
+        // PeaZip writes a BOM right before the first record's view line.
+        const QByteArray text = "\xef\xbb\xbf" "1\n/home/u/a.zip\n*\n\n\n\n\n\n";
+        const QList<Bookmark> list = parsePeaZipBookmarks(QString::fromUtf8(text), fakeProbe, browse);
+        QCOMPARE(list.size(), 1);
+        QVERIFY(list[0].flat);
     }
 
     void emptyList()
     {
-        QVERIFY(readPeaZipBookmarks(kData + "bookmarks-empty.txt", fakeProbe).isEmpty());
-        QVERIFY(readPeaZipBookmarks(kData + "missing.txt", fakeProbe).isEmpty());
-        QVERIFY(parsePeaZipBookmarks(QString(), fakeProbe).isEmpty());
+        QVERIFY(readPeaZipBookmarks(kData + "bookmarks-empty.txt", fakeProbe, browse).isEmpty());
+        QVERIFY(readPeaZipBookmarks(kData + "missing.txt", fakeProbe, browse).isEmpty());
+        QVERIFY(parsePeaZipBookmarks(QString(), fakeProbe, browse).isEmpty());
     }
 
     void shortRecordAtEnd()
     {
-        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks-short.txt", fakeProbe);
+        const QList<Bookmark> list = readPeaZipBookmarks(kData + "bookmarks-short.txt", fakeProbe, browse);
         QCOMPARE(list.size(), 1);
         QCOMPARE(list[0].location, diskLocation("/home/u/docs"));
         QCOMPARE(list[0].uses, 0);

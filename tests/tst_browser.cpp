@@ -11,6 +11,7 @@
 #include "core/backends/SevenZipLocator.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileSystemModel>
@@ -477,6 +478,64 @@ private slots:
         QVERIFY(m_settings->bookmarks().first().lastUsed.isValid());
     }
 
+    void ctrlDBookmarks()
+    {
+        // Before the Bookmarks menu was ever opened. Shortcuts need an
+        // active window.
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        // The list has the keys at start (in the address bar, Ctrl+D
+        // deletes a character, as in any line edit).
+        QCOMPARE(QApplication::focusWidget(), m_view);
+        QTest::keyClick(m_view, Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(m_settings->bookmarks().size(), 1);
+    }
+
+    void bookmarkViewLastsOneVisit()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->navigate(archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        flatAction()->setChecked(false);
+        trigger("addBookmark");
+        flatAction()->setChecked(true);
+        m_window->navigate(diskLocation(m_home));
+
+        activate(bookmarkList(), bookmarkList()->topLevelItem(0));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        QVERIFY(!flatAction()->isChecked());
+        QCOMPARE(names(), (QStringList{"a.txt", "c d.txt"}));
+        // The saved default stays flat.
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Flat);
+    }
+
+    void doubleClickOpensBookmarkOnce()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        trigger("addBookmark");
+        m_window->navigate(diskLocation(m_home));
+        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(0);
+        const QRect rect = bookmarkList()->visualItemRect(bookmarkList()->topLevelItem(0));
+        doubleClick(bookmarkList()->viewport(), rect.center());
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+        QCOMPARE(m_settings->bookmarks().first().uses, 1);
+    }
+
+    void doubleClickOpensTheHistoryEntryClicked()
+    {
+        m_window->navigate(diskLocation(home("folder/inner")));
+        m_window->navigate(diskLocation(home("folder")));
+        m_window->navigate(diskLocation(m_home));
+        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(2);
+        QTreeWidgetItem *inner = historyList()->topLevelItem(1)->child(2);
+        QCOMPARE(inner->toolTip(0), home("folder/inner"));
+        const QRect rect = historyList()->visualItemRect(inner);
+        doubleClick(historyList()->viewport(), rect.center());
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder/inner")));
+        QTest::qWait(50);
+        QCOMPARE(m_window->location(), diskLocation(home("folder/inner")));
+    }
+
     void removingBookmark()
     {
         trigger("addBookmark");
@@ -513,7 +572,7 @@ private slots:
         m_window->navigate(diskLocation(home("folder")));
         m_window->openArchive(home("plain.7z"));
         QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
-        // Moving inside an archive records nothing more.
+        // A folder inside an archive is not a recent folder.
         m_window->navigate(archiveLocation(home("plain.7z"), QStringLiteral("dir")));
         QCOMPARE(m_settings->recentArchives(), QStringList{home("plain.7z")});
         QCOMPARE(m_settings->recentFolders().first(), home("folder"));
@@ -546,20 +605,6 @@ private slots:
         QVERIFY(folder);
         activate(historyList(), folder);
         QCOMPARE(m_window->location(), diskLocation(home("folder")));
-    }
-
-    void clickingHistoryReordersIt()
-    {
-        m_window->navigate(diskLocation(home("folder")));
-        m_window->navigate(diskLocation(m_home));
-        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(2);
-        QTreeWidgetItem *folders = historyList()->topLevelItem(1);
-        QCOMPARE(folders->child(1)->toolTip(0), home("folder"));
-        // A real click: the list is rebuilt by the move it starts.
-        const QRect rect = historyList()->visualItemRect(folders->child(1));
-        QTest::mouseClick(historyList()->viewport(), Qt::LeftButton, {}, rect.center());
-        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
-        QTRY_COMPARE(historyList()->topLevelItem(1)->child(0)->toolTip(0), home("folder"));
     }
 
     void clearingHistory()
@@ -675,6 +720,16 @@ private:
         auto *action = m_window->findChild<QAction *>(QLatin1String(name));
         QVERIFY2(action, name);
         action->trigger();
+    }
+
+    // The events a real double-click sends; QTest::mouseDClick() sends
+    // only the third, which item views ignore without the press before it.
+    static void doubleClick(QWidget *widget, QPoint pos)
+    {
+        QTest::mousePress(widget, Qt::LeftButton, {}, pos);
+        QTest::mouseRelease(widget, Qt::LeftButton, {}, pos);
+        QTest::mouseDClick(widget, Qt::LeftButton, {}, pos);
+        QTest::mouseRelease(widget, Qt::LeftButton, {}, pos);
     }
 
     // As a click or Enter in the list does.

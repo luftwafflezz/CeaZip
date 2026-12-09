@@ -40,6 +40,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -215,7 +216,8 @@ bool MainWindow::browsePackages() const
     return m_settings.browsePackages();
 }
 
-void MainWindow::go(const core::Location &target, Move move, const QString &select)
+void MainWindow::go(const core::Location &target, Move move, const QString &select,
+                    std::optional<bool> flat)
 {
     cancelReading();
     if (target.isInArchive()) {
@@ -229,11 +231,11 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
             // Moving inside keeps one typed for Extract or Test.
             if (!shown)
                 m_password = m_listed.password;
-            showArchiveFolder(target, select);
+            showArchiveFolder(target, select, flat);
             commit(target, move);
             return;
         }
-        m_pending = PendingListing{nullptr, 0, target, move, select, QString()};
+        m_pending = PendingListing{nullptr, 0, target, move, select, QString(), flat};
         startListing();
         return;
     }
@@ -336,14 +338,20 @@ void MainWindow::showDiskFolder(const QString &folder, const QString &select)
         m_pendingSelect.clear();
 }
 
-void MainWindow::showArchiveFolder(const core::Location &target, const QString &select)
+void MainWindow::showArchiveFolder(const core::Location &target, const QString &select,
+                                   std::optional<bool> flat)
 {
+    if (flat) {
+        // Not through setFlatView(): that saves the default.
+        const QSignalBlocker blocker(m_flatAction);
+        m_flatAction->setChecked(*flat);
+    }
     setListModel(m_proxy);
     m_view->setRootIndex(QModelIndex());
     if (!m_watcher->directories().isEmpty())
         m_watcher->removePaths(m_watcher->directories());
     m_pendingSelect.clear();
-    if (m_settings.archiveView() == core::ArchiveView::Flat) {
+    if (m_flatAction->isChecked()) {
         // Flat rows are the same in every folder: no rebuild when moving.
         if (!m_model->isFlat())
             m_model->showFlat();
@@ -513,7 +521,7 @@ void MainWindow::onListed(const launcher::TaskResult &result)
     const QFileInfo info(done.target.archive);
     m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.password};
     m_password = done.password;
-    showArchiveFolder(done.target, done.select);
+    showArchiveFolder(done.target, done.select, done.flat);
     commit(done.target, done.move);
 }
 

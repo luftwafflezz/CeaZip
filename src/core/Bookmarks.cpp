@@ -56,7 +56,8 @@ QString bookmarkName(const Bookmark &bookmark)
     return name.isEmpty() ? place.folder : name;
 }
 
-QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe)
+QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe,
+                                     const BrowseRule &canBrowse)
 {
     const QList<QStringView> lines = splitTextLines(text);
     // Missing lines at the end read as empty, as Pascal's readln does.
@@ -74,11 +75,12 @@ QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe)
             continue; // No path, or one of PeaZip's special places.
 
         Bookmark bookmark;
-        if (path.endsWith(QLatin1Char('/')) || probe(path) == PathKind::Folder) {
+        if (path.endsWith(QLatin1Char('/')) || probe(path) == PathKind::Folder)
             bookmark.location = diskLocation(path);
-        } else {
+        else if (canBrowse(path))
             bookmark.location = archiveLocation(path, folderFromFilter(line(first + 2)));
-        }
+        else
+            continue; // A file to open with its application, not a place.
         bookmark.flat = view == QStringLiteral("1");
         bookmark.description = line(first + 4);
         bookmark.uses = qMax(0, line(first + 5).toInt());
@@ -89,12 +91,13 @@ QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe)
     return list;
 }
 
-QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe)
+QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
+                                    const BrowseRule &canBrowse)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return {};
-    return parsePeaZipBookmarks(QString::fromUtf8(file.readAll()), probe);
+    return parsePeaZipBookmarks(QString::fromUtf8(file.readAll()), probe, canBrowse);
 }
 
 bool addBookmark(QList<Bookmark> &list, Bookmark bookmark, const QDateTime &now)

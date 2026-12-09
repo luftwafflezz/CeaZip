@@ -44,11 +44,15 @@ QString bookmarkName(const Bookmark &bookmark);
 
 // Reads PeaZip's bookmarks.txt (see the design in
 // docs/superpowers/specs/2026-12-09-bookmarks-history-design.md). probe
-// tells a folder from an archive for paths without a trailing '/'.
-// Bookmarks of places PeaZip names specially, or with no path, are skipped.
-QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe);
+// tells a folder from a file for paths without a trailing '/'; a file is
+// an archive bookmark when canBrowse takes it, else it is skipped (PeaZip
+// also bookmarks other files; CeaZip bookmarks places). Bookmarks of
+// places PeaZip names specially, or with no path, are skipped too.
+QList<Bookmark> parsePeaZipBookmarks(QStringView text, const PathProbe &probe,
+                                     const BrowseRule &canBrowse);
 // The same from a file; nothing when it cannot be read.
-QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe);
+QList<Bookmark> readPeaZipBookmarks(const QString &path, const PathProbe &probe,
+                                    const BrowseRule &canBrowse);
 
 // Adds bookmark, created at now, unless its location is bookmarked
 // already. Returns whether it was added.

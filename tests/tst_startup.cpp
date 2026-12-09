@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QSettings>
 #include <QTest>
 
 using namespace ceazip;
@@ -95,10 +96,40 @@ private slots:
         core::Settings settings(m_settingsPath);
         QVERIFY(app::importPeaZipSettings(settings, m_confPath));
         QVERIFY(settings.hasBookmarks());
-        // The fixture's paths do not exist here, so the plain folder without
-        // a trailing '/' reads as an archive; the other four as written.
-        QCOMPARE(settings.bookmarks().size(), 5);
-        QCOMPARE(settings.bookmarks().first().location, core::diskLocation(QStringLiteral("/home/u")));
+        // The fixture's paths do not exist here: the folder without a
+        // trailing '/' and the PDF are neither folders nor archives.
+        QList<core::Location> places;
+        for (const core::Bookmark &bookmark : settings.bookmarks())
+            places << bookmark.location;
+        QCOMPARE(places, (QList<core::Location>{
+                             core::diskLocation(QStringLiteral("/home/u")),
+                             core::archiveLocation(QStringLiteral("/home/u/a.zip"), QStringLiteral("docs/img")),
+                             core::archiveLocation(QStringLiteral("/home/u/b.7z")),
+                             core::archiveLocation(QStringLiteral("/home/u/c.tar"))}));
+    }
+
+    void upgradeImportsBookmarksOnce()
+    {
+        writePeaZipConf(m_confPath, QStringLiteral("default.txt"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/peazip/bookmarks.txt"),
+                            m_dir->filePath(QStringLiteral("bookmarks.txt"))));
+        {
+            // A CeaZip that imported with version 2.
+            QSettings old(m_settingsPath, QSettings::IniFormat);
+            old.setValue(QStringLiteral("import/version"), 2);
+        }
+        {
+            core::Settings settings(m_settingsPath);
+            QCOMPARE(settings.importVersion(), 2);
+            QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+            QCOMPARE(settings.bookmarks().size(), 4);
+            QCOMPARE(settings.importVersion(), 3);
+            settings.setBookmarks({});
+            settings.sync();
+        }
+        core::Settings settings(m_settingsPath);
+        app::importPeaZipSettings(settings, m_confPath);
+        QVERIFY(settings.bookmarks().isEmpty());
     }
 
     void ownBookmarksAreKept()

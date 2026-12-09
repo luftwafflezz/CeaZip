@@ -56,6 +56,8 @@ void MainWindow::createPlaceActions()
     m_addBookmarkAction->setObjectName(QStringLiteral("addBookmark"));
     m_addBookmarkAction->setShortcut(QKeySequence(tr("Ctrl+D")));
     connect(m_addBookmarkAction, &QAction::triggered, this, &MainWindow::addBookmark);
+    // The Bookmarks menu is filled when shown: the key must not wait for it.
+    addAction(m_addBookmarkAction);
 
     m_removeBookmarkAction = new QAction(QIcon::fromTheme(QStringLiteral("bookmark-remove")),
                                          tr("Remove bookmark"), this);
@@ -87,7 +89,9 @@ QWidget *MainWindow::createBookmarkList()
         if (item)
             openBookmark(item->data(0, kIndexRole).toInt());
     };
-    connect(m_bookmarkList, &QTreeWidget::itemClicked, this, open);
+    // Activation only (double-click, Enter, or a click where the desktop
+    // opens items with one), as in the file list: also opening on click
+    // made a double-click open twice.
     connect(m_bookmarkList, &QTreeWidget::itemActivated, this, open);
     connect(m_bookmarkList, &QTreeWidget::currentItemChanged, this,
             [this](QTreeWidgetItem *current) { m_removeBookmarkAction->setEnabled(current != nullptr); });
@@ -110,7 +114,8 @@ QWidget *MainWindow::createHistoryList()
         else
             navigate(core::diskLocation(path));
     };
-    connect(m_historyList, &QTreeWidget::itemClicked, this, open);
+    // Activation only, as for bookmarks: opening reorders the list, so a
+    // click before the double-click's second press opened another entry.
     connect(m_historyList, &QTreeWidget::itemActivated, this, open);
     showHistory();
     return m_historyList;
@@ -150,9 +155,11 @@ void MainWindow::openBookmark(int index)
     saveBookmarks();
     // Copied: nothing below may change the list, but go() is long.
     const core::Bookmark bookmark = m_bookmarks.at(index);
+    // Its view is for this visit, once it succeeds; the saved default stays.
+    std::optional<bool> flat;
     if (bookmark.location.isInArchive())
-        m_flatAction->setChecked(bookmark.flat);
-    go(bookmark.location, Move::Visit);
+        flat = bookmark.flat;
+    go(bookmark.location, Move::Visit, QString(), flat);
 }
 
 void MainWindow::saveBookmarks()

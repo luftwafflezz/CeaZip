@@ -99,6 +99,7 @@ private:
         Move move = Move::Visit;
         QString select;
         QString password;
+        std::optional<bool> flat;
     };
 
     // The archive whose listing ArchiveModel holds, and how the file was
@@ -146,13 +147,17 @@ private:
     void chooseExtractFolder(bool selectedOnly);
 
     // The one way the location changes.
-    void go(const core::Location &target, Move move, const QString &select = QString());
+    // flat, when given, sets the view inside an archive for this visit,
+    // without saving it as the default.
+    void go(const core::Location &target, Move move, const QString &select = QString(),
+            std::optional<bool> flat = std::nullopt);
     void commit(const core::Location &target, Move move);
     // Leaves the location as it is after a failed move, with a message.
     void refuse(const QString &message);
     bool listingIsCurrent(const QString &archive) const;
     void showDiskFolder(const QString &folder, const QString &select);
-    void showArchiveFolder(const core::Location &target, const QString &select);
+    void showArchiveFolder(const core::Location &target, const QString &select,
+                           std::optional<bool> flat);
     // Selects the row named name in the list; false when it is not there
     // (yet).
     bool selectByName(const QString &name);
