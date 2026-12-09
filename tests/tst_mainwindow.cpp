@@ -8,6 +8,7 @@
 #include "app/MainWindow.h"
 #include "app/TaskDialog.h"
 
+#include "core/Settings.h"
 #include "core/backends/SevenZipLocator.h"
 
 #include <QAbstractItemModel>
@@ -119,7 +120,11 @@ private slots:
     void init()
     {
         m_watchers = std::make_unique<QObject>();
-        m_window = std::make_unique<app::MainWindow>();
+        m_settingsDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_settingsDir->isValid());
+        m_settings = std::make_unique<core::Settings>(
+            m_settingsDir->filePath(QStringLiteral("CeaZip.conf")));
+        m_window = std::make_unique<app::MainWindow>(*m_settings);
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
         m_view = m_window->findChild<QTreeView *>();
@@ -135,6 +140,8 @@ private slots:
                 widget->close();
         }
         m_window.reset();
+        m_settings.reset();
+        m_settingsDir.reset();
         // Handlers still waiting for a dialog refer to the finished test's
         // locals; they must not run during the next test.
         m_watchers.reset();
@@ -308,6 +315,32 @@ private slots:
         QCOMPARE(readFile(out + QStringLiteral("/hidden/dir/a.txt")), QByteArray("hello\n"));
     }
 
+    void extractUsesOverwritePolicy()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        const QString out = m_tmp.filePath(QStringLiteral("out-policy"));
+        QDir().mkpath(out);
+        const QString extracted = out + QStringLiteral("/plain/b.txt");
+        auto extract = [&]() {
+            m_window->extractArchive(out, false);
+            QTRY_VERIFY(taskDialogFinished());
+            closeTaskDialog();
+        };
+
+        extract();
+        QCOMPARE(readFile(extracted), QByteArray("world\n"));
+        writeFile(extracted, "changed\n");
+
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Skip);
+        extract();
+        QCOMPARE(readFile(extracted), QByteArray("changed\n"));
+
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Overwrite);
+        extract();
+        QCOMPARE(readFile(extracted), QByteArray("world\n"));
+    }
+
     void cancelledPasswordDoesNotExtract()
     {
         m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
@@ -375,6 +408,8 @@ private:
     QString m_sevenZip;
     QTemporaryDir m_tmp;
     std::unique_ptr<QObject> m_watchers;
+    std::unique_ptr<QTemporaryDir> m_settingsDir;
+    std::unique_ptr<core::Settings> m_settings;
     std::unique_ptr<app::MainWindow> m_window;
     QTreeView *m_view = nullptr;
 };

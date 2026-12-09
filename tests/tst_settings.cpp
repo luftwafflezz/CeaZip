@@ -46,6 +46,18 @@ private slots:
         QVERIFY(!settings.peazipImported());
     }
 
+    void isNewUntilSomethingIsSaved()
+    {
+        {
+            Settings settings(m_path);
+            QVERIFY(settings.isNew());
+            settings.setOverwritePolicy(OverwritePolicy::Skip);
+            QVERIFY(!settings.isNew());
+            settings.sync();
+        }
+        QVERIFY(!Settings(m_path).isNew());
+    }
+
     void roundTrip()
     {
         {

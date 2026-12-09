@@ -82,6 +82,11 @@ Settings::Settings(const QString &path)
 
 Settings::~Settings() = default;
 
+bool Settings::isNew() const
+{
+    return m_settings->allKeys().isEmpty();
+}
+
 QString Settings::languageFile() const
 {
     const QString name = m_settings->value(kLanguageFile).toString();

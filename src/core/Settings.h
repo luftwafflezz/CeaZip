@@ -32,6 +32,9 @@ public:
     Settings(const Settings &) = delete;
     Settings &operator=(const Settings &) = delete;
 
+    // True while nothing has been saved: CeaZip's first start.
+    bool isNew() const;
+
     // Language file name, as PeaZip stores it ("it.txt"). "default.txt",
     // the default, is the built-in English.
     QString languageFile() const;
