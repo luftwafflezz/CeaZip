@@ -7,12 +7,14 @@
 
 #include "PeaZipTranslator.h"
 
+#include "core/Bookmarks.h"
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
 #include "core/PeaZipConf.h"
 #include "core/Settings.h"
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 
@@ -25,9 +27,32 @@ bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPat
     const core::PeaZipConfData data = core::readPeaZipConf(peazipConfPath);
     if (data.stop == core::PeaZipConfData::Stop::CannotRead)
         return false;
+    const int imported = settings.importVersion();
     settings.importPeaZipConf(data, peazipConfPath);
+    // Bookmarks (version 3) live beside conf.txt; taken only when CeaZip
+    // has no list of its own.
+    const QString bookmarksFile = QFileInfo(peazipConfPath).dir().filePath(QStringLiteral("bookmarks.txt"));
+    if (imported < 3 && !settings.hasBookmarks() && QFileInfo::exists(bookmarksFile))
+        settings.setBookmarks(core::readPeaZipBookmarks(bookmarksFile, core::probeDisk));
     settings.sync();
     return true;
+}
+
+void ensureDefaultBookmarks(core::Settings &settings, const QString &home,
+                            const QStringList &folders)
+{
+    if (settings.hasBookmarks())
+        return;
+    QList<core::Bookmark> list;
+    const QDateTime now = QDateTime::currentDateTime();
+    for (const QString &folder : QStringList{home} + folders) {
+        if (!folder.isEmpty() && QFileInfo(folder).isDir()) {
+            core::Bookmark bookmark;
+            bookmark.location = core::diskLocation(folder);
+            core::addBookmark(list, bookmark, now);
+        }
+    }
+    settings.setBookmarks(list);
 }
 
 core::Target startTarget(const QStringList &positionalArguments, const core::Settings &settings,

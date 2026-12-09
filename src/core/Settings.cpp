@@ -9,6 +9,7 @@
 #include "core/PeaZipConf.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QSettings>
 
 #include <optional>
@@ -26,6 +27,24 @@ const QString kBrowsePackages = QStringLiteral("browse/packages");
 const QString kArchiveView = QStringLiteral("browse/archiveView");
 const QString kBrowse = QStringLiteral("browse");
 const QString kFlat = QStringLiteral("flat");
+const QString kBookmarks = QStringLiteral("bookmarks");
+const QString kRecentArchives = QStringLiteral("history/archives");
+const QString kRecentFolders = QStringLiteral("history/folders");
+const QString kSaveHistory = QStringLiteral("history/save");
+
+// PeaZip's srec1..8 or srecf1..8: absolute paths, in order.
+std::optional<QVariant> recentPaths(const PeaZipConfData &data, const QString &prefix)
+{
+    QStringList paths;
+    for (int i = 1; i <= 8; ++i) {
+        const QString path = data.value(prefix + QString::number(i));
+        if (path.startsWith(QLatin1Char('/')))
+            paths << QDir::cleanPath(path);
+    }
+    if (paths.isEmpty())
+        return std::nullopt;
+    return paths;
+}
 
 const QString kEnglish = QStringLiteral("default.txt");
 
@@ -117,6 +136,19 @@ const ImportedSetting kImportedSettings[] = {
              return kFlat;
          return std::nullopt;
      }},
+    {kRecentArchives, 3,
+     [](const PeaZipConfData &data) { return recentPaths(data, QStringLiteral("srec")); }},
+    {kRecentFolders, 3,
+     [](const PeaZipConfData &data) { return recentPaths(data, QStringLiteral("srecf")); }},
+    {kSaveHistory, 3,
+     [](const PeaZipConfData &data) -> std::optional<QVariant> {
+         const QString save = data.value(QStringLiteral("savehistory"));
+         if (save == QStringLiteral("1"))
+             return true;
+         if (save == QStringLiteral("0"))
+             return false;
+         return std::nullopt;
+     }},
 };
 
 } // namespace
@@ -188,6 +220,84 @@ int Settings::importVersion() const
         return m_settings->value(kImportVersionKey).toInt();
     // Imports from before versions were recorded.
     return m_settings->contains(kImportSource) ? 1 : 0;
+}
+
+QList<Bookmark> Settings::bookmarks() const
+{
+    QList<Bookmark> list;
+    const int size = m_settings->beginReadArray(kBookmarks);
+    for (int i = 0; i < size; ++i) {
+        m_settings->setArrayIndex(i);
+        const QString archive = m_settings->value(QStringLiteral("archive")).toString();
+        const QString folder = m_settings->value(QStringLiteral("folder")).toString();
+        if (archive.isEmpty() && !folder.startsWith(QLatin1Char('/')))
+            continue;
+        Bookmark bookmark;
+        bookmark.location = archive.isEmpty() ? diskLocation(folder) : archiveLocation(archive, folder);
+        bookmark.flat = m_settings->value(QStringLiteral("flat")).toBool();
+        bookmark.description = m_settings->value(QStringLiteral("description")).toString();
+        bookmark.uses = m_settings->value(QStringLiteral("uses")).toInt();
+        bookmark.lastUsed = QDateTime::fromString(m_settings->value(QStringLiteral("lastUsed")).toString(),
+                                                  Qt::ISODate);
+        bookmark.created = QDateTime::fromString(m_settings->value(QStringLiteral("created")).toString(),
+                                                 Qt::ISODate);
+        list << bookmark;
+    }
+    m_settings->endArray();
+    return list;
+}
+
+void Settings::setBookmarks(const QList<Bookmark> &bookmarks)
+{
+    m_settings->remove(kBookmarks);
+    m_settings->beginWriteArray(kBookmarks, int(bookmarks.size()));
+    for (int i = 0; i < bookmarks.size(); ++i) {
+        const Bookmark &bookmark = bookmarks.at(i);
+        m_settings->setArrayIndex(i);
+        m_settings->setValue(QStringLiteral("archive"), bookmark.location.archive);
+        m_settings->setValue(QStringLiteral("folder"), bookmark.location.folder);
+        m_settings->setValue(QStringLiteral("flat"), bookmark.flat);
+        m_settings->setValue(QStringLiteral("description"), bookmark.description);
+        m_settings->setValue(QStringLiteral("uses"), bookmark.uses);
+        m_settings->setValue(QStringLiteral("lastUsed"), bookmark.lastUsed.toString(Qt::ISODate));
+        m_settings->setValue(QStringLiteral("created"), bookmark.created.toString(Qt::ISODate));
+    }
+    m_settings->endArray();
+}
+
+bool Settings::hasBookmarks() const
+{
+    return m_settings->contains(kBookmarks + QStringLiteral("/size"));
+}
+
+QStringList Settings::recentArchives() const
+{
+    return m_settings->value(kRecentArchives).toStringList();
+}
+
+void Settings::setRecentArchives(const QStringList &paths)
+{
+    m_settings->setValue(kRecentArchives, paths);
+}
+
+QStringList Settings::recentFolders() const
+{
+    return m_settings->value(kRecentFolders).toStringList();
+}
+
+void Settings::setRecentFolders(const QStringList &paths)
+{
+    m_settings->setValue(kRecentFolders, paths);
+}
+
+bool Settings::saveHistory() const
+{
+    return m_settings->value(kSaveHistory, true).toBool();
+}
+
+void Settings::setSaveHistory(bool save)
+{
+    m_settings->setValue(kSaveHistory, save);
 }
 
 bool Settings::peazipImported() const

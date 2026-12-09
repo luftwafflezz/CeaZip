@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include "core/Bookmarks.h"
+
 #include "core/backends/SevenZipCommand.h"
 
 #include <QString>
@@ -58,15 +60,32 @@ public:
     ArchiveView archiveView() const;
     void setArchiveView(ArchiveView view);
 
+    // Bookmarks, in order. hasBookmarks() tells whether a list was ever
+    // saved, even an empty one.
+    QList<Bookmark> bookmarks() const;
+    void setBookmarks(const QList<Bookmark> &bookmarks);
+    bool hasBookmarks() const;
+
+    // Recent archives and folders, newest first (see core::withRecent()),
+    // and whether they are recorded (PeaZip's savehistory, on by default).
+    QStringList recentArchives() const;
+    void setRecentArchives(const QStringList &paths);
+    QStringList recentFolders() const;
+    void setRecentFolders(const QStringList &paths);
+    bool saveHistory() const;
+    void setSaveHistory(bool save);
+
     // True once a PeaZip conf.txt has been imported.
     bool peazipImported() const;
 
     // Which PeaZip settings have been imported: 0 none, 1 the language and
     // the overwrite policy (also for imports recorded before versions
-    // existed), 2 also browsePackages and archiveView. Each version that
+    // existed), 2 also browsePackages and archiveView, 3 also the history
+    // and its switch (bookmarks come from their own file, see
+    // app::importPeaZipSettings()). Each version that
     // imports more settings raises kImportVersion.
     int importVersion() const;
-    static constexpr int kImportVersion = 2;
+    static constexpr int kImportVersion = 3;
 
     // Takes the settings CeaZip has from a PeaZip conf.txt and records the
     // import (sourcePath, the time, kImportVersion). Only settings newer

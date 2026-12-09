@@ -6,6 +6,7 @@
 #include "app/PeaZipTranslator.h"
 #include "app/Startup.h"
 
+#include "core/Bookmarks.h"
 #include "core/Location.h"
 #include "core/PeaZipConfSchema.h"
 #include "core/Settings.h"
@@ -84,6 +85,50 @@ private slots:
         settings.setLanguageFile(QStringLiteral("de.txt"));
         QVERIFY(!app::importPeaZipSettings(settings, m_confPath));
         QCOMPARE(settings.languageFile(), QStringLiteral("de.txt"));
+    }
+
+    void importsBookmarksBesideConf()
+    {
+        writePeaZipConf(m_confPath, QStringLiteral("default.txt"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/peazip/bookmarks.txt"),
+                            m_dir->filePath(QStringLiteral("bookmarks.txt"))));
+        core::Settings settings(m_settingsPath);
+        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+        QVERIFY(settings.hasBookmarks());
+        // The fixture's paths do not exist here, so the plain folder without
+        // a trailing '/' reads as an archive; the other four as written.
+        QCOMPARE(settings.bookmarks().size(), 5);
+        QCOMPARE(settings.bookmarks().first().location, core::diskLocation(QStringLiteral("/home/u")));
+    }
+
+    void ownBookmarksAreKept()
+    {
+        writePeaZipConf(m_confPath, QStringLiteral("default.txt"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/peazip/bookmarks.txt"),
+                            m_dir->filePath(QStringLiteral("bookmarks.txt"))));
+        core::Settings settings(m_settingsPath);
+        settings.setBookmarks({});
+        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+        QVERIFY(settings.bookmarks().isEmpty());
+    }
+
+    void defaultBookmarks()
+    {
+        const QString home = m_dir->filePath(QStringLiteral("home"));
+        QVERIFY(QDir().mkpath(home + QStringLiteral("/Documents")));
+        core::Settings settings(m_settingsPath);
+        app::ensureDefaultBookmarks(settings, home,
+                                    {home + QStringLiteral("/Documents"), home + QStringLiteral("/Missing"),
+                                     home});
+        QList<core::Location> places;
+        for (const core::Bookmark &bookmark : settings.bookmarks())
+            places << bookmark.location;
+        QCOMPARE(places, (QList<core::Location>{core::diskLocation(home),
+                                                core::diskLocation(home + QStringLiteral("/Documents"))}));
+        // Never again once there is a list, even an emptied one.
+        settings.setBookmarks({});
+        app::ensureDefaultBookmarks(settings, home, {});
+        QVERIFY(settings.bookmarks().isEmpty());
     }
 
     void noConfNoImport()
