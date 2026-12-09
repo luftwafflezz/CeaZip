@@ -8,7 +8,7 @@ The work is at its start: see [docs/translation-plan.md](docs/translation-plan.m
 for how PeaZip's sources map to CeaZip and the order the translation will
 follow.
 
-For now CeaZip targets Linux only. Windows and macOS support may come later.
+For now CeaZip targets Linux only. Windows and macOS support will be added once stable.
 
 ## Building
 
