@@ -12,6 +12,10 @@ add_library(ceazip_core STATIC
     PathUtils.cpp
     StringUtils.h
     StringUtils.cpp
+    DefaultTexts.h
+    DefaultTexts.cpp
+    PeaZipConfSchema.h
+    PeaZipConfSchema.cpp
     backends/ArchiveListing.h
     backends/SevenZipCommand.h
     backends/SevenZipCommand.cpp
