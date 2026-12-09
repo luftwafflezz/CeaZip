@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "core/ArchiveTree.h"
 #include "core/backends/ArchiveListing.h"
 
 #include <QAbstractTableModel>
@@ -35,15 +36,30 @@ public:
 
     // Value to sort by: folders before files, numbers as numbers.
     static constexpr int SortRole = Qt::UserRole + 1;
-    // The item's full path inside the archive.
+    // The item's full path inside the archive, as listed (folders the
+    // archive does not record: their path, see core::ArchiveTree).
     static constexpr int PathRole = Qt::UserRole + 2;
+    // True for folders.
+    static constexpr int IsFolderRole = Qt::UserRole + 3;
 
     explicit ArchiveModel(QObject *parent = nullptr);
 
+    // Shows the listing's root folder.
     void setListing(const core::ArchiveListing &listing);
     void clear();
     const core::ArchiveListing &listing() const { return m_listing; }
-    const core::ArchiveEntry &entry(int row) const { return m_listing.entries.at(row); }
+    const core::ArchiveTree &tree() const { return m_tree; }
+    const core::ArchiveEntry &entry(int row) const { return m_tree.items().at(m_rows.at(row)); }
+
+    // Shows the items directly inside folder ("" for the root; a path
+    // without leading or trailing '/'): PeaZip's browse view. Names are
+    // shown without their folder.
+    void showFolder(const QString &folder);
+    // Shows every listed item with its full path: PeaZip's flat view.
+    void showFlat();
+    bool isFlat() const { return m_flat; }
+    // The folder shown by showFolder(); kept while flat.
+    QString folder() const { return m_folder; }
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -56,6 +72,10 @@ private:
     QVariant sortData(const core::ArchiveEntry &entry, int column) const;
 
     core::ArchiveListing m_listing;
+    core::ArchiveTree m_tree;
+    QList<int> m_rows; // Indexes into m_tree.items() of the rows shown.
+    QString m_folder;
+    bool m_flat = false;
     QIcon m_folderIcon;
     QIcon m_fileIcon;
 };

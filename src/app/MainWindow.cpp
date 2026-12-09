@@ -6,6 +6,7 @@
 #include "MainWindow.h"
 
 #include "ArchiveModel.h"
+#include "FoldersFirstProxy.h"
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
@@ -49,7 +50,7 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     : QMainWindow(parent)
     , m_settings(settings)
     , m_model(new ArchiveModel(this))
-    , m_proxy(new QSortFilterProxyModel(this))
+    , m_proxy(new FoldersFirstProxy(this))
     , m_view(new QTreeView(this))
     , m_lister(new launcher::TaskRunner(this))
 {
@@ -144,6 +145,7 @@ void MainWindow::onListed(const launcher::TaskResult &result)
     m_password = m_pendingPassword;
     m_pendingPath.clear();
     m_model->setListing(listing);
+    m_model->showFlat();
     setWindowTitle(QStringLiteral("%1 - %2").arg(name, core::applicationName()));
 
     QString status = tr("%1: %2 files, %3 folders, %4")
