@@ -75,7 +75,8 @@ void parseHeader(const QList<QStringView> &lines, qsizetype begin, qsizetype end
 }
 
 // Errors printed after the item list or without any item list, such as
-// "ERROR: x.7z : Cannot open encrypted archive. Wrong password?".
+// "ERROR: x.7z : Cannot open encrypted archive. Wrong password?" or
+// "Open ERROR: Cannot open the file as [7z] archive".
 void collectTrailingErrors(const QList<QStringView> &lines, qsizetype begin,
                            ArchiveListing &listing)
 {
@@ -83,6 +84,9 @@ void collectTrailingErrors(const QList<QStringView> &lines, qsizetype begin,
         const QStringView line = lines.at(i);
         if (line.startsWith(QLatin1StringView("ERROR: "))) {
             listing.errors.append(line.mid(7).toString());
+        } else if (line.startsWith(QLatin1StringView("Open ERROR: "))) {
+            // A file whose extension names a format it is not in.
+            listing.errors.append(line.mid(12).toString());
         } else if (line == QLatin1StringView("ERRORS:") && i + 1 < lines.size()
                    && !lines.at(i + 1).isEmpty()) {
             listing.errors.append(lines.at(i + 1).toString());

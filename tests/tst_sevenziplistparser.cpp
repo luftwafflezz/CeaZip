@@ -203,6 +203,20 @@ private slots:
                  QStringList{QStringLiteral("src/dir/a.txt : Cannot open the file as archive")});
     }
 
+    void runOnNonArchiveWithArchiveExtension()
+    {
+        // A file named .7z that is not a 7z archive: 7z reports the open
+        // error on an "Open ERROR:" line and the reason under "ERRORS:".
+        const ArchiveListing listing =
+            sevenZipListingFromRun(readData("list-fake-7z.stdout.txt"),
+                                   readData("list-fake-7z.stderr.txt"));
+        QVERIFY(!listing.valid);
+        QVERIFY(!listing.needsPassword);
+        QVERIFY2(listing.errors.contains(QStringLiteral("Cannot open the file as [7z] archive")),
+                 qPrintable(listing.errors.join(QLatin1Char('|'))));
+        QVERIFY(listing.errors.contains(QStringLiteral("Is not archive")));
+    }
+
     void runOnValidArchive()
     {
         const ArchiveListing listing =

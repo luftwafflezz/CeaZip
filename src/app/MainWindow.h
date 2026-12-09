@@ -7,7 +7,18 @@
 
 #include <QMainWindow>
 
+class QAction;
+class QSortFilterProxyModel;
+class QTreeView;
+
+namespace ceazip::launcher {
+class TaskRunner;
+struct TaskResult;
+} // namespace ceazip::launcher
+
 namespace ceazip::app {
+
+class ArchiveModel;
 
 class MainWindow : public QMainWindow
 {
@@ -16,9 +27,63 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
 
+    // Lists the archive at path with 7-Zip and shows its contents. The
+    // listing runs in the background; when the archive's headers are
+    // encrypted, the user is asked for the password.
+    void openArchive(const QString &path);
+
+    // Tests the open archive in a task window.
+    void testArchive();
+
+    // Extracts the open archive into a new folder inside parentFolder,
+    // named after the archive (see core::extractionFolderName()). With
+    // selectedOnly, only the selected items are extracted, keeping their
+    // paths. Runs in a task window.
+    void extractArchive(const QString &parentFolder, bool selectedOnly);
+
+    // The archive shown, or an empty string.
+    QString archivePath() const;
+
 private:
+    void createActions();
     void createMenus();
+    void createToolBar();
+    void updateActions();
     void showAbout();
+
+    void chooseArchive();
+    void chooseExtractFolder(bool selectedOnly);
+
+    void startListing();
+    void onListed(const launcher::TaskResult &result);
+    void clearArchive();
+
+    // Asks for a password; false when the user cancels.
+    bool askPassword(const QString &prompt, QString *password);
+    // Asks for the password before working on encrypted contents, unless
+    // one is already known. False when the user cancels.
+    bool ensureContentsPassword();
+    // Path of the 7z program, or an empty string after telling the user
+    // that none was found.
+    QString sevenZipProgram();
+    void runTask(const QString &title, const QStringList &arguments, const QString &outputFolder);
+    QStringList selectedPaths() const;
+
+    ArchiveModel *m_model = nullptr;
+    QSortFilterProxyModel *m_proxy = nullptr;
+    QTreeView *m_view = nullptr;
+    launcher::TaskRunner *m_lister = nullptr;
+
+    QString m_archivePath; // The archive shown.
+    QString m_password;    // Its password, once known.
+    QString m_pendingPath; // The archive being listed.
+    QString m_pendingPassword;
+    QString m_sevenZip;
+
+    QAction *m_openAction = nullptr;
+    QAction *m_testAction = nullptr;
+    QAction *m_extractAction = nullptr;
+    QAction *m_extractSelectedAction = nullptr;
 };
 
 } // namespace ceazip::app

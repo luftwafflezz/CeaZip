@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for app/MainWindow, run against the 7-Zip found on the
+// system (skipped when there is none)
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "app/ArchiveModel.h"
+#include "app/MainWindow.h"
+#include "app/TaskDialog.h"
+
+#include "core/backends/SevenZipLocator.h"
+
+#include <QAbstractItemModel>
+#include <QApplication>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QInputDialog>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+#include <QTreeView>
+
+#include <functional>
+
+using namespace ceazip;
+
+namespace {
+
+void writeFile(const QString &path, const QByteArray &contents)
+{
+    QDir().mkpath(QFileInfo(path).path());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size())
+        qFatal("cannot write %s", qPrintable(path));
+}
+
+QByteArray readFile(const QString &path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+app::TaskDialog *visibleTaskDialog()
+{
+    const QWidgetList widgets = QApplication::topLevelWidgets();
+    for (QWidget *widget : widgets) {
+        auto *dialog = qobject_cast<app::TaskDialog *>(widget);
+        if (dialog && dialog->isVisible())
+            return dialog;
+    }
+    return nullptr;
+}
+
+// True once the visible task dialog's task has ended.
+bool taskDialogFinished()
+{
+    app::TaskDialog *dialog = visibleTaskDialog();
+    if (!dialog)
+        return false;
+    auto *buttons = dialog->findChild<QDialogButtonBox *>();
+    return buttons && buttons->button(QDialogButtonBox::Close)->isEnabled();
+}
+
+QString taskDialogText()
+{
+    QStringList texts;
+    if (app::TaskDialog *dialog = visibleTaskDialog()) {
+        const QList<QLabel *> labels = dialog->findChildren<QLabel *>();
+        for (const QLabel *label : labels)
+            texts << label->text();
+    }
+    return texts.join(QLatin1Char('\n'));
+}
+
+void closeTaskDialog()
+{
+    if (app::TaskDialog *dialog = visibleTaskDialog())
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
+}
+
+} // namespace
+
+class TestMainWindow : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        m_sevenZip = core::findSevenZip(QString());
+        if (m_sevenZip.isEmpty())
+            QSKIP("7-Zip is not installed");
+        QVERIFY(m_tmp.isValid());
+
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        writeFile(src + QStringLiteral("/dir/a.txt"), "hello\n");
+        writeFile(src + QStringLiteral("/b.txt"), "world\n");
+        writeFile(src + QStringLiteral("/dir/c d.txt"), "spaces\n");
+
+        sevenZip({QStringLiteral("a"), m_tmp.filePath(QStringLiteral("plain.7z")), src + "/dir",
+                  src + "/b.txt"});
+        sevenZip({QStringLiteral("a"), QStringLiteral("-ppw"), QStringLiteral("-mhe=on"),
+                  m_tmp.filePath(QStringLiteral("hidden.7z")), src + "/dir", src + "/b.txt"});
+        sevenZip({QStringLiteral("a"), QStringLiteral("-tzip"), QStringLiteral("-ppw"),
+                  m_tmp.filePath(QStringLiteral("locked.zip")), src + "/dir", src + "/b.txt"});
+        writeFile(m_tmp.filePath(QStringLiteral("not-an-archive.7z")), "just text\n");
+    }
+
+    void init()
+    {
+        m_watchers = std::make_unique<QObject>();
+        m_window = std::make_unique<app::MainWindow>();
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        m_view = m_window->findChild<QTreeView *>();
+        QVERIFY(m_view);
+    }
+
+    void cleanup()
+    {
+        // Nothing the test left open may answer the next test's dialogs.
+        const QWidgetList widgets = QApplication::topLevelWidgets();
+        for (QWidget *widget : widgets) {
+            if (widget != m_window.get() && widget->isVisible())
+                widget->close();
+        }
+        m_window.reset();
+        // Handlers still waiting for a dialog refer to the finished test's
+        // locals; they must not run during the next test.
+        m_watchers.reset();
+    }
+
+    void startsEmpty()
+    {
+        QCOMPARE(m_view->model()->rowCount(), 0);
+        QVERIFY(m_window->archivePath().isEmpty());
+    }
+
+    void opensAndListsArchive()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        // dir, dir/a.txt, "dir/c d.txt", b.txt
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        QCOMPARE(m_window->archivePath(), m_tmp.filePath(QStringLiteral("plain.7z")));
+        QVERIFY(m_window->windowTitle().contains(QStringLiteral("plain.7z")));
+        QVERIFY(m_view->isSortingEnabled());
+    }
+
+    void reportsFileThatIsNotAnArchive()
+    {
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("not-an-archive.7z")));
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("Cannot open the file as")),
+                 qPrintable(shown));
+        QCOMPARE(m_view->model()->rowCount(), 0);
+        QVERIFY(m_window->archivePath().isEmpty());
+    }
+
+    void asksPasswordForEncryptedHeaders()
+    {
+        bool asked = false;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            asked = true;
+            QCOMPARE(dialog->textEchoMode(), QLineEdit::Password);
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        QVERIFY(asked);
+    }
+
+    void wrongPasswordAsksAgainUntilCancelled()
+    {
+        int asked = 0;
+        std::function<void(QInputDialog *)> answer;
+        answer = [this, &asked, &answer](QInputDialog *dialog) {
+            ++asked;
+            if (asked == 1) {
+                dialog->setTextValue(QStringLiteral("wrong"));
+                dialog->accept();
+                whenShown<QInputDialog>(answer);
+            } else {
+                dialog->reject();
+            }
+        };
+        whenShown<QInputDialog>(answer);
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
+        QTRY_COMPARE(asked, 2);
+        QTest::qWait(200);
+        QCOMPARE(asked, 2);
+        QCOMPARE(m_view->model()->rowCount(), 0);
+        QVERIFY(m_window->archivePath().isEmpty());
+    }
+
+    void testsArchive()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+    }
+
+    void extractsEverythingIntoNewFolder()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        const QString out = m_tmp.filePath(QStringLiteral("out-all"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+
+        QCOMPARE(readFile(out + QStringLiteral("/plain/dir/a.txt")), QByteArray("hello\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/plain/dir/c d.txt")), QByteArray("spaces\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/plain/b.txt")), QByteArray("world\n"));
+    }
+
+    void extractsOnlySelectedItems()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        QAbstractItemModel *model = m_view->model();
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const QModelIndex index = model->index(row, 0);
+            if (model->data(index, app::ArchiveModel::PathRole).toString() == QStringLiteral("dir/c d.txt"))
+                m_view->selectionModel()->select(
+                    index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        QCOMPARE(m_view->selectionModel()->selectedRows().size(), 1);
+        const QString out = m_tmp.filePath(QStringLiteral("out-selected"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+
+        QCOMPARE(readFile(out + QStringLiteral("/plain/dir/c d.txt")), QByteArray("spaces\n"));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/plain/dir/a.txt")));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/plain/b.txt")));
+    }
+
+    void asksPasswordBeforeExtractingEncryptedItems()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
+        // Zip lists without a password; only the contents are encrypted.
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        bool asked = false;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            asked = true;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-locked"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+
+        QVERIFY(asked);
+        QCOMPARE(readFile(out + QStringLiteral("/locked/b.txt")), QByteArray("world\n"));
+    }
+
+    void passwordFromOpeningIsReusedForExtracting()
+    {
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        QCOMPARE(asked, 1);
+        // Any further question would be refused.
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-hidden"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+
+        QCOMPARE(asked, 1);
+        QCOMPARE(readFile(out + QStringLiteral("/hidden/dir/a.txt")), QByteArray("hello\n"));
+    }
+
+    void cancelledPasswordDoesNotExtract()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        whenShown<QInputDialog>([](QInputDialog *dialog) { dialog->reject(); });
+        const QString out = m_tmp.filePath(QStringLiteral("out-cancelled"));
+        QDir().mkpath(out);
+
+        m_window->extractArchive(out, false);
+        QTest::qWait(300);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!QFile::exists(out + QStringLiteral("/locked")));
+    }
+
+    void reportsMissingSevenZip()
+    {
+        const QByteArray savedPath = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(m_tmp.filePath(QStringLiteral("no-bin"))));
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_VERIFY(!shown.isEmpty());
+        qputenv("PATH", savedPath);
+        QVERIFY2(shown.contains(QStringLiteral("7-Zip")), qPrintable(shown));
+        QCOMPARE(m_view->model()->rowCount(), 0);
+    }
+
+private:
+    // Calls handler on the first visible top-level widget of type T, from
+    // the event loop the test is waiting in. Static dialogs
+    // (QMessageBox::warning, QInputDialog::getText) block in their own
+    // loop, so they are answered this way. Handlers that have not run when
+    // the test ends are dropped.
+    template <typename T>
+    void whenShown(std::function<void(T *)> handler)
+    {
+        auto *timer = new QTimer(m_watchers.get());
+        timer->setInterval(20);
+        QObject::connect(timer, &QTimer::timeout, timer, [timer, handler]() {
+            const QWidgetList widgets = QApplication::topLevelWidgets();
+            for (QWidget *widget : widgets) {
+                auto *match = qobject_cast<T *>(widget);
+                if (match && match->isVisible()) {
+                    timer->stop();
+                    timer->deleteLater();
+                    handler(match);
+                    return;
+                }
+            }
+        });
+        timer->start();
+    }
+
+    void sevenZip(const QStringList &arguments)
+    {
+        QProcess process;
+        process.start(m_sevenZip, arguments);
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+    }
+
+    QString m_sevenZip;
+    QTemporaryDir m_tmp;
+    std::unique_ptr<QObject> m_watchers;
+    std::unique_ptr<app::MainWindow> m_window;
+    QTreeView *m_view = nullptr;
+};
+
+QTEST_MAIN(TestMainWindow)
+#include "tst_mainwindow.moc"
