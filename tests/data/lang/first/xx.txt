@@ -1,0 +1,26 @@
+﻿=== PeaZip language file ===
+Testish
+11.5
+Translated by: CeaZip tests
+Last rev. by: CeaZip tests
+Last rev.: 20261209
+
+=== PeaZip text group ===
+
+txt_11_0_good: Goodish
+txt_done: Doneish
+txt_extto: Extract to (testish)...
+txt_ratio: Ratio: high
+txt_empty: 
+=== end PeaZip text group ===
+
+=== PeaLauncher text group ===
+
+txt_done: Doneish:
+txt_6_5_abort: Abortish
+=== end PeaLauncher text group ===
+
+=== about text group ===
+
+About Testish, line 1
+About Testish, line 2

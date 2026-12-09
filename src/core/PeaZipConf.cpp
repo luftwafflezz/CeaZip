@@ -20,6 +20,7 @@
 #include "core/PeaZipConf.h"
 
 #include "core/PeaZipConfSchema.h"
+#include "core/TextLines.h"
 
 #include <QDir>
 #include <QFile>
@@ -36,30 +37,20 @@ QString latin1(std::string_view text)
     return QString::fromLatin1(text.data(), qsizetype(text.size()));
 }
 
-// Lines of a text file, as Pascal's readln returns them: without the line
-// break, and with no extra empty line after a final line break.
+// Hands out a file's lines one at a time, like readln.
 class LineReader
 {
 public:
     explicit LineReader(QStringView text)
+        : m_lines(splitTextLines(text))
     {
-        // read_header() in list_utils.pas: an optional UTF-8 BOM.
-        if (text.startsWith(QChar(0xFEFF)))
-            text = text.mid(1);
-        if (text.endsWith(QLatin1Char('\n')))
-            text.chop(1);
-        if (!text.isEmpty())
-            m_lines = text.split(QLatin1Char('\n'));
     }
 
     std::optional<QStringView> next()
     {
         if (m_next >= m_lines.size())
             return std::nullopt;
-        QStringView line = m_lines.at(m_next++);
-        if (line.endsWith(QLatin1Char('\r')))
-            line.chop(1);
-        return line;
+        return m_lines.at(m_next++);
     }
 
 private:

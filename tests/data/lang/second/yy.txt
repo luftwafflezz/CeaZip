@@ -1,0 +1,11 @@
+=== PeaZip language file ===
+Otherish
+11.5
+Translated by: CeaZip tests
+Last rev. by: CeaZip tests
+Last rev.: 20261209
+
+=== PeaZip text group ===
+
+txt_11_0_good: Goodother
+=== end PeaZip text group ===
