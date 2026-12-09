@@ -1,0 +1,38 @@
+CeaZip
+Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+CeaZip is a C++/Qt 6 translation of PeaZip, the free archive manager by
+Giorgio Tani.
+
+  PeaZip
+  Copyright (C) 2006-2026 Giorgio Tani <giorgio.tani.software@gmail.com>
+  https://peazip.github.io
+  https://github.com/peazip/PeaZip
+  Licensed under the GNU Lesser General Public License, version 3 or
+  (at your option) any later version.
+
+Source files in this repository that are translated from PeaZip are
+modified versions of PeaZip's Free Pascal/Lazarus source code. Each such
+file says which PeaZip unit it was translated from, keeps the original
+copyright notice, and states that it was modified and when. The PeaZip
+revision used as the translation source is recorded in
+docs/translation-plan.md.
+
+CeaZip as a whole is distributed under the GNU Lesser General Public
+License, version 3 or (at your option) any later version. The license text
+is in LICENSE (and LICENSES/LGPL-3.0-or-later.txt); the GNU General Public
+License, version 3, which the LGPL incorporates, is in
+LICENSES/GPL-3.0-or-later.txt.
+
+Some files may come from, or be translated from, third-party code under
+other licenses. Those files carry their own notices and SPDX identifiers,
+and the matching license texts are kept in LICENSES/.
+
+CeaZip is an independent project. It is not affiliated with or endorsed by
+Giorgio Tani or the PeaZip project. "PeaZip" and the PeaZip logo are used
+here only to credit the original work, not as CeaZip's name or branding.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public
+License for more details.
