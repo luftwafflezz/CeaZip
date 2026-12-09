@@ -94,8 +94,12 @@ private slots:
     void initTestCase()
     {
         m_sevenZip = core::findSevenZip(QString());
-        if (m_sevenZip.isEmpty())
+        if (m_sevenZip.isEmpty()) {
+            // CI sets this, so a missing 7-Zip fails instead of skipping.
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("7-Zip is not installed, and CEAZIP_REQUIRE_7Z is set");
             QSKIP("7-Zip is not installed");
+        }
         QVERIFY(m_tmp.isValid());
 
         const QString src = m_tmp.filePath(QStringLiteral("src"));

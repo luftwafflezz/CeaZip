@@ -41,7 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev
+            cmake ninja-build qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev \
+            7zip
 
       - name: Configure
         env:
@@ -56,4 +57,7 @@ jobs:
         run: cmake --build build
 
       - name: Test
+        # The main window tests run 7-Zip; fail rather than skip without it.
+        env:
+          CEAZIP_REQUIRE_7Z: 1
         run: ctest --test-dir build --output-on-failure
