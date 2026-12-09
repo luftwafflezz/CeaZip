@@ -9,6 +9,8 @@ add_library(ceazip_app STATIC
     MainWindow.cpp
     ArchiveModel.h
     ArchiveModel.cpp
+    FoldersFirstProxy.h
+    FoldersFirstProxy.cpp
     TaskDialog.h
     TaskDialog.cpp
     PeaZipTranslator.h

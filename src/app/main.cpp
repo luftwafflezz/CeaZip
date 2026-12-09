@@ -27,11 +27,14 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription(ceazip::core::peazipCredit());
     parser.addHelpOption();
     parser.addVersionOption();
+    parser.addPositionalArgument(QStringLiteral("path"),
+                                 QCoreApplication::translate("main", "Folder or archive to open."),
+                                 QStringLiteral("[path]"));
     parser.process(app);
 
     ceazip::core::Settings settings;
     const bool imported =
-        ceazip::app::importPeaZipSettingsOnce(settings, ceazip::core::findPeaZipConf());
+        ceazip::app::importPeaZipSettings(settings, ceazip::core::findPeaZipConf());
 
     // Installed before any window exists, so every tr() text is translated.
     const std::unique_ptr<ceazip::app::PeaZipTranslator> translator =
@@ -40,7 +43,12 @@ int main(int argc, char *argv[])
         QCoreApplication::installTranslator(translator.get());
 
     ceazip::app::MainWindow window(settings);
-    if (imported) {
+    QString startMessage;
+    window.showTarget(
+        ceazip::app::startTarget(parser.positionalArguments(), settings, &startMessage));
+    if (!startMessage.isEmpty()) {
+        window.statusBar()->showMessage(startMessage);
+    } else if (imported) {
         window.statusBar()->showMessage(
             QCoreApplication::translate("main", "Settings imported from PeaZip."));
     }

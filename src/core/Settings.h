@@ -20,6 +20,8 @@ struct PeaZipConfData;
 // CeaZip's own settings, kept with QSettings: by default in
 // ~/.config/CeaZip/CeaZip.conf. Values that are missing or not valid read
 // as their defaults.
+enum class ArchiveView { Browse, Flat };
+
 class Settings
 {
 public:
@@ -46,12 +48,30 @@ public:
     OverwritePolicy overwritePolicy() const;
     void setOverwritePolicy(OverwritePolicy policy);
 
+    // Whether packages and disk images (deb, iso...) are browsed as
+    // archives; PeaZip's forcebrowse. On by default.
+    bool browsePackages() const;
+    void setBrowsePackages(bool browse);
+
+    // How the inside of an archive is shown: one folder at a time, or every
+    // item with its full path. Browse by default.
+    ArchiveView archiveView() const;
+    void setArchiveView(ArchiveView view);
+
     // True once a PeaZip conf.txt has been imported.
     bool peazipImported() const;
 
-    // Takes the settings CeaZip has from a PeaZip conf.txt (lang_file,
-    // extopt7z) and records the import with sourcePath and the time.
-    // Values that are missing or not valid leave the setting as it is.
+    // Which PeaZip settings have been imported: 0 none, 1 the language and
+    // the overwrite policy (also for imports recorded before versions
+    // existed), 2 also browsePackages and archiveView. Each version that
+    // imports more settings raises kImportVersion.
+    int importVersion() const;
+    static constexpr int kImportVersion = 2;
+
+    // Takes the settings CeaZip has from a PeaZip conf.txt and records the
+    // import (sourcePath, the time, kImportVersion). Only settings newer
+    // than importVersion() are taken, and only those CeaZip has no value
+    // for yet; values that are missing or not valid are skipped.
     void importPeaZipConf(const PeaZipConfData &data, const QString &sourcePath);
 
     // Writes pending changes to the file.

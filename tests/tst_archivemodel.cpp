@@ -4,6 +4,11 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/ArchiveModel.h"
+#include "app/FoldersFirstProxy.h"
+
+#include "core/backends/SevenZipListParser.h"
+
+#include <QFile>
 
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
@@ -35,6 +40,22 @@ core::ArchiveEntry folder(const QString &path)
     e.name = path;
     e.isFolder = true;
     return e;
+}
+
+core::ArchiveListing fixtureListing()
+{
+    QFile file(QStringLiteral(CEAZIP_TEST_DATA_DIR "/7z/list-7z.txt"));
+    if (!file.open(QIODevice::ReadOnly))
+        qFatal("cannot read list-7z.txt");
+    return core::parseSevenZipTechnicalListing(QString::fromUtf8(file.readAll()));
+}
+
+QStringList column(const QAbstractItemModel &model, int role, int column = 0)
+{
+    QStringList values;
+    for (int row = 0; row < model.rowCount(); ++row)
+        values << model.data(model.index(row, column), role).toString();
+    return values;
 }
 
 core::ArchiveListing sampleListing()
@@ -84,6 +105,7 @@ private slots:
     {
         ArchiveModel model;
         model.setListing(sampleListing());
+        model.showFlat();
         auto text = [&](int row, int column) {
             return model.data(model.index(row, column)).toString();
         };
@@ -105,6 +127,7 @@ private slots:
         listing.entries[0].encrypted = true;
         ArchiveModel model;
         model.setListing(listing);
+        model.showFlat();
         QCOMPARE(model.data(model.index(0, ArchiveModel::NameColumn)).toString(),
                  QStringLiteral("Docs/b.txt *"));
         QVERIFY(model.data(model.index(0, ArchiveModel::NameColumn), Qt::ToolTipRole)
@@ -119,7 +142,8 @@ private slots:
     {
         ArchiveModel model;
         model.setListing(sampleListing());
-        QSortFilterProxyModel proxy;
+        model.showFlat();
+        app::FoldersFirstProxy proxy;
         proxy.setSourceModel(&model);
         proxy.setSortRole(ArchiveModel::SortRole);
 
@@ -135,6 +159,96 @@ private slots:
         proxy.sort(ArchiveModel::SizeColumn, Qt::AscendingOrder);
         QCOMPARE(pathAt(1), QStringLiteral("c.txt"));
         QCOMPARE(pathAt(2), QStringLiteral("Docs/b.txt"));
+    }
+
+    void showsRootFolder()
+    {
+        ArchiveModel model;
+        model.setListing(fixtureListing());
+        QVERIFY(!model.isFlat());
+        QCOMPARE(model.folder(), QString());
+        QStringList names = column(model, Qt::DisplayRole);
+        names.sort();
+        QCOMPARE(names, (QStringList{"-dash%.txt", "dir"}));
+    }
+
+    void showsSubfolderByName()
+    {
+        ArchiveModel model;
+        model.setListing(fixtureListing());
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        model.showFolder(QStringLiteral("dir"));
+        QCOMPARE(reset.size(), 1);
+        QCOMPARE(model.folder(), QStringLiteral("dir"));
+        QCOMPARE(column(model, Qt::DisplayRole), QStringList{"a.txt"});
+        // Paths stay full, for extraction.
+        QCOMPARE(column(model, ArchiveModel::PathRole), QStringList{"dir/a.txt"});
+    }
+
+    void flatShowsEveryEntryWithPaths()
+    {
+        ArchiveModel model;
+        model.setListing(fixtureListing());
+        model.showFolder(QStringLiteral("dir"));
+        model.showFlat();
+        QVERIFY(model.isFlat());
+        QCOMPARE(model.rowCount(), int(model.listing().entries.size()));
+        QCOMPARE(model.rowCount(), 3);
+        QVERIFY(column(model, Qt::DisplayRole).contains(QStringLiteral("dir/a.txt")));
+        // Showing a folder again leaves flat view.
+        model.showFolder(QString());
+        QVERIFY(!model.isFlat());
+        QCOMPARE(model.rowCount(), 2);
+    }
+
+    void setFolderInFlatViewKeepsRows()
+    {
+        ArchiveModel model;
+        model.setListing(fixtureListing());
+        model.showFlat();
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        model.setFolder(QStringLiteral("dir"));
+        QCOMPARE(reset.size(), 0);
+        QVERIFY(model.isFlat());
+        QCOMPARE(model.folder(), QStringLiteral("dir"));
+        QCOMPARE(model.rowCount(), 3);
+        // In browse view it shows the folder.
+        model.showFolder(QString());
+        model.setFolder(QStringLiteral("dir"));
+        QCOMPARE(column(model, Qt::DisplayRole), QStringList{"a.txt"});
+    }
+
+    void syntheticFoldersAreFolders()
+    {
+        // sampleListing records no "Docs" folder, only Docs/b.txt.
+        ArchiveModel model;
+        model.setListing(sampleListing());
+        const int row = int(column(model, Qt::DisplayRole).indexOf(QStringLiteral("Docs")));
+        QVERIFY(row >= 0);
+        QVERIFY(model.data(model.index(row, 0), ArchiveModel::IsFolderRole).toBool());
+        QCOMPARE(model.data(model.index(row, ArchiveModel::TypeColumn)).toString(),
+                 QStringLiteral("Folder"));
+        QCOMPARE(model.data(model.index(row, 0), ArchiveModel::PathRole).toString(),
+                 QStringLiteral("Docs"));
+        QVERIFY(model.tree().contains(QStringLiteral("Docs")));
+        model.showFolder(QStringLiteral("Docs"));
+        QCOMPARE(column(model, Qt::DisplayRole), QStringList{"b.txt"});
+    }
+
+    void foldersFirstBothOrders()
+    {
+        ArchiveModel model;
+        model.setListing(sampleListing()); // root: Docs/, z-dir/, c.txt
+        app::FoldersFirstProxy proxy;
+        proxy.setSourceModel(&model);
+        proxy.setSortRole(ArchiveModel::SortRole);
+
+        proxy.sort(ArchiveModel::NameColumn, Qt::AscendingOrder);
+        QCOMPARE(column(proxy, Qt::DisplayRole), (QStringList{"Docs", "z-dir", "c.txt"}));
+        proxy.sort(ArchiveModel::NameColumn, Qt::DescendingOrder);
+        QCOMPARE(column(proxy, Qt::DisplayRole), (QStringList{"z-dir", "Docs", "c.txt"}));
+        proxy.sort(ArchiveModel::SizeColumn, Qt::DescendingOrder);
+        QCOMPARE(column(proxy, Qt::DisplayRole).last(), QStringLiteral("c.txt"));
     }
 
     void headers()

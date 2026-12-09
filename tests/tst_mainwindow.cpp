@@ -8,6 +8,7 @@
 #include "app/MainWindow.h"
 #include "app/TaskDialog.h"
 
+#include "core/Location.h"
 #include "core/Settings.h"
 #include "core/backends/SevenZipLocator.h"
 
@@ -29,23 +30,14 @@
 
 #include <functional>
 
+#include "WindowTestSupport.h"
+
 using namespace ceazip;
 
 namespace {
 
-void writeFile(const QString &path, const QByteArray &contents)
-{
-    QDir().mkpath(QFileInfo(path).path());
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size())
-        qFatal("cannot write %s", qPrintable(path));
-}
-
-QByteArray readFile(const QString &path)
-{
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-}
+using testsupport::readFile;
+using testsupport::writeFile;
 
 app::TaskDialog *visibleTaskDialog()
 {
@@ -102,6 +94,9 @@ private slots:
             QSKIP("7-Zip is not installed");
         }
         QVERIFY(m_tmp.isValid());
+        // The window starts in the home folder: an empty one.
+        QVERIFY(QDir().mkpath(m_tmp.filePath(QStringLiteral("home"))));
+        qputenv("HOME", QFile::encodeName(m_tmp.filePath(QStringLiteral("home"))));
 
         const QString src = m_tmp.filePath(QStringLiteral("src"));
         writeFile(src + QStringLiteral("/dir/a.txt"), "hello\n");
@@ -124,21 +119,20 @@ private slots:
         QVERIFY(m_settingsDir->isValid());
         m_settings = std::make_unique<core::Settings>(
             m_settingsDir->filePath(QStringLiteral("CeaZip.conf")));
+        // These tests are about opening, testing and extracting; they look
+        // at every item, as the flat view shows them.
+        m_settings->setArchiveView(core::ArchiveView::Flat);
         m_window = std::make_unique<app::MainWindow>(*m_settings);
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
-        m_view = m_window->findChild<QTreeView *>();
+        m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
         QVERIFY(m_view);
     }
 
     void cleanup()
     {
         // Nothing the test left open may answer the next test's dialogs.
-        const QWidgetList widgets = QApplication::topLevelWidgets();
-        for (QWidget *widget : widgets) {
-            if (widget != m_window.get() && widget->isVisible())
-                widget->close();
-        }
+        testsupport::closeOtherWindows(m_window.get());
         m_window.reset();
         m_settings.reset();
         m_settingsDir.reset();
@@ -147,9 +141,9 @@ private slots:
         m_watchers.reset();
     }
 
-    void startsEmpty()
+    void startsInHomeFolder()
     {
-        QCOMPARE(m_view->model()->rowCount(), 0);
+        QCOMPARE(m_window->location(), core::diskLocation(QDir::homePath()));
         QVERIFY(m_window->archivePath().isEmpty());
     }
 
@@ -174,7 +168,7 @@ private slots:
         QTRY_VERIFY(!shown.isEmpty());
         QVERIFY2(shown.contains(QStringLiteral("Cannot open the file as")),
                  qPrintable(shown));
-        QCOMPARE(m_view->model()->rowCount(), 0);
+        QCOMPARE(m_window->location(), core::diskLocation(QDir::homePath()));
         QVERIFY(m_window->archivePath().isEmpty());
     }
 
@@ -211,7 +205,7 @@ private slots:
         QTRY_COMPARE(asked, 2);
         QTest::qWait(200);
         QCOMPARE(asked, 2);
-        QCOMPARE(m_view->model()->rowCount(), 0);
+        QCOMPARE(m_window->location(), core::diskLocation(QDir::homePath()));
         QVERIFY(m_window->archivePath().isEmpty());
     }
 
@@ -286,6 +280,49 @@ private slots:
 
         QVERIFY(asked);
         QCOMPARE(readFile(out + QStringLiteral("/locked/b.txt")), QByteArray("world\n"));
+    }
+
+    void wrongContentsPasswordIsNotKept()
+    {
+        // Review finding: a mistyped Extract password was cached with the
+        // listing and reused after leaving and re-opening the archive.
+        const QString archive = m_tmp.filePath(QStringLiteral("locked.zip"));
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("wrong"));
+            dialog->accept();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-wrong"));
+        QDir().mkpath(out);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(asked, 1);
+
+        // Leave and come back: the listing is reused, the password is not.
+        m_window->goUp();
+        QTRY_VERIFY(!m_window->location().isInArchive());
+        m_window->goBack();
+        QTRY_COMPARE(m_window->archivePath(), archive);
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_COMPARE(asked, 2);
+
+        // Opening it again from the Open dialog asks again too.
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->archivePath(), archive);
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_COMPARE(asked, 3);
     }
 
     void passwordFromOpeningIsReusedForExtracting()
@@ -368,7 +405,7 @@ private slots:
         QTRY_VERIFY(!shown.isEmpty());
         qputenv("PATH", savedPath);
         QVERIFY2(shown.contains(QStringLiteral("7-Zip")), qPrintable(shown));
-        QCOMPARE(m_view->model()->rowCount(), 0);
+        QVERIFY(m_window->archivePath().isEmpty());
     }
 
 private:
@@ -380,21 +417,7 @@ private:
     template <typename T>
     void whenShown(std::function<void(T *)> handler)
     {
-        auto *timer = new QTimer(m_watchers.get());
-        timer->setInterval(20);
-        QObject::connect(timer, &QTimer::timeout, timer, [timer, handler]() {
-            const QWidgetList widgets = QApplication::topLevelWidgets();
-            for (QWidget *widget : widgets) {
-                auto *match = qobject_cast<T *>(widget);
-                if (match && match->isVisible()) {
-                    timer->stop();
-                    timer->deleteLater();
-                    handler(match);
-                    return;
-                }
-            }
-        });
-        timer->start();
+        testsupport::whenShown<T>(m_watchers.get(), std::move(handler));
     }
 
     void sevenZip(const QStringList &arguments)

@@ -6,9 +6,11 @@
 #include "app/PeaZipTranslator.h"
 #include "app/Startup.h"
 
+#include "core/Location.h"
 #include "core/PeaZipConfSchema.h"
 #include "core/Settings.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -52,36 +54,49 @@ private slots:
     {
         writePeaZipConf(m_confPath, QStringLiteral("it.txt"));
         core::Settings settings(m_settingsPath);
-        QVERIFY(app::importPeaZipSettingsOnce(settings, m_confPath));
+        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
         QCOMPARE(settings.languageFile(), QStringLiteral("it.txt"));
         QVERIFY(settings.peazipImported());
 
         // A later change in PeaZip is not imported again.
         writePeaZipConf(m_confPath, QStringLiteral("fr.txt"));
-        QVERIFY(!app::importPeaZipSettingsOnce(settings, m_confPath));
+        QVERIFY(!app::importPeaZipSettings(settings, m_confPath));
         QCOMPARE(settings.languageFile(), QStringLiteral("it.txt"));
     }
 
-    void existingSettingsAreNotReplaced()
+    void existingValuesAreKept()
     {
+        // Settings saved before PeaZip was found: the import runs, but keeps
+        // what is set.
         writePeaZipConf(m_confPath, QStringLiteral("it.txt"));
         core::Settings settings(m_settingsPath);
         settings.setLanguageFile(QStringLiteral("de.txt"));
-        QVERIFY(!app::importPeaZipSettingsOnce(settings, m_confPath));
+        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+        QCOMPARE(settings.languageFile(), QStringLiteral("de.txt"));
+        QCOMPARE(settings.importVersion(), core::Settings::kImportVersion);
+    }
+
+    void currentVersionImportsNothing()
+    {
+        writePeaZipConf(m_confPath, QStringLiteral("it.txt"));
+        core::Settings settings(m_settingsPath);
+        QVERIFY(app::importPeaZipSettings(settings, m_confPath));
+        settings.setLanguageFile(QStringLiteral("de.txt"));
+        QVERIFY(!app::importPeaZipSettings(settings, m_confPath));
         QCOMPARE(settings.languageFile(), QStringLiteral("de.txt"));
     }
 
     void noConfNoImport()
     {
         core::Settings settings(m_settingsPath);
-        QVERIFY(!app::importPeaZipSettingsOnce(settings, QString()));
+        QVERIFY(!app::importPeaZipSettings(settings, QString()));
         QVERIFY(!settings.peazipImported());
     }
 
     void unreadableConfNoImport()
     {
         core::Settings settings(m_settingsPath);
-        QVERIFY(!app::importPeaZipSettingsOnce(settings, m_dir->filePath(QStringLiteral("none.txt"))));
+        QVERIFY(!app::importPeaZipSettings(settings, m_dir->filePath(QStringLiteral("none.txt"))));
         QVERIFY(!settings.peazipImported());
     }
 
@@ -110,6 +125,57 @@ private slots:
     {
         QVERIFY(!app::translatorFor(QStringLiteral("zz.txt"), {kFirst, kSecond}));
         QVERIFY(!app::translatorFor(QStringLiteral("bad.txt"), {kSecond}));
+    }
+
+    void startTarget_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        QTest::addColumn<QString>("archive"); // relative to the test folder
+        QTest::addColumn<QString>("folder");  // inside the archive, or relative to the test folder
+        QTest::addColumn<QString>("selected");
+        QTest::addColumn<bool>("message");
+
+        QTest::newRow("nothing: home") << QStringList() << "" << "<home>" << "" << false;
+        QTest::newRow("folder") << QStringList{"<dir>/sub"} << "" << "sub" << "" << false;
+        QTest::newRow("archive") << QStringList{"<dir>/a.zip"} << "a.zip" << "" << "" << false;
+        QTest::newRow("plain file") << QStringList{"<dir>/notes.txt"} << "" << "" << "notes.txt"
+                                    << false;
+        QTest::newRow("relative") << QStringList{"sub"} << "" << "sub" << "" << false;
+        QTest::newRow("missing: home") << QStringList{"<dir>/missing"} << "" << "<home>" << ""
+                                       << true;
+    }
+
+    void startTarget()
+    {
+        QFETCH(QStringList, arguments);
+        QFETCH(QString, archive);
+        QFETCH(QString, folder);
+        QFETCH(QString, selected);
+        QFETCH(bool, message);
+
+        const QString dir = m_dir->path();
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/sub")));
+        for (const char *name : {"/a.zip", "/notes.txt"}) {
+            QFile file(dir + QLatin1String(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        for (QString &argument : arguments)
+            argument.replace(QStringLiteral("<dir>"), dir);
+        const QString savedCurrent = QDir::currentPath();
+        QDir::setCurrent(dir);
+        core::Settings settings(m_settingsPath);
+        QString shown;
+        const core::Target target = app::startTarget(arguments, settings, &shown);
+        QDir::setCurrent(savedCurrent);
+
+        const core::Location expected = !archive.isEmpty()
+            ? core::archiveLocation(dir + QLatin1Char('/') + archive, folder)
+            : folder == QStringLiteral("<home>")
+                ? core::diskLocation(QDir::homePath())
+                : core::diskLocation(folder.isEmpty() ? dir : dir + QLatin1Char('/') + folder);
+        QCOMPARE(target.location, expected);
+        QCOMPARE(target.selected, selected);
+        QCOMPARE(!shown.isEmpty(), message);
     }
 
 private:

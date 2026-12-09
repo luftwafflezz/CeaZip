@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for core/ArchiveTree
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "core/ArchiveTree.h"
+
+#include <QElapsedTimer>
+#include <QTest>
+
+#include <utility>
+
+using namespace ceazip::core;
+
+namespace {
+
+ArchiveListing listingOf(const QList<std::pair<QString, bool>> &items)
+{
+    ArchiveListing listing;
+    listing.valid = true;
+    for (const auto &[path, isFolder] : items) {
+        ArchiveEntry entry;
+        entry.path = path;
+        entry.name = path.section(QLatin1Char('/'), -1, -1, QString::SectionSkipEmpty);
+        entry.isFolder = isFolder;
+        listing.entries << entry;
+    }
+    return listing;
+}
+
+// Paths of the items directly inside folder, sorted.
+QStringList childPaths(const ArchiveTree &tree, const QString &folder)
+{
+    QStringList paths;
+    for (int index : tree.children(folder))
+        paths << tree.items().at(index).path;
+    paths.sort();
+    return paths;
+}
+
+} // namespace
+
+class TestArchiveTree : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void allFoldersRecorded()
+    {
+        const ArchiveTree tree(listingOf({{"dir", true},
+                                          {"dir/a.txt", false},
+                                          {"dir/c d.txt", false},
+                                          {"b.txt", false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"b.txt", "dir"}));
+        QCOMPARE(childPaths(tree, "dir"), (QStringList{"dir/a.txt", "dir/c d.txt"}));
+        QCOMPARE(tree.items().size(), 4);
+        QCOMPARE(tree.listedCount(), 4);
+        QVERIFY(tree.contains("dir"));
+    }
+
+    void noFoldersRecorded()
+    {
+        const ArchiveTree tree(listingOf({{"a/b/c.txt", false}}));
+        QCOMPARE(tree.items().size(), 3);
+        QCOMPARE(tree.listedCount(), 1);
+        QCOMPARE(childPaths(tree, QString()), QStringList{"a"});
+        QCOMPARE(childPaths(tree, "a"), QStringList{"a/b"});
+        QCOMPARE(childPaths(tree, "a/b"), QStringList{"a/b/c.txt"});
+        const ArchiveEntry &a = tree.items().at(tree.children(QString()).first());
+        QVERIFY(a.isFolder);
+        QCOMPARE(a.name, QStringLiteral("a"));
+        const ArchiveEntry &b = tree.items().at(tree.children("a").first());
+        QVERIFY(b.isFolder);
+        QCOMPARE(b.name, QStringLiteral("b"));
+        // The listed entry comes first and keeps its index.
+        QCOMPARE(tree.items().first().path, QStringLiteral("a/b/c.txt"));
+    }
+
+    void leadingSlashAndDot()
+    {
+        const ArchiveTree tree(listingOf({{"/x/y.txt", false}, {"./z.txt", false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"./z.txt", "x"}));
+        // Listed paths stay as listed: extraction needs them.
+        QCOMPARE(childPaths(tree, "x"), QStringList{"/x/y.txt"});
+    }
+
+    void trailingSlash()
+    {
+        const ArchiveTree tree(listingOf({{"dir/", true}, {"dir/a.txt", false}}));
+        QCOMPARE(tree.children(QString()).size(), 1);
+        QCOMPARE(tree.items().size(), 2);
+        QCOMPARE(childPaths(tree, "dir"), QStringList{"dir/a.txt"});
+    }
+
+    void duplicateFolder()
+    {
+        const ArchiveTree tree(listingOf({{"dir", true}, {"dir", true}, {"dir/a.txt", false}}));
+        QCOMPARE(tree.children(QString()).size(), 1);
+        QCOMPARE(childPaths(tree, "dir"), QStringList{"dir/a.txt"});
+    }
+
+    void dotEntryIsDropped()
+    {
+        // tar cf x.tar . lists the archive's own root as ".".
+        const ArchiveTree tree(listingOf({{".", true}, {"./a.txt", false}, {"./d", true},
+                                          {"./d/b.txt", false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"./a.txt", "./d"}));
+        QVERIFY(!tree.contains("."));
+        // The flat view lists every item but ".".
+        QCOMPARE(tree.listedItems().size(), 3);
+        for (int index : tree.listedItems())
+            QVERIFY(tree.items().at(index).path != QStringLiteral("."));
+    }
+
+    void emptyArchive()
+    {
+        const ArchiveTree tree(listingOf({}));
+        QVERIFY(tree.children(QString()).isEmpty());
+        QVERIFY(tree.contains(QString()));
+        QVERIFY(!tree.contains("nope"));
+        QVERIFY(ArchiveTree().contains(QString()));
+        QVERIFY(ArchiveTree().children(QString()).isEmpty());
+    }
+
+    void normalized_data()
+    {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("plain") << "a/b" << "a/b";
+        QTest::newRow("leading slash") << "/a/b" << "a/b";
+        QTest::newRow("dot slash") << "./a" << "a";
+        QTest::newRow("trailing slash") << "a/b/" << "a/b";
+        QTest::newRow("root") << "/" << "";
+        QTest::newRow("dot") << "." << "";
+        QTest::newRow("dot slash") << "./" << "";
+    }
+
+    void normalized()
+    {
+        QFETCH(QString, path);
+        QFETCH(QString, expected);
+        QCOMPARE(ArchiveTree::normalized(path), expected);
+    }
+
+    void largeArchiveBuildsQuickly()
+    {
+        QList<std::pair<QString, bool>> items;
+        items.reserve(200000);
+        for (int i = 0; i < 200000; ++i)
+            items.append({QStringLiteral("f%1/g%2/file%3.txt").arg(i % 1000).arg(i % 7).arg(i), false});
+        const ArchiveListing listing = listingOf(items);
+
+        QElapsedTimer timer;
+        timer.start();
+        const ArchiveTree tree(listing);
+        const qint64 elapsed = timer.elapsed();
+
+        QCOMPARE(tree.listedCount(), 200000);
+        QCOMPARE(tree.children(QString()).size(), 1000);
+        QCOMPARE(tree.children("f3").size(), 7);
+#ifdef NDEBUG
+        QVERIFY2(elapsed < 1000, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+#else
+        Q_UNUSED(elapsed);
+#endif
+    }
+};
+
+QTEST_GUILESS_MAIN(TestArchiveTree)
+#include "tst_archivetree.moc"

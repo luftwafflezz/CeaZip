@@ -73,6 +73,10 @@ Backend backendFor(const QString &path);
 // (PeaZip's "browse non-canonical archive types", on by default).
 bool opensAsArchive(const QString &path, bool browsePackages);
 
+// Whether CeaZip can browse the file as an archive now: it opens as one
+// (opensAsArchive) and 7-Zip handles it.
+bool canBrowse(const QString &path, bool browsePackages);
+
 // "*.ext" patterns for files CeaZip opens as archives with 7-Zip, for
 // file dialogs.
 QStringList archiveNameFilters();

@@ -31,8 +31,33 @@ ArchiveModel::ArchiveModel(QObject *parent)
 
 void ArchiveModel::setListing(const core::ArchiveListing &listing)
 {
-    beginResetModel();
     m_listing = listing;
+    m_tree = core::ArchiveTree(listing);
+    showFolder(QString());
+}
+
+void ArchiveModel::showFolder(const QString &folder)
+{
+    beginResetModel();
+    m_flat = false;
+    m_folder = folder;
+    m_rows = m_tree.children(folder);
+    endResetModel();
+}
+
+void ArchiveModel::setFolder(const QString &folder)
+{
+    if (m_flat)
+        m_folder = folder;
+    else
+        showFolder(folder);
+}
+
+void ArchiveModel::showFlat()
+{
+    beginResetModel();
+    m_flat = true;
+    m_rows = m_tree.listedItems();
     endResetModel();
 }
 
@@ -43,7 +68,7 @@ void ArchiveModel::clear()
 
 int ArchiveModel::rowCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : static_cast<int>(m_listing.entries.size());
+    return parent.isValid() ? 0 : static_cast<int>(m_rows.size());
 }
 
 int ArchiveModel::columnCount(const QModelIndex &parent) const
@@ -53,9 +78,9 @@ int ArchiveModel::columnCount(const QModelIndex &parent) const
 
 QVariant ArchiveModel::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || index.row() >= m_listing.entries.size())
+    if (!index.isValid() || index.row() >= m_rows.size())
         return QVariant();
-    const core::ArchiveEntry &e = m_listing.entries.at(index.row());
+    const core::ArchiveEntry &e = entry(index.row());
     switch (role) {
     case Qt::DisplayRole:
         return displayData(e, index.column());
@@ -75,6 +100,8 @@ QVariant ArchiveModel::data(const QModelIndex &index, int role) const
         return sortData(e, index.column());
     case PathRole:
         return e.path;
+    case IsFolderRole:
+        return e.isFolder;
     default:
         return QVariant();
     }
@@ -83,9 +110,11 @@ QVariant ArchiveModel::data(const QModelIndex &index, int role) const
 QVariant ArchiveModel::displayData(const core::ArchiveEntry &e, int column) const
 {
     switch (column) {
-    case NameColumn:
+    case NameColumn: {
         // PeaZip marks encrypted items with " *" after the name.
-        return e.encrypted ? e.path + QStringLiteral(" *") : e.path;
+        const QString &name = m_flat ? e.path : e.name;
+        return e.encrypted ? name + QStringLiteral(" *") : name;
+    }
     case TypeColumn:
         return e.isFolder ? tr("Folder") : e.extension;
     case SizeColumn:
@@ -107,13 +136,12 @@ QVariant ArchiveModel::displayData(const core::ArchiveEntry &e, int column) cons
 
 QVariant ArchiveModel::sortData(const core::ArchiveEntry &e, int column) const
 {
-    // PeaZip sorts with a prefix that puts folders first (prefixd/prefixf).
-    const QString folderFirst = e.isFolder ? QStringLiteral("0") : QStringLiteral("1");
+    // Folders before files is FoldersFirstProxy's job.
     switch (column) {
     case NameColumn:
-        return folderFirst + e.path.toLower();
+        return (m_flat ? e.path : e.name).toLower();
     case TypeColumn:
-        return folderFirst + e.extension.toLower();
+        return e.extension.toLower();
     case SizeColumn:
         return QVariant::fromValue<qulonglong>(e.size.value_or(0));
     case PackedSizeColumn:

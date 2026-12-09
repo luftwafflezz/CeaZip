@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for browsing folders and archives in the main window
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "app/MainWindow.h"
+
+#include "core/Location.h"
+#include "core/Settings.h"
+#include "core/backends/SevenZipLocator.h"
+
+#include <QAction>
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QFileSystemModel>
+#include <QInputDialog>
+#include <QItemSelectionModel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QStatusBar>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTreeView>
+#include <QUrl>
+
+#include <unistd.h>
+
+#include "WindowTestSupport.h"
+
+using namespace ceazip;
+using core::archiveLocation;
+using core::diskLocation;
+using core::Location;
+using testsupport::writeFile;
+
+Q_DECLARE_METATYPE(ceazip::core::Location)
+
+// Stands in for the desktop: records what QDesktopServices would open.
+class UrlRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QUrl> urls;
+
+public slots:
+    void open(const QUrl &url) { urls << url; }
+};
+
+class TestBrowser : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        m_sevenZip = core::findSevenZip(QString());
+        if (m_sevenZip.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("7-Zip is not installed, and CEAZIP_REQUIRE_7Z is set");
+            QSKIP("7-Zip is not installed");
+        }
+        QVERIFY(m_tmp.isValid());
+        m_home = m_tmp.filePath(QStringLiteral("home"));
+        qputenv("HOME", QFile::encodeName(m_home));
+
+        QVERIFY(QDir().mkpath(m_home + QStringLiteral("/folder/inner")));
+        writeFile(m_home + QStringLiteral("/notes.txt"), "notes\n");
+        writeFile(m_home + QStringLiteral("/x.pea"), "not really PEA\n");
+        writeFile(m_home + QStringLiteral("/disc.iso"), "not really a disc image\n");
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        writeFile(src + QStringLiteral("/dir/a.txt"), "hello\n");
+        writeFile(src + QStringLiteral("/dir/c d.txt"), "spaces\n");
+        writeFile(src + QStringLiteral("/b.txt"), "world\n");
+        writeFile(src + QStringLiteral("/new.txt"), "new\n");
+        sevenZip({QStringLiteral("a"), home("plain.7z"), src + "/dir", src + "/b.txt"});
+        sevenZip({QStringLiteral("a"), QStringLiteral("-ppw"), QStringLiteral("-mhe=on"),
+                  home("hidden.7z"), src + "/dir", src + "/b.txt"});
+
+        QVERIFY(QDir().mkpath(home("locked")));
+        QVERIFY(QFile::setPermissions(home("locked"), QFileDevice::Permissions()));
+
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &m_desktop, "open");
+    }
+
+    void cleanupTestCase()
+    {
+        QDesktopServices::unsetUrlHandler(QStringLiteral("file"));
+        if (!m_home.isEmpty())
+            QFile::setPermissions(home("locked"), QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                                                      | QFileDevice::ExeOwner);
+    }
+
+    void init()
+    {
+        m_watchers = std::make_unique<QObject>();
+        m_desktop.urls.clear();
+        m_settingsDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_settingsDir->isValid());
+        m_settings = std::make_unique<core::Settings>(
+            m_settingsDir->filePath(QStringLiteral("CeaZip.conf")));
+        m_window = std::make_unique<app::MainWindow>(*m_settings);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+        m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        QVERIFY(m_view);
+        m_address = m_window->findChild<QLineEdit *>(QStringLiteral("addressBar"));
+        QVERIFY(m_address);
+    }
+
+    void cleanup()
+    {
+        testsupport::closeOtherWindows(m_window.get());
+        m_window.reset();
+        m_settings.reset();
+        m_settingsDir.reset();
+        m_watchers.reset();
+    }
+
+    void startsInHome()
+    {
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QTRY_VERIFY(names().contains(QStringLiteral("notes.txt")));
+        QCOMPARE(m_address->text(), m_home);
+    }
+
+    void listsFoldersFirstByName()
+    {
+        // Folders first, then files, by name, on disk and in archives.
+        QTRY_COMPARE(names(), (QStringList{"folder", "locked", "disc.iso", "hidden.7z",
+                                           "notes.txt", "plain.7z", "x.pea"}));
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QCOMPARE(names(), (QStringList{"dir", "b.txt"}));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        QTRY_COMPARE(names().first(), QStringLiteral("folder"));
+    }
+
+    void entersFolder()
+    {
+        activate(QStringLiteral("folder"));
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+        QTRY_COMPARE(names(), QStringList{"inner"});
+        QCOMPARE(m_address->text(), home("folder"));
+    }
+
+    void entersArchiveByActivation()
+    {
+        activate(QStringLiteral("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QCOMPARE(sortedNames(), (QStringList{"b.txt", "dir"}));
+        QCOMPARE(m_window->archivePath(), home("plain.7z"));
+    }
+
+    void entersArchiveFolder()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QCOMPARE(m_address->text(), home("plain.7z") + QStringLiteral("/dir"));
+    }
+
+    void upFromArchiveRootSelectsArchive()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        QTRY_COMPARE(selectedNames(), QStringList{"plain.7z"});
+    }
+
+    void backAndForwardAcrossArchive()
+    {
+        m_window->navigate(diskLocation(home("folder")));
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+        QVERIFY(action("forward")->isEnabled());
+        m_window->goForward();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!action("forward")->isEnabled());
+        m_window->goBack();
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(!action("back")->isEnabled());
+    }
+
+    void upDisabledAtRoot()
+    {
+        QVERIFY(action("up")->isEnabled());
+        m_window->navigate(diskLocation(QStringLiteral("/")));
+        QTRY_COMPARE(m_window->location(), diskLocation(QStringLiteral("/")));
+        QVERIFY(!action("up")->isEnabled());
+        QVERIFY(action("back")->isEnabled());
+    }
+
+    void typedAddresses_data()
+    {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<bool>("moves");
+        QTest::addColumn<QString>("archive"); // relative to home, or empty
+        QTest::addColumn<QString>("folder");  // inside the archive, or relative to home
+        QTest::addColumn<QString>("selected");
+
+        QTest::newRow("folder") << "~/folder" << true << "" << "folder" << "";
+        QTest::newRow("archive folder") << "~/plain.7z/dir/" << true << "plain.7z" << "dir" << "";
+        QTest::newRow("plain file") << "~/notes.txt" << true << "" << "" << "notes.txt";
+        QTest::newRow("missing") << "~/missing" << false << "" << "" << "";
+        QTest::newRow("missing folder in archive")
+            << "~/plain.7z/nope" << false << "" << "" << "";
+    }
+
+    void typedAddresses()
+    {
+        QFETCH(QString, typed);
+        QFETCH(bool, moves);
+        QFETCH(QString, archive);
+        QFETCH(QString, folder);
+        QFETCH(QString, selected);
+        const Location start = m_window->location();
+        m_window->statusBar()->clearMessage();
+
+        m_address->setText(typed);
+        QTest::keyClick(m_address, Qt::Key_Return);
+        QTRY_VERIFY(!m_window->isReading());
+
+        if (!moves) {
+            QCOMPARE(m_window->location(), start);
+            QCOMPARE(m_address->text(), core::addressText(start));
+            QVERIFY(!m_window->statusBar()->currentMessage().isEmpty());
+            return;
+        }
+        const Location expected = archive.isEmpty()
+            ? diskLocation(folder.isEmpty() ? m_home : home(folder))
+            : archiveLocation(home(archive), folder);
+        QTRY_COMPARE(m_window->location(), expected);
+        QCOMPARE(m_address->text(), core::addressText(expected));
+        if (!selected.isEmpty())
+            QTRY_COMPARE(selectedNames(), QStringList{selected});
+    }
+
+    void opensOtherFilesWithDesktop()
+    {
+        activate(QStringLiteral("notes.txt"));
+        QCOMPARE(m_desktop.urls, QList<QUrl>{QUrl::fromLocalFile(home("notes.txt"))});
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+    }
+
+    void unsupportedArchiveSaysSo()
+    {
+        m_window->statusBar()->clearMessage();
+        activate(QStringLiteral("x.pea"));
+        QTest::qWait(100);
+        QVERIFY(m_desktop.urls.isEmpty());
+        QVERIFY(!m_window->isReading());
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("x.pea")));
+    }
+
+    void fileInsideArchiveSaysExtractFirst()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->statusBar()->clearMessage();
+        activate(QStringLiteral("b.txt"));
+        QVERIFY(m_desktop.urls.isEmpty());
+        QCOMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("b.txt")));
+    }
+
+    void cancelledPasswordStays()
+    {
+        bool asked = false;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            asked = true;
+            dialog->reject();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_VERIFY(asked);
+        QTRY_VERIFY(!m_window->isReading());
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QCOMPARE(m_address->text(), m_home);
+    }
+
+    void navigatingWhilePasswordPromptIsOpen()
+    {
+        // Review finding: the finished listing's runner was deleted while
+        // the prompt was open, and moving elsewhere then stopped it again.
+        bool asked = false;
+        whenShown<QInputDialog>([this, &asked](QInputDialog *dialog) {
+            asked = true;
+            QTest::qWait(100); // let deferred deletes run in the dialog's loop
+            m_window->goUp();
+            dialog->reject();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_VERIFY(asked);
+        QTRY_COMPARE(m_window->location(), diskLocation(m_tmp.path()));
+        QVERIFY(!m_window->isReading());
+    }
+
+    void flatViewMovesWithoutRebuildingTheList()
+    {
+        // Review finding: in flat view every move rebuilt (and re-sorted)
+        // the whole list, though its rows do not change.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        action("flatView")->trigger();
+        QCOMPARE(names().size(), 4);
+        QSignalSpy resets(m_view->model(), &QAbstractItemModel::modelReset);
+        m_window->navigate(archiveLocation(home("plain.7z"), "dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QCOMPARE(resets.size(), 0);
+        QCOMPARE(names().size(), 4);
+        // Back to browsing shows the folder of the location.
+        m_window->navigate(archiveLocation(home("plain.7z"), "dir"));
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+    }
+
+    void navigatingAwayCancelsReading()
+    {
+        bool asked = false;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            asked = true;
+            dialog->reject();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QVERIFY(m_window->isReading());
+        m_window->goUp();
+        QVERIFY(!m_window->isReading());
+        QTRY_COMPARE(m_window->location(), diskLocation(m_tmp.path()));
+        // The cancelled listing's result, if any, is ignored.
+        QTest::qWait(500);
+        QVERIFY(!asked);
+        QCOMPARE(m_window->location(), diskLocation(m_tmp.path()));
+    }
+
+    void movingInsideArchiveNeedsNo7z()
+    {
+        QVERIFY(QFile::copy(home("plain.7z"), home("moving.7z")));
+        m_window->openArchive(home("moving.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("moving.7z")));
+        QVERIFY(QFile::rename(home("moving.7z"), home("moved.7z")));
+        bool warned = false;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = true;
+            box->accept();
+        });
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("moving.7z"), "dir"));
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QTest::qWait(100);
+        QVERIFY(!warned);
+        QFile::remove(home("moved.7z"));
+    }
+
+    void reenteringUsesCachedPassword()
+    {
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
+        // Encrypted items carry PeaZip's " *" mark.
+        QCOMPARE(sortedNames(), (QStringList{"b.txt *", "dir"}));
+        QTest::qWait(100);
+        QCOMPARE(asked, 1);
+    }
+
+    void changedArchiveIsListedAgain()
+    {
+        QVERIFY(QFile::copy(home("plain.7z"), home("changing.7z")));
+        m_window->openArchive(home("changing.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("changing.7z")));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), diskLocation(m_home));
+        sevenZip({QStringLiteral("a"), home("changing.7z"),
+                  m_tmp.filePath(QStringLiteral("src/new.txt"))});
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("changing.7z")));
+        QTRY_VERIFY(names().contains(QStringLiteral("new.txt")));
+        QFile::remove(home("changing.7z"));
+    }
+
+    void unreadableFolderIsRefused()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root can read any folder");
+        m_window->statusBar()->clearMessage();
+        activate(QStringLiteral("locked"));
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("locked")));
+    }
+
+    void currentFolderDeletedGoesToParent()
+    {
+        QVERIFY(QDir().mkpath(home("doomed/inner")));
+        m_window->navigate(diskLocation(home("doomed/inner")));
+        QTRY_COMPARE(m_window->location(), diskLocation(home("doomed/inner")));
+        QVERIFY(QDir(home("doomed/inner")).removeRecursively());
+        QTRY_COMPARE(m_window->location(), diskLocation(home("doomed")));
+        QDir(home("doomed")).removeRecursively();
+    }
+
+    void sidePanelHasFolderTree()
+    {
+        auto *selector = m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"));
+        QVERIFY(selector);
+        QCOMPARE(selector->count(), 1);
+        QCOMPARE(selector->itemText(0), QStringLiteral("Filesystem"));
+        QVERIFY(tree());
+    }
+
+    void treeFollowsLocation()
+    {
+        m_window->navigate(diskLocation(home("folder/inner")));
+        QTRY_COMPARE(treeModel()->filePath(tree()->currentIndex()), home("folder/inner"));
+        // Inside an archive, the tree shows the archive's folder.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTRY_COMPARE(treeModel()->filePath(tree()->currentIndex()), m_home);
+    }
+
+    void clickingTreeNavigates()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        const QModelIndex folder = treeModel()->index(home("folder"));
+        QVERIFY(folder.isValid());
+        emit tree()->clicked(folder);
+        QTRY_COMPARE(m_window->location(), diskLocation(home("folder")));
+    }
+
+    void flatToggleKeepsLocation()
+    {
+        QVERIFY(!action("flatView")->isEnabled());
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QVERIFY(action("flatView")->isEnabled());
+        QVERIFY(!action("flatView")->isChecked());
+
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"b.txt", "dir", "dir/a.txt", "dir/c d.txt"}));
+        QCOMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QCOMPARE(core::Settings(m_settings->fileName()).archiveView(), core::ArchiveView::Flat);
+        // Not a history step: back goes to where we were before "dir".
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        m_window->goForward();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Browse);
+    }
+
+    void activatingFolderInFlatViewBrowsesIt()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        action("flatView")->trigger();
+        QVERIFY(action("flatView")->isChecked());
+        QCOMPARE(names().size(), 4);
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
+        QVERIFY(!action("flatView")->isChecked());
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Browse);
+    }
+
+    void browsePackagesOption()
+    {
+        QVERIFY(action("browsePackages")->isChecked());
+        action("browsePackages")->trigger();
+        QVERIFY(!action("browsePackages")->isChecked());
+        QVERIFY(!core::Settings(m_settings->fileName()).browsePackages());
+        // A disc image is now opened with the desktop's application.
+        activate(QStringLiteral("disc.iso"));
+        QCOMPARE(m_desktop.urls, QList<QUrl>{QUrl::fromLocalFile(home("disc.iso"))});
+        QVERIFY(!m_window->isReading());
+    }
+
+private:
+    QTreeView *tree() const
+    {
+        auto *found = m_window->findChild<QTreeView *>(QStringLiteral("folderTree"));
+        if (!found)
+            qFatal("no folder tree");
+        return found;
+    }
+
+    QFileSystemModel *treeModel() const
+    {
+        return qobject_cast<QFileSystemModel *>(tree()->model());
+    }
+
+    QString home(const QString &relative) const { return m_home + QLatin1Char('/') + relative; }
+
+    // Names in the list, in the order shown.
+    QStringList names() const
+    {
+        QStringList result;
+        const QAbstractItemModel *model = m_view->model();
+        const QModelIndex root = m_view->rootIndex();
+        for (int row = 0; row < model->rowCount(root); ++row)
+            result << model->index(row, 0, root).data().toString();
+        return result;
+    }
+
+    QStringList sortedNames() const
+    {
+        QStringList result = names();
+        result.sort();
+        return result;
+    }
+
+    QStringList selectedNames() const
+    {
+        QStringList result;
+        const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+        for (const QModelIndex &row : rows)
+            result << row.data().toString();
+        return result;
+    }
+
+    QModelIndex rowNamed(const QString &name) const
+    {
+        const QAbstractItemModel *model = m_view->model();
+        const QModelIndex root = m_view->rootIndex();
+        for (int row = 0; row < model->rowCount(root); ++row) {
+            const QModelIndex index = model->index(row, 0, root);
+            if (index.data().toString() == name)
+                return index;
+        }
+        return QModelIndex();
+    }
+
+    // Double-click or Enter on the row named name.
+    void activate(const QString &name)
+    {
+        QTRY_VERIFY2(rowNamed(name).isValid(), qPrintable(names().join(QLatin1Char(','))));
+        emit m_view->activated(rowNamed(name));
+    }
+
+    QAction *action(const char *name) const
+    {
+        auto *found = m_window->findChild<QAction *>(QLatin1String(name));
+        if (!found)
+            qFatal("no action %s", name);
+        return found;
+    }
+
+    template <typename T>
+    void whenShown(std::function<void(T *)> handler)
+    {
+        testsupport::whenShown<T>(m_watchers.get(), std::move(handler));
+    }
+
+    void sevenZip(const QStringList &arguments)
+    {
+        QProcess process;
+        process.start(m_sevenZip, arguments);
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+    }
+
+    QString m_sevenZip;
+    QTemporaryDir m_tmp;
+    QString m_home;
+    UrlRecorder m_desktop;
+    std::unique_ptr<QObject> m_watchers;
+    std::unique_ptr<QTemporaryDir> m_settingsDir;
+    std::unique_ptr<core::Settings> m_settings;
+    std::unique_ptr<app::MainWindow> m_window;
+    QTreeView *m_view = nullptr;
+    QLineEdit *m_address = nullptr;
+};
+
+QTEST_MAIN(TestBrowser)
+#include "tst_browser.moc"

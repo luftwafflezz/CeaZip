@@ -5,17 +5,29 @@
 
 #pragma once
 
+#include "core/Location.h"
+#include "core/NavigationHistory.h"
+
+#include <QDateTime>
 #include <QMainWindow>
 #include <QStringList>
 
+#include <optional>
+
+class QAbstractItemModel;
 class QAction;
+class QComboBox;
+class QFileSystemModel;
+class QFileSystemWatcher;
+class QLineEdit;
 class QMenu;
-class QSortFilterProxyModel;
+class QModelIndex;
 class QTreeView;
 
 namespace ceazip::core {
 class Settings;
-}
+struct ArchiveListing;
+} // namespace ceazip::core
 
 namespace ceazip::launcher {
 class TaskRunner;
@@ -29,7 +41,11 @@ namespace ceazip::app {
 QStringList openArchiveFilters();
 
 class ArchiveModel;
+class FoldersFirstProxy;
 
+// PeaZip's browser: one list showing a folder on disk or a folder inside
+// an archive, with back, forward, up and an address bar. It starts in the
+// home folder.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -37,40 +53,99 @@ class MainWindow : public QMainWindow
 public:
     // settings must outlive the window.
     explicit MainWindow(core::Settings &settings, QWidget *parent = nullptr);
+    ~MainWindow() override;
 
-    // Lists the archive at path with 7-Zip and shows its contents. The
-    // listing runs in the background; when the archive's headers are
-    // encrypted, the user is asked for the password.
+    // Goes into the archive at path (see navigate()).
     void openArchive(const QString &path);
 
-    // Tests the open archive in a task window.
+    // Tests the archive shown in a task window.
     void testArchive();
 
-    // Extracts the open archive into a new folder inside parentFolder,
+    // Extracts the archive shown into a new folder inside parentFolder,
     // named after the archive (see core::extractionFolderName()). With
     // selectedOnly, only the selected items are extracted, keeping their
-    // paths. Runs in a task window.
+    // paths inside the archive. Runs in a task window.
     void extractArchive(const QString &parentFolder, bool selectedOnly);
 
     // The archive shown, or an empty string.
     QString archivePath() const;
 
+    // Goes to location, recording it in the history. Inside an archive the
+    // archive is listed first (unless it is the one shown, or its listing
+    // is still valid); the location changes only once that succeeds.
+    void navigate(const core::Location &location);
+    // Goes to target's location, then selects target.selected there.
+    void showTarget(const core::Target &target);
+    void goBack();
+    void goForward();
+    void goUp();
+    core::Location location() const;
+    // True while an archive is being listed.
+    bool isReading() const;
+
 private:
+    enum class Move { Visit, Back, Forward };
+
+    // An archive listing in progress.
+    struct PendingListing
+    {
+        launcher::TaskRunner *runner = nullptr;
+        int generation = 0;
+        core::Location target;
+        Move move = Move::Visit;
+        QString select;
+        QString password;
+    };
+
+    // The archive whose listing ArchiveModel holds, and how the file was
+    // when it was listed.
+    struct ListedArchive
+    {
+        QString path;
+        QDateTime modified;
+        qint64 size = -1;
+        QString password;
+    };
+
     void createActions();
     void createMenus();
     // Lists the built-in English and the language files found; choosing
     // one saves it for the next start.
     void createLanguageMenu(QMenu *menu);
     void createToolBar();
+    QWidget *createNavigationBar();
+    // The side panel: a selector (bookmarks and history join it later) over
+    // a folder tree of the disk.
+    QWidget *createSidePanel();
+    // Shows the folder of the location (or of the archive) in the tree.
+    void syncTree();
+    void setFlatView(bool flat);
     void updateActions();
     void showAbout();
 
     void chooseArchive();
     void chooseExtractFolder(bool selectedOnly);
 
+    // The one way the location changes.
+    void go(const core::Location &target, Move move, const QString &select = QString());
+    void commit(const core::Location &target, Move move);
+    // Leaves the location as it is after a failed move, with a message.
+    void refuse(const QString &message);
+    bool listingIsCurrent(const QString &archive) const;
+    void showDiskFolder(const QString &folder, const QString &select);
+    void showArchiveFolder(const core::Location &target, const QString &select);
+    // Selects the row named name in the list; false when it is not there
+    // (yet).
+    bool selectByName(const QString &name);
+    void setListModel(QAbstractItemModel *model);
+    void activate(const QModelIndex &index);
+    void onAddressEntered();
+    void onFolderChanged(const QString &path);
+
     void startListing();
     void onListed(const launcher::TaskResult &result);
-    void clearArchive();
+    void cancelReading();
+    void showListingStatus(const core::ArchiveListing &listing);
 
     // Asks for a password; false when the user cancels.
     bool askPassword(const QString &prompt, QString *password);
@@ -82,23 +157,35 @@ private:
     QString sevenZipProgram();
     void runTask(const QString &title, const QStringList &arguments, const QString &outputFolder);
     QStringList selectedPaths() const;
+    bool browsePackages() const;
 
     core::Settings &m_settings;
+    QFileSystemModel *m_diskModel = nullptr;
     ArchiveModel *m_model = nullptr;
-    QSortFilterProxyModel *m_proxy = nullptr;
+    FoldersFirstProxy *m_proxy = nullptr;
     QTreeView *m_view = nullptr;
-    launcher::TaskRunner *m_lister = nullptr;
+    QLineEdit *m_address = nullptr;
+    QFileSystemWatcher *m_watcher = nullptr;
+    QFileSystemModel *m_treeModel = nullptr;
+    QTreeView *m_tree = nullptr;
+    QComboBox *m_sideSelector = nullptr;
 
-    QString m_archivePath; // The archive shown.
-    QString m_password;    // Its password, once known.
-    QString m_pendingPath; // The archive being listed.
-    QString m_pendingPassword;
-    QString m_sevenZip;
+    core::NavigationHistory m_history;
+    std::optional<PendingListing> m_pending;
+    int m_generation = 0;
+    ListedArchive m_listed;
+    QString m_password; // Of the archive shown, once known.
+    QString m_pendingSelect; // Name to select once the disk folder loads.
 
     QAction *m_openAction = nullptr;
     QAction *m_testAction = nullptr;
     QAction *m_extractAction = nullptr;
     QAction *m_extractSelectedAction = nullptr;
+    QAction *m_backAction = nullptr;
+    QAction *m_forwardAction = nullptr;
+    QAction *m_upAction = nullptr;
+    QAction *m_flatAction = nullptr;
+    QAction *m_browsePackagesAction = nullptr;
 };
 
 } // namespace ceazip::app
