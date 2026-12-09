@@ -16,9 +16,9 @@
 
 namespace ceazip::app {
 
-bool importPeaZipSettingsOnce(core::Settings &settings, const QString &peazipConfPath)
+bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPath)
 {
-    if (peazipConfPath.isEmpty() || !settings.isNew())
+    if (peazipConfPath.isEmpty() || settings.importVersion() >= core::Settings::kImportVersion)
         return false;
     const core::PeaZipConfData data = core::readPeaZipConf(peazipConfPath);
     if (data.stop == core::PeaZipConfData::Stop::CannotRead)

@@ -31,7 +31,7 @@ int main(int argc, char *argv[])
 
     ceazip::core::Settings settings;
     const bool imported =
-        ceazip::app::importPeaZipSettingsOnce(settings, ceazip::core::findPeaZipConf());
+        ceazip::app::importPeaZipSettings(settings, ceazip::core::findPeaZipConf());
 
     // Installed before any window exists, so every tr() text is translated.
     const std::unique_ptr<ceazip::app::PeaZipTranslator> translator =

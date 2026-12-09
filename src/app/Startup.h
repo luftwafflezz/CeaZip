@@ -18,11 +18,12 @@ namespace ceazip::app {
 
 class PeaZipTranslator;
 
-// Imports a PeaZip conf.txt into settings when CeaZip has no settings of
-// its own yet (its first start). Nothing happens when peazipConfPath is
-// empty or cannot be read; the import is tried again on the next start.
-// Returns true when it imported.
-bool importPeaZipSettingsOnce(core::Settings &settings, const QString &peazipConfPath);
+// Imports a PeaZip conf.txt into settings: everything on CeaZip's first
+// start, and on later starts the settings CeaZip has learnt to import since
+// (see core::Settings::importVersion()), keeping values already set.
+// Nothing happens when peazipConfPath is empty or cannot be read; the
+// import is tried again on the next start. Returns true when it imported.
+bool importPeaZipSettings(core::Settings &settings, const QString &peazipConfPath);
 
 // A translator for a language file, looked for in folders in order (see
 // core::languageFolders()). Returns nothing for the built-in English
