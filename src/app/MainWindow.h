@@ -6,6 +6,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QStringList>
 
 class QAction;
 class QMenu;
@@ -22,6 +23,10 @@ struct TaskResult;
 } // namespace ceazip::launcher
 
 namespace ceazip::app {
+
+// Name filters for the Open dialog: archives CeaZip opens with 7-Zip
+// first, then all files.
+QStringList openArchiveFilters();
 
 class ArchiveModel;
 

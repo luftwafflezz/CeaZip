@@ -75,7 +75,7 @@ Build: CMake, Qt 6 (Core, Gui, Widgets, Concurrent, Test), C++20.
 
 | PeaZip unit | Becomes | Notes |
 |---|---|---|
-| `list_utils.pas` (202 routines) | `core/FileTypes`, `core/PathUtils`, `core/StringUtils` | Extension-to-format table (`testext`), path helpers, list import/export. Much string and path code reduces to `QString`, `QFileInfo` and `QDir`. |
+| `list_utils.pas` (202 routines) | `core/FileTypes`, `core/PathUtils`, `core/StringUtils` | Extension-to-format table (`testext`), path helpers, list import/export. Much string and path code reduces to `QString`, `QFileInfo` and `QDir`. The `testext` table is generated into `core/FileTypeTable` by `tools/peazip/`; `testext`, `testinput` and the browse-or-open rule are in `core/FileTypes`. |
 | `ansiutf8_utils.pas` | mostly dropped | UTF-8/ANSI file wrappers. `QString` and `QFile` make them unnecessary; keep only the Windows console code page conversion, in `platform/`. |
 | `rfs_utils.pas` | `pea/SplitJoinUtils` | Raw file split/join helpers. |
 | `pea_utils.pas` (117 routines) | `pea/PeaHeaders`, `pea/PeaAlgorithms`, `pea/Entropy`, `app/ThemeColors` | PEA header build and parse, algorithm codes, keyfile and salt generation, plus a few theming helpers that belong in `app/`. |
@@ -150,8 +150,9 @@ maps LCL controls to Qt widgets as a starting point.
    template, `LICENSES/` layout.
 2. **Core logic with tests.** `list_utils`, `rfs_utils`, settings and
    language file parsing. Test each against PeaZip's behaviour on the same
-   inputs. (Settings and language files: done. `list_utils` and
-   `rfs_utils`: remaining.)
+   inputs. (Settings and language files, and the file type table of
+   `list_utils`: done. The rest of `list_utils` is translated as the
+   browser needs it; `rfs_utils` with the file tools in step 6.)
 3. **First usable build.** `TaskRunner` plus the 7-Zip command builder and
    listing parser; a minimal window that opens an archive, lists it, tests it
    and extracts it.
