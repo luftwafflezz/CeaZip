@@ -282,6 +282,49 @@ private slots:
         QCOMPARE(readFile(out + QStringLiteral("/locked/b.txt")), QByteArray("world\n"));
     }
 
+    void wrongContentsPasswordIsNotKept()
+    {
+        // Review finding: a mistyped Extract password was cached with the
+        // listing and reused after leaving and re-opening the archive.
+        const QString archive = m_tmp.filePath(QStringLiteral("locked.zip"));
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("wrong"));
+            dialog->accept();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-wrong"));
+        QDir().mkpath(out);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(asked, 1);
+
+        // Leave and come back: the listing is reused, the password is not.
+        m_window->goUp();
+        QTRY_VERIFY(!m_window->location().isInArchive());
+        m_window->goBack();
+        QTRY_COMPARE(m_window->archivePath(), archive);
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_COMPARE(asked, 2);
+
+        // Opening it again from the Open dialog asks again too.
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->archivePath(), archive);
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->reject();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_COMPARE(asked, 3);
+    }
+
     void passwordFromOpeningIsReusedForExtracting()
     {
         int asked = 0;

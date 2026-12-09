@@ -57,6 +57,9 @@ public:
     void showFolder(const QString &folder);
     // Shows every listed item with its full path: PeaZip's flat view.
     void showFlat();
+    // Moves to folder: in browse view, as showFolder(); in flat view, the
+    // rows stay as they are (every item) and only folder() changes.
+    void setFolder(const QString &folder);
     bool isFlat() const { return m_flat; }
     // The folder shown by showFolder(); kept while flat.
     QString folder() const { return m_folder; }

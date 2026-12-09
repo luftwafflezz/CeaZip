@@ -45,14 +45,19 @@ void ArchiveModel::showFolder(const QString &folder)
     endResetModel();
 }
 
+void ArchiveModel::setFolder(const QString &folder)
+{
+    if (m_flat)
+        m_folder = folder;
+    else
+        showFolder(folder);
+}
+
 void ArchiveModel::showFlat()
 {
     beginResetModel();
     m_flat = true;
-    m_rows.clear();
-    m_rows.reserve(m_tree.listedCount());
-    for (int i = 0; i < m_tree.listedCount(); ++i)
-        m_rows << i;
+    m_rows = m_tree.listedItems();
     endResetModel();
 }
 

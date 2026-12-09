@@ -99,6 +99,19 @@ private slots:
         QCOMPARE(childPaths(tree, "dir"), QStringList{"dir/a.txt"});
     }
 
+    void dotEntryIsDropped()
+    {
+        // tar cf x.tar . lists the archive's own root as ".".
+        const ArchiveTree tree(listingOf({{".", true}, {"./a.txt", false}, {"./d", true},
+                                          {"./d/b.txt", false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"./a.txt", "./d"}));
+        QVERIFY(!tree.contains("."));
+        // The flat view lists every item but ".".
+        QCOMPARE(tree.listedItems().size(), 3);
+        for (int index : tree.listedItems())
+            QVERIFY(tree.items().at(index).path != QStringLiteral("."));
+    }
+
     void emptyArchive()
     {
         const ArchiveTree tree(listingOf({}));
@@ -118,6 +131,8 @@ private slots:
         QTest::newRow("dot slash") << "./a" << "a";
         QTest::newRow("trailing slash") << "a/b/" << "a/b";
         QTest::newRow("root") << "/" << "";
+        QTest::newRow("dot") << "." << "";
+        QTest::newRow("dot slash") << "./" << "";
     }
 
     void normalized()

@@ -201,6 +201,23 @@ private slots:
         QCOMPARE(model.rowCount(), 2);
     }
 
+    void setFolderInFlatViewKeepsRows()
+    {
+        ArchiveModel model;
+        model.setListing(fixtureListing());
+        model.showFlat();
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        model.setFolder(QStringLiteral("dir"));
+        QCOMPARE(reset.size(), 0);
+        QVERIFY(model.isFlat());
+        QCOMPARE(model.folder(), QStringLiteral("dir"));
+        QCOMPARE(model.rowCount(), 3);
+        // In browse view it shows the folder.
+        model.showFolder(QString());
+        model.setFolder(QStringLiteral("dir"));
+        QCOMPARE(column(model, Qt::DisplayRole), QStringList{"a.txt"});
+    }
+
     void syntheticFoldersAreFolders()
     {
         // sampleListing records no "Docs" folder, only Docs/b.txt.

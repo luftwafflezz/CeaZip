@@ -146,7 +146,12 @@ MainWindow::~MainWindow() = default;
 
 void MainWindow::openArchive(const QString &path)
 {
-    go(core::archiveLocation(QFileInfo(path).absoluteFilePath()), Move::Visit);
+    const QString archive = QFileInfo(path).absoluteFilePath();
+    // Opening an archive again forgets a contents password typed since it
+    // was listed: that one was never checked.
+    if (m_listed.path == archive)
+        m_password = m_listed.password;
+    go(core::archiveLocation(archive), Move::Visit);
 }
 
 void MainWindow::navigate(const core::Location &location)
@@ -217,7 +222,10 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
                 refuse(tr("%1 was not found.").arg(core::addressText(target)));
                 return;
             }
-            m_password = m_listed.password;
+            // Entering from outside: only the password the listing checked.
+            // Moving inside keeps one typed for Extract or Test.
+            if (!shown)
+                m_password = m_listed.password;
             showArchiveFolder(target, select);
             commit(target, move);
             return;
@@ -331,9 +339,14 @@ void MainWindow::showArchiveFolder(const core::Location &target, const QString &
     if (!m_watcher->directories().isEmpty())
         m_watcher->removePaths(m_watcher->directories());
     m_pendingSelect.clear();
-    m_model->showFolder(target.folder);
-    if (m_settings.archiveView() == core::ArchiveView::Flat)
-        m_model->showFlat();
+    if (m_settings.archiveView() == core::ArchiveView::Flat) {
+        // Flat rows are the same in every folder: no rebuild when moving.
+        if (!m_model->isFlat())
+            m_model->showFlat();
+        m_model->setFolder(target.folder);
+    } else {
+        m_model->showFolder(target.folder);
+    }
     setWindowTitle(QStringLiteral("%1 - %2").arg(QFileInfo(target.archive).fileName(),
                                                  core::applicationName()));
     showListingStatus(m_model->listing());
@@ -434,8 +447,13 @@ void MainWindow::startListing()
             [this, runner, generation](const launcher::TaskResult &result) {
                 runner->deleteLater();
                 // A listing cancelled by moving elsewhere: ignore it.
-                if (m_pending && m_pending->generation == generation)
-                    onListed(result);
+                if (!m_pending || m_pending->generation != generation)
+                    return;
+                // Finished, and deleted once the event loop runs: possibly
+                // inside the password prompt onListed() opens, so nothing
+                // may stop it after this.
+                m_pending->runner = nullptr;
+                onListed(result);
             });
     const QString archive = m_pending->target.archive;
     statusBar()->showMessage(tr("Reading %1...").arg(QFileInfo(archive).fileName()));
@@ -566,12 +584,10 @@ bool MainWindow::ensureContentsPassword()
 {
     if (!m_model->listing().encrypted || !m_password.isEmpty())
         return true;
-    if (!askPassword(tr("%1 has encrypted contents. Enter its password:")
-                         .arg(QFileInfo(archivePath()).fileName()),
-                     &m_password))
-        return false;
-    m_listed.password = m_password;
-    return true;
+    // Not kept with the listing: nothing checks it before the task runs.
+    return askPassword(tr("%1 has encrypted contents. Enter its password:")
+                           .arg(QFileInfo(archivePath()).fileName()),
+                       &m_password);
 }
 
 QString MainWindow::sevenZipProgram()

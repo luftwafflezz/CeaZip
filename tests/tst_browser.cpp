@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QProcess>
+#include <QSignalSpy>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -287,6 +288,44 @@ private slots:
         QTRY_VERIFY(!m_window->isReading());
         QCOMPARE(m_window->location(), diskLocation(m_home));
         QCOMPARE(m_address->text(), m_home);
+    }
+
+    void navigatingWhilePasswordPromptIsOpen()
+    {
+        // Review finding: the finished listing's runner was deleted while
+        // the prompt was open, and moving elsewhere then stopped it again.
+        bool asked = false;
+        whenShown<QInputDialog>([this, &asked](QInputDialog *dialog) {
+            asked = true;
+            QTest::qWait(100); // let deferred deletes run in the dialog's loop
+            m_window->goUp();
+            dialog->reject();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_VERIFY(asked);
+        QTRY_COMPARE(m_window->location(), diskLocation(m_tmp.path()));
+        QVERIFY(!m_window->isReading());
+    }
+
+    void flatViewMovesWithoutRebuildingTheList()
+    {
+        // Review finding: in flat view every move rebuilt (and re-sorted)
+        // the whole list, though its rows do not change.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        action("flatView")->trigger();
+        QCOMPARE(names().size(), 4);
+        QSignalSpy resets(m_view->model(), &QAbstractItemModel::modelReset);
+        m_window->navigate(archiveLocation(home("plain.7z"), "dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), "dir"));
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QCOMPARE(resets.size(), 0);
+        QCOMPARE(names().size(), 4);
+        // Back to browsing shows the folder of the location.
+        m_window->navigate(archiveLocation(home("plain.7z"), "dir"));
+        action("flatView")->trigger();
+        QCOMPARE(sortedNames(), (QStringList{"a.txt", "c d.txt"}));
     }
 
     void navigatingAwayCancelsReading()

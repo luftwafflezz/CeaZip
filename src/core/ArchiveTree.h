@@ -43,6 +43,9 @@ public:
     const QList<ArchiveEntry> &items() const { return m_items; }
     // How many of items() come from the listing.
     int listedCount() const { return m_listedCount; }
+    // Indexes of the listed items the flat view shows: all but entries for
+    // the archive's root itself (".").
+    const QList<int> &listedItems() const { return m_listedItems; }
 
     // Indexes into items() of the items directly inside folder ("" is the
     // root; folder is a normalized path).
@@ -58,6 +61,7 @@ private:
 
     QList<ArchiveEntry> m_items;
     int m_listedCount = 0;
+    QList<int> m_listedItems;
     QHash<QString, int> m_folders;             // Folder path -> its item.
     QHash<QString, QList<int>> m_children;      // Folder path -> its items.
 };

@@ -48,6 +48,7 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         const QString &key = keys.at(i);
         if (key.isEmpty())
             continue;
+        m_listedItems.append(i);
         if (m_items.at(i).isFolder && m_folders.value(key) != i)
             continue; // A folder listed again.
         const QString parent = parentOf(key);
@@ -90,6 +91,9 @@ QString ArchiveTree::normalized(const QString &path)
     }
     while (key.endsWith(QLatin1Char('/')))
         key.chop(1);
+    // The archive's own root, as tar lists it.
+    if (key == QLatin1Char('.'))
+        return QString();
     return key.toString();
 }
 
