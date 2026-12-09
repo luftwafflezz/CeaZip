@@ -30,7 +30,8 @@
 namespace ceazip::core {
 
 // The types 7-Zip writes.
-enum class ArchiveType { SevenZip, Zip, Tar, Gzip, Bzip2, Xz, Wim };
+// Zstd and Brotli are written by their own programs (core/backends/StreamCommand).
+enum class ArchiveType { SevenZip, Zip, Tar, Gzip, Bzip2, Xz, Wim, Zstd, Brotli };
 
 // PeaZip's six compression levels.
 enum class CompressionLevel { Store, Fastest, Fast, Normal, Maximum, Ultra };

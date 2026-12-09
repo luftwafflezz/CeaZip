@@ -11,6 +11,7 @@
 
 #include "core/CommandScript.h"
 #include "core/Settings.h"
+#include "core/backends/StreamCommand.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -43,7 +44,7 @@ using core::CompressionLevel;
 // In the order shown.
 constexpr ArchiveType kTypes[] = {ArchiveType::SevenZip, ArchiveType::Zip,   ArchiveType::Tar,
                                   ArchiveType::Gzip,     ArchiveType::Bzip2, ArchiveType::Xz,
-                                  ArchiveType::Wim};
+                                  ArchiveType::Wim,      ArchiveType::Zstd,  ArchiveType::Brotli};
 constexpr CompressionLevel kLevels[] = {CompressionLevel::Store,   CompressionLevel::Fastest,
                                         CompressionLevel::Fast,    CompressionLevel::Normal,
                                         CompressionLevel::Maximum, CompressionLevel::Ultra};
@@ -65,6 +66,10 @@ QString typeName(ArchiveType type)
         return QStringLiteral("xz");
     case ArchiveType::Wim:
         return QStringLiteral("wim");
+    case ArchiveType::Zstd:
+        return QStringLiteral("zstd");
+    case ArchiveType::Brotli:
+        return QStringLiteral("brotli");
     }
     return QString();
 }
@@ -284,7 +289,9 @@ void CreateArchiveDialog::updateEnabled()
     m_confirmPassword->setEnabled(encrypt || !m_confirmPassword->text().isEmpty());
     m_encryptNames->setEnabled(t == ArchiveType::SevenZip);
     m_zipAes->setEnabled(t == ArchiveType::Zip);
-    const bool custom = m_split->currentIndex() == kCustomSplit;
+    // zstd and brotli write no volumes.
+    m_split->setEnabled(!core::streamToolForType(t));
+    const bool custom = m_split->isEnabled() && m_split->currentIndex() == kCustomSplit;
     m_volumeSize->setEnabled(custom);
     m_volumeUnit->setEnabled(custom);
 }
@@ -293,7 +300,7 @@ QString CreateArchiveDialog::archivePath() const
 {
     const QString name = m_folder->text() + QLatin1Char('/')
         + core::withoutArchiveExtension(m_name->text(), type()) + core::archiveExtension(type());
-    return core::uniqueArchivePath(QDir::cleanPath(name), m_split->currentIndex() != kNoSplit,
+    return core::uniqueArchivePath(QDir::cleanPath(name), options().volumeSize > 0,
                                    [](const QString &path) { return QFileInfo::exists(path); });
 }
 
@@ -307,7 +314,9 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.encrypt = core::canEncrypt(options.type) && !m_password->text().isEmpty();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
-    if (m_split->currentIndex() == kCustomSplit)
+    if (core::streamToolForType(options.type))
+        options.volumeSize = 0; // zstd and brotli write no volumes.
+    else if (m_split->currentIndex() == kCustomSplit)
         options.volumeSize = m_volumeSize->value() * m_volumeUnit->currentData().toLongLong();
     else if (m_split->currentIndex() > kCustomSplit)
         options.volumeSize = m_split->currentData().toLongLong();
@@ -368,8 +377,9 @@ void CreateArchiveDialog::updateCommand()
 {
     if (!m_command)
         return;
-    m_command->setPlainText(core::commandLine(
-        m_program, core::sevenZipAddArguments(archivePath(), m_inputs, options())));
+    const core::CreateCommand command =
+        core::createArchiveCommand(m_program, archivePath(), m_inputs, options());
+    m_command->setPlainText(core::commandLine(command.program, command.arguments));
 }
 
 bool CreateArchiveDialog::saveScript(const QString &path) const
@@ -384,10 +394,10 @@ bool CreateArchiveDialog::saveScript(const QString &path) const
     QStringList guarded{archive};
     if (options().volumeSize > 0)
         guarded << archive + QStringLiteral(".001");
+    const core::CreateCommand command =
+        core::createArchiveCommand(m_program, archive, m_inputs, options());
     const QByteArray script =
-        core::commandScript(m_program, core::sevenZipAddArguments(archive, m_inputs, options()),
-                            guarded)
-            .toUtf8();
+        core::commandScript(command.program, command.arguments, guarded).toUtf8();
     // Whole or not at all: never a cut-off script.
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(script) != script.size())

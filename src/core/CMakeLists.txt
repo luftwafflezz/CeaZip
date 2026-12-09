@@ -45,6 +45,8 @@ add_library(ceazip_core STATIC
     backends/SevenZipCommand.cpp
     backends/SevenZipAddCommand.h
     backends/SevenZipAddCommand.cpp
+    backends/StreamCommand.h
+    backends/StreamCommand.cpp
     backends/SevenZipListParser.h
     backends/SevenZipListParser.cpp
     backends/SevenZipLocator.h

@@ -310,7 +310,7 @@ const QString kCreateLevel = QStringLiteral("create/level");
 const QString kCreateMethod = QStringLiteral("create/method");
 
 // Stored by name, so the file stays readable and survives reordering.
-constexpr std::array<std::pair<ArchiveType, std::string_view>, 7> kTypeNames{{
+constexpr std::array<std::pair<ArchiveType, std::string_view>, 9> kTypeNames{{
     {ArchiveType::SevenZip, "7z"},
     {ArchiveType::Zip, "zip"},
     {ArchiveType::Tar, "tar"},
@@ -318,6 +318,8 @@ constexpr std::array<std::pair<ArchiveType, std::string_view>, 7> kTypeNames{{
     {ArchiveType::Bzip2, "bzip2"},
     {ArchiveType::Xz, "xz"},
     {ArchiveType::Wim, "wim"},
+    {ArchiveType::Zstd, "zstd"},
+    {ArchiveType::Brotli, "brotli"},
 }};
 constexpr std::array<std::pair<CompressionLevel, std::string_view>, 6> kLevelNames{{
     {CompressionLevel::Store, "store"},

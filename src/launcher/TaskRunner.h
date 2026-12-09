@@ -45,6 +45,10 @@ public:
     // Starts program with arguments, writes input to its standard input
     // and closes it. Only one task runs at a time; starting while running
     // does nothing and returns false.
+    // Whether exit codes are 7-Zip's (1 a warning; the default), or any
+    // other than 0 is a failure (zstd, brotli).
+    void setSevenZipExitCodes(bool sevenZip) { m_sevenZipCodes = sevenZip; }
+
     bool start(const QString &program, const QStringList &arguments,
                const QByteArray &input = QByteArray());
 
@@ -74,6 +78,7 @@ private:
     QString m_output;
     QString m_errorOutput;
     QString m_program;
+    bool m_sevenZipCodes = true;
     int m_progress = -1;
     bool m_stopRequested = false;
     bool m_finished = true;

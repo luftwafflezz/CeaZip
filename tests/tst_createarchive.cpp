@@ -25,6 +25,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeView>
@@ -183,6 +184,36 @@ private slots:
         listed.sort();
         QCOMPARE(contents, listed);
         // The new archive is selected.
+        QTRY_COMPARE(currentName(), archive);
+    }
+
+    void createsStreamArchives_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("archive");
+        QTest::newRow("zstd") << "zstd" << "notes.txt.zst";
+        QTest::newRow("brotli") << "brotli" << "notes.txt.br";
+    }
+
+    void createsStreamArchives()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, archive);
+        const QString program = QStandardPaths::findExecutable(type);
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL(qPrintable(type + QStringLiteral(" is not installed")));
+            QSKIP("not installed");
+        }
+        select({QStringLiteral("notes.txt")});
+        createWith([&type](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(type);
+        });
+        QProcess process;
+        process.start(program, {QStringLiteral("-d"), QStringLiteral("-c"), path(archive)});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+        QCOMPARE(process.readAllStandardOutput(), QByteArray("notes\n"));
         QTRY_COMPARE(currentName(), archive);
     }
 

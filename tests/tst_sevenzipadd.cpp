@@ -283,6 +283,8 @@ private slots:
         QTest::newRow("bzip2") << ArchiveType::Bzip2 << ".bz2";
         QTest::newRow("xz") << ArchiveType::Xz << ".xz";
         QTest::newRow("wim") << ArchiveType::Wim << ".wim";
+        QTest::newRow("zstd") << ArchiveType::Zstd << ".zst";
+        QTest::newRow("brotli") << ArchiveType::Brotli << ".br";
     }
 
     void extensions()
@@ -297,6 +299,10 @@ private slots:
         QVERIFY(takesSingleFile(ArchiveType::Gzip));
         QVERIFY(takesSingleFile(ArchiveType::Bzip2));
         QVERIFY(takesSingleFile(ArchiveType::Xz));
+        QVERIFY(takesSingleFile(ArchiveType::Zstd));
+        QVERIFY(takesSingleFile(ArchiveType::Brotli));
+        QVERIFY(!canEncrypt(ArchiveType::Zstd));
+        QVERIFY(sevenZipMethods(ArchiveType::Brotli).isEmpty());
         QVERIFY(!takesSingleFile(ArchiveType::SevenZip));
         QVERIFY(!takesSingleFile(ArchiveType::Tar));
     }

@@ -203,6 +203,28 @@ private slots:
         QVERIFY(dialog.options().volumeSize >= 1024);
     }
 
+    void streamTypes()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QComboBox>(dialog, "split")->setCurrentText(QStringLiteral("CD 700 MB"));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zstd"));
+        QCOMPARE(dialog.archivePath(), path("notes.txt.zst"));
+        // One file, no method, password or volumes.
+        QVERIFY(!child<QComboBox>(dialog, "method")->isEnabled());
+        QVERIFY(!child<QLineEdit>(dialog, "password")->isEnabled());
+        QVERIFY(!child<QComboBox>(dialog, "split")->isEnabled());
+        QCOMPARE(dialog.options().volumeSize, 0);
+        QCOMPARE(dialog.problem(), QString());
+        const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.section(QLatin1Char(' '), 0, 0).endsWith(QStringLiteral("zstd")),
+                 qPrintable(command));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("brotli"));
+        QCOMPARE(dialog.archivePath(), path("notes.txt.br"));
+        app::CreateArchiveDialog several({path("notes.txt"), path("b.txt")}, *m_settings);
+        child<QComboBox>(several, "type")->setCurrentText(QStringLiteral("zstd"));
+        QVERIFY(!several.problem().isEmpty());
+    }
+
     void showsTheCommand()
     {
         app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);

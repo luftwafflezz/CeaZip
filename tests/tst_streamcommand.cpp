@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: tests for zstd and brotli commands (core/backends/StreamCommand)
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#include "core/backends/StreamCommand.h"
+
+#include <QSet>
+#include <QTest>
+
+using namespace ceazip::core;
+
+Q_DECLARE_METATYPE(ceazip::core::CompressionLevel)
+
+class TestStreamCommand : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void zstdCompress()
+    {
+        QCOMPARE(streamCompressArguments(StreamTool::Zstd, QStringLiteral("/h/a b"),
+                                         QStringLiteral("/h/a b.zst"), CompressionLevel::Normal),
+                 (QStringList{"-T0", "-q", "-3", "-o", "/h/a b.zst", "--", "/h/a b"}));
+    }
+
+    void zstdLevels_data()
+    {
+        QTest::addColumn<CompressionLevel>("level");
+        QTest::addColumn<QStringList>("switches");
+        // PeaZip's levels for Zstd (setarchivecomplevel); no level stores.
+        QTest::newRow("store") << CompressionLevel::Store << QStringList{"-1"};
+        QTest::newRow("fastest") << CompressionLevel::Fastest << QStringList{"-1"};
+        QTest::newRow("fast") << CompressionLevel::Fast << QStringList{"-2"};
+        QTest::newRow("normal") << CompressionLevel::Normal << QStringList{"-3"};
+        QTest::newRow("maximum") << CompressionLevel::Maximum << QStringList{"-11"};
+        QTest::newRow("ultra") << CompressionLevel::Ultra << QStringList{"--ultra", "-22"};
+    }
+
+    void zstdLevels()
+    {
+        QFETCH(CompressionLevel, level);
+        QFETCH(QStringList, switches);
+        const QStringList args = streamCompressArguments(StreamTool::Zstd, QStringLiteral("i"),
+                                                         QStringLiteral("o"), level);
+        QCOMPARE(args.mid(2, switches.size()), switches);
+    }
+
+    void brotliCompress()
+    {
+        QCOMPARE(streamCompressArguments(StreamTool::Brotli, QStringLiteral("/h/x"),
+                                         QStringLiteral("/h/x.br"), CompressionLevel::Ultra),
+                 (QStringList{"-q", "11", "-o", "/h/x.br", "--", "/h/x"}));
+        QCOMPARE(streamCompressArguments(StreamTool::Brotli, QStringLiteral("i"), QStringLiteral("o"),
+                                         CompressionLevel::Fast)
+                     .mid(0, 2),
+                 (QStringList{"-q", "1"}));
+    }
+
+    void extractAndTest()
+    {
+        QCOMPARE(streamExtractArguments(StreamTool::Zstd, QStringLiteral("/h/-a.zst"),
+                                        QStringLiteral("/o/-a")),
+                 (QStringList{"-d", "-q", "--long=31", "-o", "/o/-a", "--", "/h/-a.zst"}));
+        QCOMPARE(streamTestArguments(StreamTool::Zstd, QStringLiteral("/h/a.zst")),
+                 (QStringList{"-t", "-q", "--long=31", "--", "/h/a.zst"}));
+        QCOMPARE(streamExtractArguments(StreamTool::Brotli, QStringLiteral("/h/a.br"),
+                                        QStringLiteral("/o/a")),
+                 (QStringList{"-d", "-o", "/o/a", "--", "/h/a.br"}));
+        QCOMPARE(streamTestArguments(StreamTool::Brotli, QStringLiteral("/h/a.br")),
+                 (QStringList{"-t", "--", "/h/a.br"}));
+    }
+
+    void freeNames()
+    {
+        // As 7-Zip's -aou and -aot name them: "_1" before the extension.
+        const QSet<QString> taken{"/o/a.txt", "/o/a_1.txt", "/o/b"};
+        auto exists = [&taken](const QString &path) { return taken.contains(path); };
+        QCOMPARE(freeNumberedPath(QStringLiteral("/o/a.txt"), exists), QStringLiteral("/o/a_2.txt"));
+        QCOMPARE(freeNumberedPath(QStringLiteral("/o/b"), exists), QStringLiteral("/o/b_1"));
+        QCOMPARE(freeNumberedPath(QStringLiteral("/o/c.tar"), exists), QStringLiteral("/o/c_1.tar"));
+        QCOMPARE(freeNumberedPath(QStringLiteral("/o/.hidden"), exists), QStringLiteral("/o/.hidden_1"));
+    }
+
+    void createCommands()
+    {
+        SevenZipAddOptions options;
+        options.type = ArchiveType::Zstd;
+        options.level = CompressionLevel::Maximum;
+        const CreateCommand zstd =
+            createArchiveCommand(QStringLiteral("/usr/bin/7z"), QStringLiteral("/h/a.txt.zst"),
+                                 {QStringLiteral("/h/a.txt")}, options);
+        QCOMPARE(zstd.program.section(QLatin1Char('/'), -1), QStringLiteral("zstd"));
+        QCOMPARE(zstd.arguments, (QStringList{"-T0", "-q", "-11", "-o", "/h/a.txt.zst", "--", "/h/a.txt"}));
+        options.type = ArchiveType::Brotli;
+        QCOMPARE(createArchiveCommand(QStringLiteral("7z"), QStringLiteral("o.br"), {QStringLiteral("i")},
+                                      options)
+                     .program.section(QLatin1Char('/'), -1),
+                 QStringLiteral("brotli"));
+        options.type = ArchiveType::Zip;
+        const CreateCommand zip = createArchiveCommand(QStringLiteral("/usr/bin/7z"),
+                                                       QStringLiteral("/h/a.zip"), {QStringLiteral("/h/a")}, options);
+        QCOMPARE(zip.program, QStringLiteral("/usr/bin/7z"));
+        QCOMPARE(zip.arguments, sevenZipAddArguments(QStringLiteral("/h/a.zip"), {QStringLiteral("/h/a")}, options));
+        QCOMPARE(streamToolForType(ArchiveType::Zstd), std::optional(StreamTool::Zstd));
+        QCOMPARE(streamToolForType(ArchiveType::Xz), std::nullopt);
+    }
+
+    void tools()
+    {
+        QCOMPARE(streamToolFor(QStringLiteral("/h/a.zst")), std::optional(StreamTool::Zstd));
+        QCOMPARE(streamToolFor(QStringLiteral("/h/a.tzst")), std::optional(StreamTool::Zstd));
+        QCOMPARE(streamToolFor(QStringLiteral("/h/a.BR")), std::optional(StreamTool::Brotli));
+        QCOMPARE(streamToolFor(QStringLiteral("/h/a.7z")), std::nullopt);
+        QCOMPARE(streamToolName(StreamTool::Zstd), QStringLiteral("zstd"));
+        QCOMPARE(streamToolName(StreamTool::Brotli), QStringLiteral("brotli"));
+    }
+
+    void listing()
+    {
+        const ArchiveListing listing = streamListing(QStringLiteral("/h/notes.txt.zst"));
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.entries.size(), 1);
+        QCOMPARE(listing.entries.first().path, QStringLiteral("notes.txt"));
+        QVERIFY(!listing.entries.first().isFolder);
+        QCOMPARE(listing.fileCount, 1);
+        QCOMPARE(listing.type, QStringLiteral("zstd"));
+        QCOMPARE(streamListing(QStringLiteral("/h/x.tzst")).entries.first().path, QStringLiteral("x.tar"));
+        QCOMPARE(streamListing(QStringLiteral("/h/page.html.br")).type, QStringLiteral("brotli"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestStreamCommand)
+#include "tst_streamcommand.moc"

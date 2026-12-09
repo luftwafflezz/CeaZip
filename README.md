@@ -78,7 +78,7 @@ browses folders and archives in one list:
   instead of one folder at a time. Extract, Extract selected and Test act
   on the archive shown.
 - *Add to archive* (Ctrl+N) creates an archive from the files and
-  folders selected: 7z, zip, tar, gzip, bzip2, xz or wim, with a
+  folders selected: 7z, zip, tar, gzip, bzip2, xz, wim, zstd or brotli, with a
   compression level and method, a password (and, for 7z, encrypted file
   names), and splitting into volumes. An existing archive is never added
   to: the new one gets a free name (`notes - 1.7z`). The dialog shows the
@@ -88,7 +88,9 @@ browses folders and archives in one list:
   named presets of its options (never the password).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
-  Archives that need a program other than 7-Zip (PEA, ZPAQ, FreeArc...)
+  zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,
+  extracted and created with the `zstd` and `brotli` programs, when
+  installed. Archives that need another program (PEA, ZPAQ, FreeArc...)
   cannot be opened yet.
 
 ### Settings and languages
