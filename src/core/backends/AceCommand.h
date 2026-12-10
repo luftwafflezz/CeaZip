@@ -32,13 +32,15 @@ QStringList aceTestArguments(const QString &archive);
 // extraction PeaZip uses).
 QStringList aceExtractArguments(const QString &archive, const QString &outputDirectory);
 
-// The archive's items, read from its headers. PeaZip lists with "unace l",
+// The archive's items, read from its headers; invalid for archives split
+// into volumes, and for headers unace could read otherwise. PeaZip lists with "unace l",
 // whose 2.5 version stops with a buffer overflow on names past about 75
 // characters, and pads names so trailing spaces are lost.
 ArchiveListing readAceListing(const QString &archive);
 
 // Paths unace would write outside the folder it extracts to: with a ".."
-// part, or absolute (unace writes those at that path).
+// part, absolute (unace writes those at that path), or starting with a
+// drive ("C:name", written beside the archive).
 QStringList unsafeAcePaths(const QList<ArchiveEntry> &entries);
 
 } // namespace ceazip::core

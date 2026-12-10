@@ -15,7 +15,8 @@ namespace ceazip::core {
 // Moves what is inside from into to (made if missing), folders merging
 // with folders, and other clashes settled by policy as 7-Zip's -ao
 // switches settle them. from is removed once empty. Returns the paths in
-// to that could not be written; what was not moved stays in from.
+// to that could not be written, or from itself when something else stayed
+// there (a name that is not UTF-8); what was not moved stays in from.
 QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy policy);
 
 } // namespace ceazip::core

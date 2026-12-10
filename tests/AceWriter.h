@@ -17,7 +17,9 @@ struct AceItem
     QByteArray name;   // As stored, "\" between folders.
     QByteArray data;   // Contents of a file.
     bool folder = false;
-    quint16 flags = 0x0001; // ADDSIZE; 0x4000 marks a password.
+    // 0x0001 ADDSIZE (the data follows), 0x0004 64-bit sizes, 0x1000 and
+    // 0x2000 continued from or in another volume, 0x4000 a password.
+    quint16 flags = 0x0001;
 };
 
 class AceWriter
@@ -47,11 +49,11 @@ public:
         return out + body;
     }
 
-    static QByteArray mainHeader()
+    static QByteArray mainHeader(quint16 flags = 0)
     {
         QByteArray body;
         body.append(char(0));       // Type: main.
-        append16(body, 0);          // Flags.
+        append16(body, flags);      // 0x0800: one of several volumes.
         body.append("**ACE**", 7);
         body.append(char(20));      // Version to extract.
         body.append(char(20));      // Version created.
@@ -65,7 +67,7 @@ public:
     static QByteArray fileHeader(const AceItem &item)
     {
         QByteArray body;
-        body.append(char(1)); // Type: file, 32-bit sizes.
+        body.append(char(1)); // Type: file.
         append16(body, item.flags);
         append32(body, quint32(item.data.size())); // Packed.
         append32(body, quint32(item.data.size())); // Original.
@@ -81,9 +83,9 @@ public:
         return block(body) + item.data;
     }
 
-    static QByteArray archive(const QList<AceItem> &items)
+    static QByteArray archive(const QList<AceItem> &items, quint16 mainFlags = 0)
     {
-        QByteArray out = mainHeader();
+        QByteArray out = mainHeader(mainFlags);
         for (const AceItem &item : items)
             out += fileHeader(item);
         return out;

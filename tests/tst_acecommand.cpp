@@ -113,6 +113,49 @@ private slots:
         QCOMPARE(listing.entries.first().path, QStringLiteral("after.txt"));
     }
 
+    void headersInsideData()
+    {
+        // unace skips a file's data only when ADDSIZE says it follows:
+        // without it, "data" holding a header is read as one, unlisted.
+        const QByteArray hidden = AceWriter::fileHeader({"..\\..\\EVIL", "evil\n"});
+        AceItem cover{"cover.txt", hidden};
+        cover.flags = 0;
+        const ArchiveListing listing = readAceListing(write(AceWriter::mainHeader()
+                                                            + AceWriter::fileHeader(cover)));
+        QVERIFY(!listing.valid);
+        // Nothing follows an empty file either way.
+        AceItem empty{"empty.txt", {}};
+        empty.flags = 0;
+        QVERIFY(readAceListing(write(AceWriter::archive({empty, {"next.txt", "n"}}))).valid);
+    }
+
+    void sizesAsUnaceReadsThem()
+    {
+        // unace takes 64-bit sizes from flag 0x0004; a header whose type
+        // says otherwise is read differently by the two.
+        AceItem wide{"a.txt", "a"};
+        wide.flags |= 0x0004;
+        QVERIFY(!readAceListing(write(AceWriter::archive({wide}))).valid);
+        QByteArray block = AceWriter::fileHeader({"b.txt", "b"});
+        block[4] = char(3); // Type: 64-bit file, without the flag.
+        const quint16 crc = quint16(AceWriter::crc(block.mid(4, block.size() - 5)) & 0xFFFFu);
+        block[0] = char(crc & 0xFF);
+        block[1] = char(crc >> 8);
+        QVERIFY(!readAceListing(write(AceWriter::mainHeader() + block)).valid);
+    }
+
+    void volumes()
+    {
+        // unace goes on to .c00 by itself, unchecked: refused.
+        QVERIFY(!readAceListing(write(AceWriter::archive({{"a.txt", "a"}}, 0x0800))).valid);
+        AceItem continued{"a.txt", "a"};
+        continued.flags |= 0x2000;
+        QVERIFY(!readAceListing(write(AceWriter::archive({continued}))).valid);
+        AceItem before{"b.txt", "b"};
+        before.flags |= 0x1000;
+        QVERIFY(!readAceListing(write(AceWriter::archive({before}))).valid);
+    }
+
     void notAce_data()
     {
         QTest::addColumn<QByteArray>("bytes");
@@ -150,11 +193,16 @@ private slots:
             {"\\abs\\root.txt", "r"},
             {"/abs/slash.txt", "s"},
             {"..x\\fine", "f"},
+            {"C:DRV1.txt", "1"},
+            {"x:y\\f", "2"},
+            {"notes:2026.txt", "3"},
         })));
         QVERIFY(listing.valid);
-        // unace writes "../" where it leads, and absolute names at that path.
+        // unace writes "../" where it leads, absolute names at that path,
+        // and "C:" names beside the archive.
         QCOMPARE(unsafeAcePaths(listing.entries),
-                 (QStringList{"../../up.txt", "a/../../b", "/abs/root.txt", "/abs/slash.txt"}));
+                 (QStringList{"../../up.txt", "a/../../b", "/abs/root.txt", "/abs/slash.txt",
+                              "C:DRV1.txt", "x:y/f"}));
     }
 };
 

@@ -11,6 +11,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 using namespace ceazip::core;
 
 namespace {
@@ -131,6 +134,24 @@ private slots:
             QCOMPARE(read(m_to + QStringLiteral("/docs")), QByteArray("mine"));
             QCOMPARE(read(m_from + QStringLiteral("/docs/new.txt")), QByteArray("new"));
         }
+    }
+
+    void namesQtCannotReadAreNotLostUnnoticed()
+    {
+        // unace writes DOS names as Latin-1 bytes, which are not UTF-8: Qt
+        // does not list them, so they cannot be moved; reported, and kept.
+        QVERIFY(QDir().mkpath(m_from));
+        QVERIFY(QDir().mkpath(m_to));
+        const QByteArray raw = QFile::encodeName(m_from) + "/B\xfc" "cher.txt";
+        const int fd = ::open(raw.constData(), O_CREAT | O_WRONLY, 0644);
+        QVERIFY(fd >= 0);
+        ::close(fd);
+        write(m_from + QStringLiteral("/plain.txt"), "plain");
+        const QStringList failed = mergeInto(m_from, m_to, OverwritePolicy::Skip);
+        QCOMPARE(read(m_to + QStringLiteral("/plain.txt")), QByteArray("plain"));
+        QCOMPARE(failed, QStringList{m_from});
+        QVERIFY(::access(raw.constData(), F_OK) == 0);
+        ::unlink(raw.constData());
     }
 
     void reportsWhatCannotBeMoved()

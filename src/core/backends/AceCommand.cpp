@@ -39,8 +39,12 @@ enum BlockType : quint8 {
     File64Block = 3,
 };
 enum BlockFlag : quint16 {
-    AddSize = 0x0001,  // Data follows the block (its size is in the block).
-    Password = 0x4000, // A file's data is encrypted.
+    AddSize = 0x0001,     // Data follows the block (its size is in the block).
+    Wide = 0x0004,        // A file's sizes are 64-bit.
+    MultiVolume = 0x0800, // Main header: one of several volumes.
+    FromPrevious = 0x1000, // A file continued from the previous volume.
+    ToNext = 0x2000,      // A file continued in the next volume.
+    Password = 0x4000,    // A file's data is encrypted.
 };
 constexpr quint16 kDirectoryAttribute = 0x10;
 
@@ -188,12 +192,28 @@ ArchiveListing readAceListing(const QString &archive)
                 listing.errors << tr("This is not an ACE archive.");
                 return listing;
             }
+            // unace goes on to the next volume (.c00...) by itself, and
+            // CeaZip has not read it.
+            if (flags & MultiVolume) {
+                listing.errors << tr("Archives split into volumes cannot be opened yet.");
+                return listing;
+            }
             sawMain = true;
             continue;
         }
         quint64 dataSize = 0;
         if (type == File32Block || type == File64Block) {
-            const bool wide = type == File64Block;
+            // Read as unace reads it, or refused: a header it reads
+            // otherwise could hide names from the checks.
+            const bool wide = flags & Wide;
+            if (wide != (type == File64Block)) {
+                listing.errors << tr("A header is damaged.");
+                return listing;
+            }
+            if (flags & (FromPrevious | ToNext)) {
+                listing.errors << tr("Archives split into volumes cannot be opened yet.");
+                return listing;
+            }
             const quint64 packed = wide ? reader.u64() : reader.u32();
             const quint64 original = wide ? reader.u64() : reader.u32();
             const quint32 time = reader.u32();
@@ -205,6 +225,11 @@ ArchiveListing readAceListing(const QString &archive)
             reader.u16(); // Reserved.
             const QByteArray name = reader.bytes(reader.u16());
             if (!reader.ok()) {
+                listing.errors << tr("A header is damaged.");
+                return listing;
+            }
+            // unace skips the data only when ADDSIZE says it follows.
+            if (!(flags & AddSize) && packed != 0) {
                 listing.errors << tr("A header is damaged.");
                 return listing;
             }
@@ -252,7 +277,9 @@ QStringList unsafeAcePaths(const QList<ArchiveEntry> &entries)
 {
     QStringList unsafe;
     for (const ArchiveEntry &entry : entries) {
+        // "C:name": unace writes it beside the archive.
         if (entry.path.startsWith(QLatin1Char('/'))
+            || (entry.path.size() > 1 && entry.path.at(1) == QLatin1Char(':'))
             || entry.path.split(QLatin1Char('/')).contains(QLatin1String("..")))
             unsafe << entry.path;
     }

@@ -90,7 +90,10 @@ QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy po
         return failed;
     }
     merge(from, to, policy, &failed);
-    QDir().rmdir(from);
+    // Left over: names Qt cannot list (not UTF-8), or what could not be
+    // moved. Kept, and reported.
+    if (!QDir().rmdir(from) && failed.isEmpty())
+        failed << from;
     return failed;
 }
 
