@@ -225,6 +225,34 @@ private slots:
         QVERIFY(!several.problem().isEmpty());
     }
 
+    void zpaqType()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
+        child<QComboBox>(dialog, "split")->setCurrentText(QStringLiteral("CD 700 MB"));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zpaq"));
+        QVERIFY(dialog.archivePath().endsWith(QStringLiteral(".zpaq")));
+        // Several items; levels, but no method, password or volumes.
+        QCOMPARE(dialog.problem(), QString());
+        QVERIFY(child<QComboBox>(dialog, "level")->isEnabled());
+        QVERIFY(!child<QComboBox>(dialog, "method")->isEnabled());
+        QVERIFY(!child<QLineEdit>(dialog, "password")->isEnabled());
+        QVERIFY(!child<QComboBox>(dialog, "split")->isEnabled());
+        QCOMPARE(dialog.options().volumeSize, 0);
+        const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.section(QLatin1Char(' '), 0, 0).endsWith(QStringLiteral("zpaq")),
+                 qPrintable(command));
+        // zpaq reads * and ? in an archive name as a set of parts.
+        child<QLineEdit>(dialog, "name")->setText(QStringLiteral("a*b"));
+        QVERIFY(!dialog.problem().isEmpty());
+        // zpaq stores a file once, under one of its names.
+        QVERIFY(QFile::link(path("notes.txt"), path("link.txt")));
+        app::CreateArchiveDialog twice({path("notes.txt"), path("link.txt")}, *m_settings);
+        child<QComboBox>(twice, "type")->setCurrentText(QStringLiteral("zpaq"));
+        QVERIFY2(twice.problem().contains(QStringLiteral("link.txt")), qPrintable(twice.problem()));
+        child<QComboBox>(twice, "type")->setCurrentText(QStringLiteral("7z"));
+        QCOMPARE(twice.problem(), QString());
+    }
+
     void showsTheCommand()
     {
         app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);

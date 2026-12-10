@@ -12,6 +12,7 @@
 #include "core/CommandScript.h"
 #include "core/Settings.h"
 #include "core/backends/StreamCommand.h"
+#include "core/backends/ZpaqCommand.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -44,7 +45,8 @@ using core::CompressionLevel;
 // In the order shown.
 constexpr ArchiveType kTypes[] = {ArchiveType::SevenZip, ArchiveType::Zip,   ArchiveType::Tar,
                                   ArchiveType::Gzip,     ArchiveType::Bzip2, ArchiveType::Xz,
-                                  ArchiveType::Wim,      ArchiveType::Zstd,  ArchiveType::Brotli};
+                                  ArchiveType::Wim,      ArchiveType::Zstd,  ArchiveType::Brotli,
+                                  ArchiveType::Zpaq};
 constexpr CompressionLevel kLevels[] = {CompressionLevel::Store,   CompressionLevel::Fastest,
                                         CompressionLevel::Fast,    CompressionLevel::Normal,
                                         CompressionLevel::Maximum, CompressionLevel::Ultra};
@@ -70,6 +72,8 @@ QString typeName(ArchiveType type)
         return QStringLiteral("zstd");
     case ArchiveType::Brotli:
         return QStringLiteral("brotli");
+    case ArchiveType::Zpaq:
+        return QStringLiteral("zpaq");
     }
     return QString();
 }
@@ -289,8 +293,8 @@ void CreateArchiveDialog::updateEnabled()
     m_confirmPassword->setEnabled(encrypt || !m_confirmPassword->text().isEmpty());
     m_encryptNames->setEnabled(t == ArchiveType::SevenZip);
     m_zipAes->setEnabled(t == ArchiveType::Zip);
-    // zstd and brotli write no volumes.
-    m_split->setEnabled(!core::streamToolForType(t));
+    // zstd, brotli and zpaq write no volumes.
+    m_split->setEnabled(core::sevenZipWrites(t));
     const bool custom = m_split->isEnabled() && m_split->currentIndex() == kCustomSplit;
     m_volumeSize->setEnabled(custom);
     m_volumeUnit->setEnabled(custom);
@@ -314,7 +318,7 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.encrypt = core::canEncrypt(options.type) && !m_password->text().isEmpty();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
-    if (core::streamToolForType(options.type))
+    if (!core::sevenZipWrites(options.type))
         options.volumeSize = 0; // zstd and brotli write no volumes.
     else if (m_split->currentIndex() == kCustomSplit)
         options.volumeSize = m_volumeSize->value() * m_volumeUnit->currentData().toLongLong();
@@ -350,6 +354,14 @@ QString CreateArchiveDialog::problem() const
         return tr("The passwords do not match.");
     if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password().isEmpty())
         return tr("Enter a password to encrypt the file names.");
+    if (type() == ArchiveType::Zpaq) {
+        const QStringList repeated = core::zpaqRepeatedInputs(m_inputs);
+        if (!repeated.isEmpty())
+            return tr("zpaq would store %1 once, under another selected name: leave it out.")
+                .arg(QFileInfo(repeated.first()).fileName());
+    }
+    if (type() == ArchiveType::Zpaq && core::zpaqNameProblem(archivePath()))
+        return tr("zpaq reads \"*\" and \"?\" in an archive's name as parts: choose another name.");
     return QString();
 }
 

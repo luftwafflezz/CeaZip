@@ -26,6 +26,8 @@ add_library(ceazip_core STATIC
     ArchiveTree.cpp
     CommandScript.h
     CommandScript.cpp
+    FolderMerge.h
+    FolderMerge.cpp
     Bookmarks.h
     Bookmarks.cpp
     History.h
@@ -47,6 +49,8 @@ add_library(ceazip_core STATIC
     backends/SevenZipAddCommand.cpp
     backends/StreamCommand.h
     backends/StreamCommand.cpp
+    backends/ZpaqCommand.h
+    backends/ZpaqCommand.cpp
     backends/SevenZipListParser.h
     backends/SevenZipListParser.cpp
     backends/SevenZipLocator.h

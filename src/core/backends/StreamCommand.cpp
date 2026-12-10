@@ -21,6 +21,7 @@
 #include "StreamCommand.h"
 
 #include "core/backends/SevenZipListParser.h"
+#include "core/backends/ZpaqCommand.h"
 
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -153,6 +154,12 @@ std::optional<StreamTool> streamToolForType(ArchiveType type)
 CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archive,
                                    const QStringList &inputs, const SevenZipAddOptions &options)
 {
+    if (options.type == ArchiveType::Zpaq) {
+        QString program = findZpaq();
+        if (program.isEmpty())
+            program = QStringLiteral("zpaq");
+        return {program, zpaqAddArguments(archive, inputs, options.level)};
+    }
     const std::optional<StreamTool> tool = streamToolForType(options.type);
     if (!tool || inputs.size() != 1)
         return {sevenZip, sevenZipAddArguments(archive, inputs, options)};

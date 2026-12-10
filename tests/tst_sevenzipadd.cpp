@@ -285,6 +285,7 @@ private slots:
         QTest::newRow("wim") << ArchiveType::Wim << ".wim";
         QTest::newRow("zstd") << ArchiveType::Zstd << ".zst";
         QTest::newRow("brotli") << ArchiveType::Brotli << ".br";
+        QTest::newRow("zpaq") << ArchiveType::Zpaq << ".zpaq";
     }
 
     void extensions()
@@ -305,6 +306,9 @@ private slots:
         QVERIFY(sevenZipMethods(ArchiveType::Brotli).isEmpty());
         QVERIFY(!takesSingleFile(ArchiveType::SevenZip));
         QVERIFY(!takesSingleFile(ArchiveType::Tar));
+        QVERIFY(!takesSingleFile(ArchiveType::Zpaq));
+        QVERIFY(!canEncrypt(ArchiveType::Zpaq));
+        QVERIFY(sevenZipMethods(ArchiveType::Zpaq).isEmpty());
     }
 
     void baseNames_data()

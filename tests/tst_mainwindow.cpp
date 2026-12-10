@@ -226,6 +226,129 @@ private slots:
         closeTaskDialog();
     }
 
+    void zpaqArchives()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zpaq"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        const QString dir = m_tmp.filePath(QStringLiteral("zpaq"));
+        writeFile(dir + QStringLiteral("/src/a.txt"), "a\n");
+        writeFile(dir + QStringLiteral("/src/sub/b.txt"), "b\n");
+        auto zpaq = [&program](const QStringList &args, const QString &in = QString()) {
+            QProcess process;
+            process.setWorkingDirectory(in);
+            process.start(program, args);
+            QVERIFY(process.waitForFinished(30000));
+            QCOMPARE(process.exitCode(), 0);
+        };
+        const QString archive = dir + QStringLiteral("/rel.zpaq");
+        zpaq({QStringLiteral("a"), archive, QStringLiteral("src")}, dir);
+
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(archive));
+        // Every item, as the flat view shows them.
+        QCOMPARE(m_view->model()->rowCount(), 4);
+
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+
+        const QString out = dir + QStringLiteral("/out");
+        QVERIFY(QDir().mkpath(out));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/rel/src/sub/b.txt")), QByteArray("b\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/rel/src/a.txt")), QByteArray("a\n"));
+        // Nothing left of the work under way.
+        QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{QStringLiteral("rel")});
+
+        // Again: what is there is kept (Skip, the default), or the
+        // extracted file renamed, as 7-Zip does.
+        writeFile(out + QStringLiteral("/rel/src/a.txt"), "mine\n");
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                     QStringList{QStringLiteral("rel")});
+        QCOMPARE(readFile(out + QStringLiteral("/rel/src/a.txt")), QByteArray("mine\n"));
+        m_settings->setOverwritePolicy(core::OverwritePolicy::RenameExtracted);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/rel/src/a_1.txt")), QByteArray("a\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/rel/src/a.txt")), QByteArray("mine\n"));
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Skip);
+
+        // Selected items only.
+        QAbstractItemModel *model = m_view->model();
+        for (int row = 0; row < model->rowCount(); ++row) {
+            const QModelIndex index = model->index(row, 0);
+            if (index.data(app::ArchiveModel::PathRole).toString() == QStringLiteral("src/sub/"))
+                m_view->selectionModel()->select(
+                    index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
+        QCOMPARE(m_view->selectionModel()->selectedRows().size(), 1);
+        const QString picked = dir + QStringLiteral("/picked");
+        QVERIFY(QDir().mkpath(picked));
+        m_window->extractArchive(picked, true);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(picked + QStringLiteral("/rel/src/sub/b.txt")), QByteArray("b\n"));
+        QVERIFY(!QFile::exists(picked + QStringLiteral("/rel/src/a.txt")));
+
+        // Stored at absolute paths: under the folder all the same.
+        const QString absolute = dir + QStringLiteral("/abs.zpaq");
+        zpaq({QStringLiteral("a"), absolute, dir + QStringLiteral("/src")});
+        m_window->openArchive(absolute);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(absolute));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/abs") + dir + QStringLiteral("/src/a.txt")),
+                     QByteArray("a\n"));
+
+        // Names leading out of the folder: refused, nothing written.
+        const QString inner = dir + QStringLiteral("/in");
+        QVERIFY(QDir().mkpath(inner));
+        const QString escaping = dir + QStringLiteral("/up.zpaq");
+        zpaq({QStringLiteral("a"), escaping, QStringLiteral("../src/a.txt")}, inner);
+        m_window->openArchive(escaping);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(escaping));
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        const QString deep = dir + QStringLiteral("/deep/er");
+        QVERIFY(QDir().mkpath(deep));
+        m_window->extractArchive(deep, false);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("../src/a.txt")), qPrintable(shown));
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/deep/src")));
+
+        // Not a zpaq archive.
+        const QString broken = dir + QStringLiteral("/broken.zpaq");
+        writeFile(broken, "not an archive\n");
+        shown.clear();
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        m_window->openArchive(broken);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("zpaq error")), qPrintable(shown));
+    }
+
     void streamArchives_data()
     {
         QTest::addColumn<QString>("tool");

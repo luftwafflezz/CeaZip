@@ -173,7 +173,7 @@ private slots:
         QTest::newRow("pea") << "x.pea" << true << false;
         QTest::newRow("zstd") << "x.zst" << true << true;
         QTest::newRow("brotli") << "x.br" << false << true;
-        QTest::newRow("zpaq") << "x.zpaq" << true << false;
+        QTest::newRow("zpaq") << "x.zpaq" << true << true;
         QTest::newRow("text") << "x.txt" << true << false;
     }
 

@@ -64,7 +64,7 @@ struct CreateCommand
     QStringList arguments;
 };
 // The command creating archive from inputs: sevenZip with its arguments,
-// or zstd or brotli (found on PATH, else by name) for their types.
+// or zstd, brotli or zpaq (found on PATH, else by name) for their types.
 CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archive,
                                    const QStringList &inputs, const SevenZipAddOptions &options);
 

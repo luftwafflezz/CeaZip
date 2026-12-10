@@ -259,6 +259,12 @@ private slots:
             settings.sync();
         }
         QCOMPARE(Settings(m_path).createType(), ArchiveType::Brotli);
+        {
+            Settings settings(m_path);
+            settings.setCreateType(ArchiveType::Zpaq);
+            settings.sync();
+        }
+        QCOMPARE(Settings(m_path).createType(), ArchiveType::Zpaq);
     }
 
     void createPresetsRoundTrip()
