@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "core/backends/StreamCommand.h"
+#include "core/backends/ZpaqCommand.h"
 
 #include <QSet>
 #include <QFile>
@@ -106,6 +107,14 @@ private slots:
                                                        QStringLiteral("/h/a.zip"), {QStringLiteral("/h/a")}, options);
         QCOMPARE(zip.program, QStringLiteral("/usr/bin/7z"));
         QCOMPARE(zip.arguments, sevenZipAddArguments(QStringLiteral("/h/a.zip"), {QStringLiteral("/h/a")}, options));
+        options.type = ArchiveType::Zpaq;
+        const CreateCommand zpaq = createArchiveCommand(
+            QStringLiteral("/usr/bin/7z"), QStringLiteral("/h/a.zpaq"),
+            {QStringLiteral("/h/a"), QStringLiteral("/h/b")}, options);
+        QCOMPARE(zpaq.program.section(QLatin1Char('/'), -1), QStringLiteral("zpaq"));
+        QCOMPARE(zpaq.arguments, zpaqAddArguments(QStringLiteral("/h/a.zpaq"),
+                                                  {QStringLiteral("/h/a"), QStringLiteral("/h/b")},
+                                                  options.level));
         QCOMPARE(streamToolForType(ArchiveType::Zstd), std::optional(StreamTool::Zstd));
         QCOMPARE(streamToolForType(ArchiveType::Xz), std::nullopt);
     }

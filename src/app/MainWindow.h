@@ -189,6 +189,9 @@ private:
     QString sevenZipProgram();
     // zstd or brotli, warning when it is not installed.
     QString streamProgram(core::StreamTool tool);
+    // A program other than 7-Zip, found on PATH, or an empty string after
+    // telling the user that it was not found.
+    QString externalProgram(const QString &name);
     // Runs 7-Zip with arguments in a task dialog, input going to its
     // standard input (the password); the runner reports the end.
     // program is 7-Zip unless given.
@@ -196,6 +199,7 @@ private:
                                   const QString &outputFolder, const QByteArray &input,
                                   const QString &program = QString());
     void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
+    void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected);
     void createArchive();
     QStringList selectedPaths() const;
     bool browsePackages() const;

@@ -44,6 +44,9 @@ struct ArchiveListing
     bool needsPassword = false;
 
     QString type;   // Archive format, "7z", "zip"...
+    // zpaq: how many versions the archive held when listed (it grows by
+    // adding them); 0 otherwise.
+    int version = 0;
     QString method; // First compression method reported for the archive.
     bool encrypted = false;
 

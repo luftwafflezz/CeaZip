@@ -46,6 +46,7 @@ QString typeSwitch(ArchiveType type)
         return QStringLiteral("-twim");
     case ArchiveType::Zstd:
     case ArchiveType::Brotli:
+    case ArchiveType::Zpaq:
         break;
     }
     return QString();
@@ -117,6 +118,11 @@ bool takesSingleFile(ArchiveType type)
         || type == ArchiveType::Zstd || type == ArchiveType::Brotli;
 }
 
+bool sevenZipWrites(ArchiveType type)
+{
+    return type != ArchiveType::Zstd && type != ArchiveType::Brotli && type != ArchiveType::Zpaq;
+}
+
 QString archiveExtension(ArchiveType type)
 {
     switch (type) {
@@ -138,6 +144,8 @@ QString archiveExtension(ArchiveType type)
         return QStringLiteral(".zst");
     case ArchiveType::Brotli:
         return QStringLiteral(".br");
+    case ArchiveType::Zpaq:
+        return QStringLiteral(".zpaq");
     }
     return QString();
 }

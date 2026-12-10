@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: moving extracted files into place
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#pragma once
+
+#include "core/backends/SevenZipCommand.h"
+
+#include <QString>
+#include <QStringList>
+
+namespace ceazip::core {
+
+// Moves what is inside from into to (made if missing), folders merging
+// with folders, and other clashes settled by policy as 7-Zip's -ao
+// switches settle them. from is removed once empty. Returns the paths in
+// to that could not be written; what was not moved stays in from.
+QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy policy);
+
+} // namespace ceazip::core

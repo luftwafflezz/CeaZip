@@ -224,6 +224,38 @@ private slots:
         QTRY_COMPARE(currentName(), archive);
     }
 
+    void createsZpaqArchives()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zpaq"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        QFile::link(path("notes.txt"), path("link.txt"));
+        QTRY_VERIFY(names().contains(QStringLiteral("link.txt")));
+        select({QStringLiteral("docs"), QStringLiteral("link.txt")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zpaq"));
+        });
+        const QString archive = QDir(m_work->path()).dirName() + QStringLiteral(".zpaq");
+        QProcess process;
+        process.start(program, {QStringLiteral("l"), path(archive)});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+        // Each item under its own name, not its absolute path; the link
+        // as the file it names.
+        QStringList stored;
+        for (const QByteArray &line : process.readAllStandardOutput().split('\n')) {
+            if (line.startsWith("- "))
+                stored << QString::fromUtf8(line.mid(line.lastIndexOf(' ') + 1));
+        }
+        stored.sort();
+        QCOMPARE(stored, (QStringList{"docs/", "docs/a.txt", "docs/sub/", "docs/sub/b.txt",
+                                      "link.txt"}));
+        QTRY_COMPARE(currentName(), archive);
+    }
+
     void stoppedStreamLeavesNothing()
     {
         const QString program = QStandardPaths::findExecutable(QStringLiteral("zstd"));
