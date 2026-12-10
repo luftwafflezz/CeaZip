@@ -23,6 +23,7 @@
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QAbstractButton>
 #include <QMimeData>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -77,6 +78,14 @@ private slots:
         QVERIFY(m_tmp.isValid());
         m_home = m_tmp.filePath(QStringLiteral("home"));
         qputenv("HOME", QFile::encodeName(m_home));
+        // Language files under the test's home, not the user's.
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_home + QStringLiteral("/.local/share")));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/lang/first/xx.txt"),
+                            [this]() {
+                                const QString folder = m_home + QStringLiteral("/.local/share/CeaZip/lang");
+                                QDir().mkpath(folder);
+                                return folder + QStringLiteral("/xx.txt");
+                            }()));
 
         QVERIFY(QDir().mkpath(m_home + QStringLiteral("/folder/inner")));
         writeFile(m_home + QStringLiteral("/notes.txt"), "notes\n");
@@ -352,6 +361,32 @@ private slots:
         action("extract")->trigger();
         QTRY_VERIFY(!offered.isEmpty());
         QCOMPARE(offered, m_home);
+    }
+
+    void restartWarnsAboutOpenedFiles()
+    {
+        // Their folder goes with this window: an editor showing one would
+        // lose it, and any changes not saved elsewhere.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        activate(QStringLiteral("b.txt"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + QLatin1Char('\n') + box->informativeText();
+            if (QAbstractButton *no = box->button(QMessageBox::No))
+                no->click();
+            else
+                box->reject();
+        });
+        auto *menu = m_window->findChild<QMenu *>(QStringLiteral("languageMenu"));
+        QAction *testish = nullptr;
+        for (QAction *action : menu->actions())
+            testish = action->text() == QStringLiteral("Testish") ? action : testish;
+        QVERIFY(testish);
+        testish->trigger();
+        QVERIFY2(shown.contains(QStringLiteral("opened from archives")), qPrintable(shown));
     }
 
     void wrongPasswordAsksAgain()

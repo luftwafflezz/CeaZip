@@ -46,6 +46,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -1458,10 +1459,38 @@ void MainWindow::createLanguageMenu(QMenu *menu)
         action->setCheckable(true);
         action->setChecked(fileName == current);
         action->setActionGroup(group);
-        connect(action, &QAction::triggered, this, [this, fileName]() {
+        connect(action, &QAction::triggered, this, [this, fileName, label]() {
+            if (fileName == m_settings.languageFile())
+                return;
+            // Saved first, so a new CeaZip reads it.
             m_settings.setLanguageFile(fileName);
             m_settings.sync();
-            statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
+            // Read at start, as in PeaZip ("requires restarting PeaZip").
+            // Its words and Yes/No, which its language files translate, so
+            // a reader of the language shown can answer.
+            QMessageBox ask(QMessageBox::Question, QStringLiteral("CeaZip"),
+                            QStringLiteral("%1: %2").arg(
+                                label, tr("requires restarting the application to apply")),
+                            QMessageBox::Yes | QMessageBox::No, this);
+            QString detail = tr("Restart CeaZip now?");
+            if (m_openedFiles) {
+                // Their folder goes with this window.
+                detail.prepend(tr("Files opened from archives are removed when CeaZip "
+                                  "closes: save any changes to them elsewhere first.")
+                               + QLatin1Char('\n'));
+            }
+            ask.setInformativeText(detail);
+            ask.setDefaultButton(QMessageBox::Yes);
+            if (ask.exec() != QMessageBox::Yes) {
+                statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
+                return;
+            }
+            // Back where the window is, unless that is a temporary copy
+            // of a file opened from an archive, which goes with this window.
+            const QString place = location().isInArchive() ? location().archive : location().folder;
+            const bool temporary =
+                m_openedFiles && place.startsWith(m_openedFiles->path() + QLatin1Char('/'));
+            emit restartRequested(temporary ? QStringList() : QStringList{place});
         });
     };
 
