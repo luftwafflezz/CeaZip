@@ -12,7 +12,8 @@ function(ceazip_add_test name)
     target_link_libraries(${name} PRIVATE Qt6::Test CeaZip::Core ceazip_options ${ARG_LIBRARIES})
     # Captured backend output used as test input.
     target_compile_definitions(${name} PRIVATE CEAZIP_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
-                                               CEAZIP_LANG_DIR="${PROJECT_SOURCE_DIR}/lang")
+                                               CEAZIP_LANG_DIR="${PROJECT_SOURCE_DIR}/lang"
+                                               CEAZIP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME ${name} COMMAND ${name})
     # GUI-free platform so tests also run on headless CI machines.
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -28,6 +29,8 @@ ceazip_add_test(tst_zpaqcommand)
 ceazip_add_test(tst_acecommand)
 ceazip_add_test(tst_upxcommand)
 ceazip_add_test(tst_foldermerge)
+ceazip_add_test(tst_checksum LIBRARIES CeaZip::Pea)
+ceazip_add_test(tst_peareader LIBRARIES CeaZip::Pea)
 ceazip_add_test(tst_sevenziplistparser)
 ceazip_add_test(tst_sevenziplocator)
 ceazip_add_test(tst_progressparser LIBRARIES CeaZip::Launcher)
