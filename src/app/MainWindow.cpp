@@ -20,6 +20,7 @@
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
 #include "core/backends/SevenZipLocator.h"
+#include "core/backends/AceCommand.h"
 #include "core/backends/ZpaqCommand.h"
 #include "core/FolderMerge.h"
 #include "launcher/TaskRunner.h"
@@ -498,6 +499,12 @@ void MainWindow::onFolderChanged(const QString &)
 void MainWindow::startListing()
 {
     const QString archive = m_pending->target.archive;
+    if (core::backendFor(archive) == core::Backend::Ace) {
+        // Read by CeaZip: unace's own list breaks on long names.
+        m_pending->generation = ++m_generation;
+        showListing(core::readAceListing(archive), QString());
+        return;
+    }
     if (core::streamToolFor(archive)) {
         // zstd and brotli list nothing: the one file is named after the
         // archive, as PeaZip shows it.
@@ -654,7 +661,18 @@ void MainWindow::showListingStatus(const core::ArchiveListing &listing)
 void MainWindow::testArchive()
 {
     const QString archive = archivePath();
-    if (archive.isEmpty() || !ensureContentsPassword())
+    if (archive.isEmpty())
+        return;
+    if (core::backendFor(archive) == core::Backend::Ace) {
+        if (refuseEncryptedAce(archive))
+            return;
+        const QString program = externalProgram(QStringLiteral("unace"));
+        if (!program.isEmpty())
+            runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
+                    core::aceTestArguments(archive), QString(), QByteArray(), program);
+        return;
+    }
+    if (!ensureContentsPassword())
         return;
     if (const std::optional<core::StreamTool> tool = core::streamToolFor(archive)) {
         const QString program = streamProgram(*tool);
@@ -691,9 +709,13 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
             return;
         }
     }
+    options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
+    if (core::backendFor(archive) == core::Backend::Ace) {
+        extractAce(archive, options.outputDirectory, selectedOnly);
+        return;
+    }
     if (!ensureContentsPassword())
         return;
-    options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
     if (const std::optional<core::StreamTool> tool = core::streamToolFor(archive)) {
         extractStream(*tool, archive, options.outputDirectory);
         return;
@@ -792,15 +814,8 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
 {
     const QList<core::ArchiveEntry> &entries = m_model->listing().entries;
     // zpaq writes "../" names where they lead.
-    const QStringList unsafe = core::unsafeZpaqPaths(entries);
-    if (!unsafe.isEmpty()) {
-        QMessageBox::warning(
-            this, tr("Cannot extract"),
-            tr("%1 has names leading out of the folder it would be extracted to, so nothing "
-               "was extracted:\n\n%2")
-                .arg(QFileInfo(archive).fileName(), unsafe.mid(0, 10).join(QLatin1Char('\n'))));
+    if (refuseUnsafeNames(archive, core::unsafeZpaqPaths(entries)))
         return;
-    }
     QStringList items;
     if (!selected.isEmpty()) {
         items = core::zpaqSelection(selected, entries);
@@ -814,8 +829,64 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
     const QString program = externalProgram(QStringLiteral("zpaq"));
     if (program.isEmpty())
         return;
-    // zpaq only skips or overwrites what is there: it writes to a hidden
-    // folder beside, moved into place with the overwrite policy once whole.
+    const int version = m_model->listing().version;
+    extractThroughStaging(archive, folder, program, [&](const QString &staging) {
+        return core::zpaqExtractArguments(archive, staging, items, version);
+    });
+}
+
+bool MainWindow::refuseUnsafeNames(const QString &archive, const QStringList &unsafe)
+{
+    if (unsafe.isEmpty())
+        return false;
+    QMessageBox::warning(
+        this, tr("Cannot extract"),
+        tr("%1 has names leading out of the folder it would be extracted to, so nothing "
+           "was extracted:\n\n%2")
+            .arg(QFileInfo(archive).fileName(), unsafe.mid(0, 10).join(QLatin1Char('\n'))));
+    return true;
+}
+
+bool MainWindow::refuseEncryptedAce(const QString &archive)
+{
+    if (!m_model->listing().encrypted)
+        return false;
+    // unace takes the password on its command line, where other users can
+    // read it, or asks for it on a terminal CeaZip does not have.
+    QMessageBox::warning(this, tr("Encrypted archive"),
+                         tr("%1 is encrypted. CeaZip cannot test or extract encrypted ACE "
+                            "archives yet.")
+                             .arg(QFileInfo(archive).fileName()));
+    return true;
+}
+
+void MainWindow::extractAce(const QString &archive, const QString &folder, bool selectedOnly)
+{
+    if (selectedOnly) {
+        // As in PeaZip, which leaves ACE out of partial extraction.
+        QMessageBox::warning(this, tr("Cannot extract"),
+                             tr("ACE archives are extracted whole: use Extract instead."));
+        return;
+    }
+    // unace writes "../" names where they lead, and absolute names there.
+    if (refuseUnsafeNames(archive, core::unsafeAcePaths(m_model->listing().entries))
+        || refuseEncryptedAce(archive))
+        return;
+    const QString program = externalProgram(QStringLiteral("unace"));
+    if (program.isEmpty())
+        return;
+    extractThroughStaging(archive, folder, program, [&](const QString &staging) {
+        return core::aceExtractArguments(archive, staging);
+    });
+}
+
+void MainWindow::extractThroughStaging(
+    const QString &archive, const QString &folder, const QString &program,
+    const std::function<QStringList(const QString &staging)> &arguments)
+{
+    // zpaq and unace only skip, overwrite or ask about what is there: they
+    // write to a hidden folder beside, moved into place with the overwrite
+    // policy once whole.
     auto taken = [](const QString &path) {
         const QFileInfo info(path);
         return info.exists() || info.isSymLink();
@@ -825,10 +896,8 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
         out.dir().filePath(QLatin1Char('.') + out.fileName() + QStringLiteral(".part"));
     if (taken(staging))
         staging = core::freeNumberedPath(staging, taken);
-    launcher::TaskRunner *runner =
-        runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-                core::zpaqExtractArguments(archive, staging, items, m_model->listing().version),
-                folder, QByteArray(), program);
+    launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+                                           arguments(staging), folder, QByteArray(), program);
     if (!runner)
         return;
     const core::OverwritePolicy policy = m_settings.overwritePolicy();
@@ -951,7 +1020,10 @@ void MainWindow::createArchive()
     QByteArray input = core::sevenZipAddPasswordInput(dialog.password());
     if (!core::sevenZipWrites(options.type)) {
         const std::optional<core::StreamTool> tool = core::streamToolForType(options.type);
-        command.program = tool ? streamProgram(*tool) : externalProgram(QStringLiteral("zpaq"));
+        command.program = tool ? streamProgram(*tool)
+                               : externalProgram(options.type == core::ArchiveType::Upx
+                                                     ? QStringLiteral("upx")
+                                                     : QStringLiteral("zpaq"));
         if (command.program.isEmpty())
             return;
         input.clear();

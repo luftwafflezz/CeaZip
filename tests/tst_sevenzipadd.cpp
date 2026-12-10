@@ -286,6 +286,8 @@ private slots:
         QTest::newRow("zstd") << ArchiveType::Zstd << ".zst";
         QTest::newRow("brotli") << ArchiveType::Brotli << ".br";
         QTest::newRow("zpaq") << ArchiveType::Zpaq << ".zpaq";
+        // Executables keep their name.
+        QTest::newRow("upx") << ArchiveType::Upx << "";
     }
 
     void extensions()
@@ -308,6 +310,9 @@ private slots:
         QVERIFY(!takesSingleFile(ArchiveType::Tar));
         QVERIFY(!takesSingleFile(ArchiveType::Zpaq));
         QVERIFY(!canEncrypt(ArchiveType::Zpaq));
+        QVERIFY(takesSingleFile(ArchiveType::Upx));
+        QVERIFY(!canEncrypt(ArchiveType::Upx));
+        QVERIFY(!sevenZipWrites(ArchiveType::Upx));
         QVERIFY(sevenZipMethods(ArchiveType::Zpaq).isEmpty());
     }
 

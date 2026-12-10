@@ -95,8 +95,13 @@ browses folders and archives in one list:
   absolute paths extract under the chosen folder, and archives with names
   leading out of it (`../`) are refused. Encrypted ZPAQ archives cannot
   be opened yet (zpaq takes the password only on its command line, where
-  other users could read it). Archives that need another program (PEA,
-  FreeArc...) cannot be opened yet.
+  other users could read it). ACE archives (`.ace`) are opened, tested and
+  extracted whole with `unace` (CeaZip reads their contents itself, as
+  `unace`'s own list breaks on long names); encrypted ones, and ones with
+  names leading out of the folder or absolute names, are refused. The
+  *upx* type of *Add to archive* writes a copy of a program packed with
+  `upx`, beside it (`prog - 1`). Archives that need another program
+  (PEA, FreeArc...) cannot be opened yet.
 
 ### Settings and languages
 

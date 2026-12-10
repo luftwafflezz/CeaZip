@@ -31,8 +31,9 @@ namespace ceazip::core {
 
 // The types 7-Zip writes.
 // Zstd and Brotli are written by their own programs (core/backends/StreamCommand),
-// Zpaq by zpaq (core/backends/ZpaqCommand).
-enum class ArchiveType { SevenZip, Zip, Tar, Gzip, Bzip2, Xz, Wim, Zstd, Brotli, Zpaq };
+// Zpaq by zpaq (core/backends/ZpaqCommand), Upx (a packed executable) by
+// upx (core/backends/UpxCommand).
+enum class ArchiveType { SevenZip, Zip, Tar, Gzip, Bzip2, Xz, Wim, Zstd, Brotli, Zpaq, Upx };
 
 // PeaZip's six compression levels.
 enum class CompressionLevel { Store, Fastest, Fast, Normal, Maximum, Ultra };
@@ -78,11 +79,12 @@ QString withoutArchiveExtension(const QString &name, ArchiveType type);
 QStringList sevenZipMethods(ArchiveType type);
 // Whether type can be encrypted (7z, zip).
 bool canEncrypt(ArchiveType type);
-// Whether type compresses a single file (gzip, bzip2, xz).
+// Whether type compresses a single file (gzip, bzip2, xz, zstd, brotli, upx).
 bool takesSingleFile(ArchiveType type);
 // Whether 7-Zip writes type (and can split it into volumes).
 bool sevenZipWrites(ArchiveType type);
-// ".7z", ".zip", ".tar", ".gz", ".bz2", ".xz", ".wim", ".zst", ".br", ".zpaq".
+// ".7z", ".zip", ".tar", ".gz", ".bz2", ".xz", ".wim", ".zst", ".br", ".zpaq";
+// none for upx (a packed program keeps its name).
 QString archiveExtension(ArchiveType type);
 
 // The archive's name without extension for inputs: one item's name (a

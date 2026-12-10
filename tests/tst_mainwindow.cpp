@@ -4,6 +4,7 @@
 // system (skipped when there is none)
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "AceWriter.h"
 #include "app/ArchiveModel.h"
 #include "app/MainWindow.h"
 #include "app/TaskDialog.h"
@@ -21,6 +22,7 @@
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QMessageBox>
+#include <QItemSelectionModel>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -222,6 +224,121 @@ private slots:
         m_window->testArchive();
         QTRY_VERIFY(taskDialogFinished());
         QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+    }
+
+    void aceArchives()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("unace"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("unace is not installed");
+            QSKIP("unace is not installed");
+        }
+        using testsupport::AceItem;
+        using testsupport::AceWriter;
+        const QString dir = m_tmp.filePath(QStringLiteral("ace"));
+        const QByteArray longName = "docs\\" + QByteArray(120, 'L') + ".txt";
+        const QString archive = dir + QStringLiteral("/docs.ace");
+        writeFile(archive, AceWriter::archive({{"docs", {}, true},
+                                               {"docs\\a.txt", "a\n"},
+                                               {longName, "long\n"}}));
+
+        // Read by CeaZip itself: unace's list breaks on long names.
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(archive));
+        QCOMPARE(m_view->model()->rowCount(), 3);
+
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+
+        const QString out = dir + QStringLiteral("/out");
+        QVERIFY(QDir().mkpath(out));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/docs/docs/a.txt")), QByteArray("a\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/docs/docs/") + QString(120, QLatin1Char('L'))
+                          + QStringLiteral(".txt")),
+                 QByteArray("long\n"));
+        QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 QStringList{QStringLiteral("docs")});
+
+        // Again: kept (Skip), then renamed; unace alone would stop at a
+        // question nobody can answer.
+        writeFile(out + QStringLiteral("/docs/docs/a.txt"), "mine\n");
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(QDir(out).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                     QStringList{QStringLiteral("docs")});
+        QCOMPARE(readFile(out + QStringLiteral("/docs/docs/a.txt")), QByteArray("mine\n"));
+        m_settings->setOverwritePolicy(core::OverwritePolicy::RenameExtracted);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/docs/docs/a_1.txt")), QByteArray("a\n"));
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Skip);
+
+        QString shown;
+        auto answer = [&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        };
+        // Selected items: ACE archives are extracted whole, as in PeaZip.
+        m_view->selectionModel()->select(m_view->model()->index(0, 0),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        whenShown<QMessageBox>(answer);
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY(!visibleTaskDialog());
+
+        // Names unace would write outside the folder: refused.
+        const QString target = dir + QStringLiteral("/absolute.txt");
+        QByteArray absolute = QFile::encodeName(target);
+        absolute.replace('/', '\\');
+        const QString unsafe = dir + QStringLiteral("/unsafe.ace");
+        writeFile(unsafe, AceWriter::archive({{absolute, "abs\n"}, {"..\\up.txt", "up\n"}}));
+        m_window->openArchive(unsafe);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(unsafe));
+        shown.clear();
+        whenShown<QMessageBox>(answer);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("../up.txt")), qPrintable(shown));
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!QFile::exists(target));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/up.txt")));
+
+        // Encrypted: unace would ask for the password on standard input.
+        AceItem secret{"secret.txt", "s\n"};
+        secret.flags |= 0x4000;
+        const QString locked = dir + QStringLiteral("/locked.ace");
+        writeFile(locked, AceWriter::archive({secret}));
+        m_window->openArchive(locked);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(locked));
+        shown.clear();
+        whenShown<QMessageBox>(answer);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY(!visibleTaskDialog());
+
+        // A damaged file fails its test.
+        QByteArray damaged = AceWriter::archive({{"bad.txt", "hello\n"}});
+        damaged[damaged.size() - 2] = char(damaged.at(damaged.size() - 2) ^ 1);
+        const QString broken = dir + QStringLiteral("/broken.ace");
+        writeFile(broken, damaged);
+        m_window->openArchive(broken);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(broken));
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("unace failed")),
                  qPrintable(taskDialogText()));
         closeTaskDialog();
     }

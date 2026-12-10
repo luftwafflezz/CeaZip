@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "core/backends/StreamCommand.h"
+#include "core/backends/UpxCommand.h"
 #include "core/backends/ZpaqCommand.h"
 
 #include <QSet>
@@ -115,6 +116,12 @@ private slots:
         QCOMPARE(zpaq.arguments, zpaqAddArguments(QStringLiteral("/h/a.zpaq"),
                                                   {QStringLiteral("/h/a"), QStringLiteral("/h/b")},
                                                   options.level));
+        options.type = ArchiveType::Upx;
+        const CreateCommand upx = createArchiveCommand(
+            QStringLiteral("/usr/bin/7z"), QStringLiteral("/o/prog - 1"), {QStringLiteral("/h/prog")}, options);
+        QCOMPARE(upx.program.section(QLatin1Char('/'), -1), QStringLiteral("upx"));
+        QCOMPARE(upx.arguments, upxArguments(QStringLiteral("/h/prog"), QStringLiteral("/o/prog - 1"),
+                                             options.level));
         QCOMPARE(streamToolForType(ArchiveType::Zstd), std::optional(StreamTool::Zstd));
         QCOMPARE(streamToolForType(ArchiveType::Xz), std::nullopt);
     }

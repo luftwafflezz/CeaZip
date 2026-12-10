@@ -161,7 +161,8 @@ maps LCL controls to Qt widgets as a starting point.
 5. **Creating archives.** Add panel, compression options and presets, the
    other backends one at a time, script export. (Creating archives with
    7-Zip, presets and script export: done. Zstd and Brotli: done. ZPAQ:
-   done. The other backends: next.)
+   done. ACE and UPX: done. FreeArc, PAQ, LPAQ, QUAD, BALZ and BCM: left
+   out for now, as none is packaged for Arch.)
 6. **PEA and file tools.** Decide the crypto question (below), then
    `pea.pas`: PEA read/write, split/join, secure delete, compare, hashing,
    with PeaZip-made archives as tests.
