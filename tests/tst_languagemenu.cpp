@@ -5,11 +5,14 @@
 
 #include "app/MainWindow.h"
 
+#include "app/PeaZipTranslator.h"
+#include "app/Startup.h"
 #include "core/Settings.h"
 
 #include "WindowTestSupport.h"
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QMenu>
@@ -138,6 +141,41 @@ private slots:
         QCOMPARE(core::Settings(m_settings->fileName()).languageFile(), QStringLiteral("xx.txt"));
     }
 
+    void questionIsInTheLanguageShown()
+    {
+        // In PeaZip's words, so its language files translate it: a reader
+        // of the language in use can answer it.
+        const QString folder = m_data.filePath(QStringLiteral("CeaZip/lang"));
+        QFile yy(folder + QStringLiteral("/yy.txt"));
+        QVERIFY(yy.open(QIODevice::WriteOnly));
+        yy.write("=== PeaZip language file ===\nYish\n11.5\nby\nby\n20261210\n\n"
+                 "=== PeaZip text group ===\n\n"
+                 "txt_restartrequired2: needs a restartish\n"
+                 "txt_6_5_yes: Yish\n"
+                 "txt_no: Nish\n"
+                 "=== end PeaZip text group ===\n\n"
+                 "=== PeaLauncher text group ===\n\n=== end PeaLauncher text group ===\n");
+        yy.close();
+        const auto translator = app::translatorFor(QStringLiteral("yy.txt"), {folder});
+        QVERIFY(translator);
+        QCoreApplication::installTranslator(translator.get());
+        m_settings->setLanguageFile(QStringLiteral("yy.txt"));
+        {
+            app::MainWindow window(*m_settings);
+            answerRestart(&window, false);
+            auto *menu = window.findChild<QMenu *>(QStringLiteral("languageMenu"));
+            actionNamed(menu, QStringLiteral("Testish"))->trigger();
+            QVERIFY(m_asked);
+        }
+        QCoreApplication::removeTranslator(translator.get());
+        QFile::remove(folder + QStringLiteral("/yy.txt"));
+        QVERIFY2(m_question.contains(QStringLiteral("needs a restartish")), qPrintable(m_question));
+        QVERIFY2(m_buttons.contains(QStringLiteral("&Yish")) || m_buttons.contains(QStringLiteral("Yish")),
+                 qPrintable(m_buttons.join(QLatin1Char('|'))));
+        QVERIFY2(m_buttons.contains(QStringLiteral("&Nish")) || m_buttons.contains(QStringLiteral("Nish")),
+                 qPrintable(m_buttons.join(QLatin1Char('|'))));
+    }
+
     void choosingTheCurrentLanguageAsksNothing()
     {
         app::MainWindow window(*m_settings);
@@ -159,16 +197,18 @@ private:
         testsupport::whenShown<QMessageBox>(owner, [this, restart](QMessageBox *box) {
             m_asked = true;
             m_question = box->text() + box->informativeText();
-            for (QAbstractButton *button : box->buttons()) {
-                if (box->buttonRole(button) == (restart ? QMessageBox::AcceptRole : QMessageBox::RejectRole)) {
-                    button->click();
-                    return;
-                }
-            }
-            box->reject();
+            QStringList buttons;
+            for (QAbstractButton *button : box->buttons())
+                buttons << button->text();
+            m_buttons = buttons;
+            if (QAbstractButton *answer = box->button(restart ? QMessageBox::Yes : QMessageBox::No))
+                answer->click();
+            else
+                box->reject();
         });
     }
 
+    QStringList m_buttons;
     bool m_asked = false;
     QString m_question;
     QTemporaryDir m_data;

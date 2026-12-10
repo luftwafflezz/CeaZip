@@ -1466,14 +1466,22 @@ void MainWindow::createLanguageMenu(QMenu *menu)
             m_settings.setLanguageFile(fileName);
             m_settings.sync();
             // Read at start, as in PeaZip ("requires restarting PeaZip").
-            QMessageBox ask(QMessageBox::Question, tr("Language"),
-                            tr("CeaZip uses %1 once it is restarted. Restart now?").arg(label),
-                            QMessageBox::NoButton, this);
-            QPushButton *restart = ask.addButton(tr("Restart now"), QMessageBox::AcceptRole);
-            ask.addButton(tr("Later"), QMessageBox::RejectRole);
-            ask.setDefaultButton(restart);
-            ask.exec();
-            if (ask.clickedButton() != restart) {
+            // Its words and Yes/No, which its language files translate, so
+            // a reader of the language shown can answer.
+            QMessageBox ask(QMessageBox::Question, QStringLiteral("CeaZip"),
+                            QStringLiteral("%1: %2").arg(
+                                label, tr("requires restarting the application to apply")),
+                            QMessageBox::Yes | QMessageBox::No, this);
+            QString detail = tr("Restart CeaZip now?");
+            if (m_openedFiles) {
+                // Their folder goes with this window.
+                detail.prepend(tr("Files opened from archives are removed when CeaZip "
+                                  "closes: save any changes to them elsewhere first.")
+                               + QLatin1Char('\n'));
+            }
+            ask.setInformativeText(detail);
+            ask.setDefaultButton(QMessageBox::Yes);
+            if (ask.exec() != QMessageBox::Yes) {
                 statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
                 return;
             }
