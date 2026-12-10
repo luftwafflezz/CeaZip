@@ -77,6 +77,10 @@ QString extractionFolderName(const QString &archivePath)
     const QString name = archiveFileName(archivePath);
     QString stem = name;
 
+    // "data.000001.pea": PEA volumes, numbered before the extension.
+    if (stem.endsWith(QLatin1StringView(".000001.pea"), Qt::CaseInsensitive))
+        return stem.chopped(11);
+
     // "big.7z.001": the volume number first, then the archive extension.
     QString removed = takeExtension(stem);
     if (isNumber(removed))

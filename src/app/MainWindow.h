@@ -15,6 +15,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -117,6 +118,8 @@ private:
         QString select;
         QString password;
         std::optional<bool> flat;
+        // Set to stop a listing read in another thread (PEA).
+        std::shared_ptr<std::atomic<bool>> stop;
     };
 
     // The archive whose listing ArchiveModel holds, and how the file was
@@ -208,13 +211,19 @@ private:
     QString externalProgram(const QString &name);
     // Runs 7-Zip with arguments in a task dialog, input going to its
     // standard input (the password); the runner reports the end.
-    // program is 7-Zip unless given.
+    // program is 7-Zip unless given; sevenZipStyle reads progress and exit
+    // codes as 7-Zip's (ceazip-pea writes them alike).
     launcher::TaskRunner *runTask(const QString &title, const QStringList &arguments,
                                   const QString &outputFolder, const QByteArray &input,
-                                  const QString &program = QString());
+                                  const QString &program = QString(), bool sevenZipStyle = false);
     void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
     void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected);
     void extractAce(const QString &archive, const QString &folder, bool selectedOnly);
+    // ceazip-pea: beside CeaZip, else on PATH; empty after telling the user.
+    QString peaProgram();
+    void extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly);
+    // Warn and return true when the shown PEA archive is encrypted.
+    bool refuseEncryptedPea(const QString &archive);
     // Extracts one file of the archive shown to a temporary folder, then
     // opens it: browsed if CeaZip can browse it, else with its application.
     void openArchivedFile(const core::ArchiveEntry &entry);

@@ -65,6 +65,7 @@ private slots:
         QTest::newRow("upper-case tar") << "SRC.TAR.XZ" << "SRC";
         QTest::newRow("tgz") << "/home/u/src.tgz" << "src";
         QTest::newRow("first volume") << "/home/u/big.7z.001" << "big";
+        QTest::newRow("pea first volume") << "/home/u/data.000001.pea" << "data";
         QTest::newRow("tar volume") << "big.tar.001" << "big";
         // Without an extension the folder would take the archive's own
         // name, which is already used by the archive file.

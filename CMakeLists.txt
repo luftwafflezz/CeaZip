@@ -20,6 +20,11 @@ option(CEAZIP_BUILD_TESTS "Build the Qt Test unit tests" ON)
 option(CEAZIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
+# PEA: zlib for its compression, Botan 3 for its hashes (and, later, its
+# encryption), instead of translating Wolfgang Ehrhardt's library.
+find_package(ZLIB REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(Botan REQUIRED IMPORTED_TARGET botan-3)
 qt_standard_project_setup()
 
 include(GNUInstallDirs)

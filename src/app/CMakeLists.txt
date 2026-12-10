@@ -27,7 +27,9 @@ target_link_libraries(ceazip_app
     PUBLIC
         CeaZip::Core
         CeaZip::Launcher
+        CeaZip::Pea
         Qt6::Widgets
+        Qt6::Concurrent
     PRIVATE ceazip_options
 )
 

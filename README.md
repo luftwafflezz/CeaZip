@@ -44,16 +44,25 @@ Build options:
 
 ### Installing the dependencies
 
-On Debian or Ubuntu (24.04 or later):
+CeaZip needs Qt 6.4 or later, zlib and Botan 3 (for PEA archives). On
+Arch:
 
 ```sh
-sudo apt install build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools 7zip
+sudo pacman -S base-devel cmake ninja pkgconf qt6-base zlib botan 7zip
+```
+
+On Debian or Ubuntu (24.04 or later), Botan 3 is not packaged yet: build
+it from source as the CI workflow does (`.github/workflows/build.yml`),
+then:
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config zlib1g-dev qt6-base-dev qt6-base-dev-tools 7zip
 ```
 
 On Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel 7zip
+sudo dnf install gcc-c++ cmake ninja-build pkgconf zlib-devel botan3-devel qt6-qtbase-devel 7zip
 ```
 
 ### Using CeaZip
@@ -106,8 +115,12 @@ browses folders and archives in one list:
   `unace`'s own list breaks on long names); encrypted ones, and ones with
   names leading out of the folder or absolute names, are refused. The
   *upx* type of *Add to archive* writes a copy of a program packed with
-  `upx`, beside it (`prog - 1`). Archives that need another program
-  (PEA, FreeArc...) cannot be opened yet.
+  `upx`, beside it (`prog - 1`). PEA archives (PeaZip's own format,
+  `.pea` and `.000001.pea` volumes) are read by CeaZip itself and tested
+  and extracted whole by its `ceazip-pea` program, which takes PeaZip's
+  `pea UNPEA` arguments; extraction makes a folder named after the
+  archive, as PeaZip does. Encrypted PEA archives cannot be read yet.
+  Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages
 
@@ -136,9 +149,11 @@ does not have stay in English.
 |---|---|
 | `src/core/` | `ceazip_core` library: QtCore-only logic (no GUI code), including the 7-Zip command builder and output parser in `backends/`. |
 | `src/launcher/` | `ceazip_launcher` library: runs backend programs and reports their progress (QtCore only). |
+| `src/pea/` | `ceazip_pea` library and the `ceazip-pea` program: PEA archives (QtCore, zlib and Botan). See `docs/pea-format.md`. |
 | `src/app/` | The `ceazip` Qt Widgets application (`ceazip_app` library plus `main.cpp`). |
 | `tests/` | Qt Test unit tests, one per module; `tests/data/` holds captured 7-Zip output. |
 | `cmake/` | Shared CMake settings (warnings, Qt defines). |
+| `tools/pea/` | Makes the PEA test archives in `tests/data/pea` with PeaZip's own `pea`. |
 | `tools/peazip/` | Generator for the tables taken from PeaZip's sources (`conf.txt` layout, English texts). |
 
 More modules (`pea/`, `crypto/`, `platform/`) are added as

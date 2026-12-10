@@ -169,8 +169,9 @@ private slots:
         QTest::newRow("zip") << "x.zip" << false << true;
         QTest::newRow("iso, not browsing packages") << "x.iso" << false << false;
         QTest::newRow("iso, browsing packages") << "x.iso" << true << true;
-        // Archives PeaZip opens with other backends, which CeaZip lacks.
-        QTest::newRow("pea") << "x.pea" << true << false;
+        // Read by CeaZip itself.
+        QTest::newRow("pea") << "x.pea" << true << true;
+        QTest::newRow("pea volumes") << "x.000001.pea" << false << true;
         QTest::newRow("zstd") << "x.zst" << true << true;
         QTest::newRow("brotli") << "x.br" << false << true;
         QTest::newRow("zpaq") << "x.zpaq" << true << true;
