@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/MainWindow.h"
+#include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
 #include "core/Location.h"
@@ -14,7 +15,10 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QFileDialog>
 #include <QFileSystemModel>
+#include <QLabel>
+#include <QPlainTextEdit>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLineEdit>
@@ -277,12 +281,17 @@ private slots:
         // Extracted to a folder of its own, then opened as any other file.
         m_window->openArchive(home("plain.7z"));
         QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        // With progress and Stop, as any task; gone once the file is out.
         activate(QStringLiteral("b.txt"));
+        QVERIFY(m_window->findChild<app::TaskDialog *>());
         QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
         const QString opened = m_desktop.urls.first().toLocalFile();
+        // On disk with the cache, not in /tmp (often memory).
+        QVERIFY2(opened.startsWith(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)),
+                 qPrintable(opened));
         QCOMPARE(QFileInfo(opened).fileName(), QStringLiteral("b.txt"));
         QCOMPARE(testsupport::readFile(opened), QByteArray("world\n"));
-        QVERIFY(!opened.startsWith(m_home));
         QCOMPARE(m_window->location(), archiveLocation(home("plain.7z")));
 
         // A file in a folder of the archive; and the same file again, as a
@@ -331,6 +340,76 @@ private slots:
         QVERIFY(m_window->location().archive != home("plain.7z"));
         QTRY_COMPARE(sortedNames(), (QStringList{"b.txt", "dir"}));
         QVERIFY(m_desktop.urls.isEmpty());
+
+        // Extracting from it starts at home, not in the temporary folder
+        // removed when CeaZip closes.
+        QString offered;
+        whenShown<QFileDialog>([&offered](QFileDialog *dialog) {
+            offered = dialog->directory().absolutePath();
+            dialog->reject();
+        });
+        action("extract")->trigger();
+        QTRY_VERIFY(!offered.isEmpty());
+        QCOMPARE(offered, m_home);
+    }
+
+    void wrongPasswordAsksAgain()
+    {
+        // Names readable, contents encrypted: the password is asked on opening.
+        const QString locked = m_tmp.filePath(QStringLiteral("locked.zip"));
+        sevenZip({QStringLiteral("a"), QStringLiteral("-tzip"), QStringLiteral("-ppw"), locked,
+                  m_tmp.filePath(QStringLiteral("src/b.txt"))});
+        m_window->openArchive(locked);
+        QTRY_COMPARE(m_window->location(), archiveLocation(locked));
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("wrong"));
+            dialog->accept();
+        });
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        activate(QStringLiteral("b.txt *"));
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("Wrong password")), qPrintable(shown));
+        QVERIFY(m_desktop.urls.isEmpty());
+        if (app::TaskDialog *dialog = visibleTaskDialog())
+            dialog->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+
+        // Asked again, not tried with the wrong one.
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        activate(QStringLiteral("b.txt *"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QCOMPARE(asked, 2);
+        QCOMPARE(testsupport::readFile(m_desktop.urls.first().toLocalFile()), QByteArray("world\n"));
+    }
+
+    void programsAreOpenedNotRun()
+    {
+        // Extracted without their executable bits, so the desktop opens
+        // a script or a .desktop file rather than running it.
+        const QString script = m_tmp.filePath(QStringLiteral("exec/run.sh"));
+        writeFile(script, "#!/bin/sh\necho ran\n");
+        QVERIFY(QFile::setPermissions(script, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                                                  | QFile::ReadGroup | QFile::ExeGroup
+                                                  | QFile::ReadOther | QFile::ExeOther));
+        const QString archive = m_tmp.filePath(QStringLiteral("exec.7z"));
+        sevenZip({QStringLiteral("a"), archive, script});
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), archiveLocation(archive));
+        activate(QStringLiteral("run.sh"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        const QFileInfo opened(m_desktop.urls.first().toLocalFile());
+        QVERIFY(opened.isFile());
+        QVERIFY(!opened.isExecutable());
     }
 
     void aceFilesAreExtractedFirst()
@@ -355,15 +434,13 @@ private slots:
         writeFile(broken, "not compressed at all\n");
         m_window->openArchive(broken);
         QTRY_COMPARE(m_window->location(), archiveLocation(broken));
-        QString shown;
-        whenShown<QMessageBox>([&shown](QMessageBox *box) {
-            shown = box->text() + box->informativeText();
-            box->accept();
-        });
         activate(QStringLiteral("broken.txt"));
-        QTRY_VERIFY(!shown.isEmpty());
-        QVERIFY2(shown.contains(QStringLiteral("broken.txt")), qPrintable(shown));
+        // The task's window stays, with the tool's reason.
+        QTRY_VERIFY(visibleTaskDialog() && taskDialogText().contains(QStringLiteral("zstd failed")));
+        QVERIFY2(taskDialogText().contains(QStringLiteral("broken.txt.zst")),
+                 qPrintable(taskDialogText()));
         QVERIFY(m_desktop.urls.isEmpty());
+        visibleTaskDialog()->reject();
     }
 
     void cancelledPasswordStays()
@@ -1079,6 +1156,28 @@ private:
     }
 
     // Double-click or Enter on the row named name.
+    static app::TaskDialog *visibleTaskDialog()
+    {
+        for (QWidget *widget : QApplication::topLevelWidgets()) {
+            auto *dialog = qobject_cast<app::TaskDialog *>(widget);
+            if (dialog && dialog->isVisible())
+                return dialog;
+        }
+        return nullptr;
+    }
+
+    static QString taskDialogText()
+    {
+        QStringList texts;
+        if (app::TaskDialog *dialog = visibleTaskDialog()) {
+            for (const QLabel *label : dialog->findChildren<QLabel *>())
+                texts << label->text();
+            for (const QPlainTextEdit *log : dialog->findChildren<QPlainTextEdit *>())
+                texts << log->toPlainText();
+        }
+        return texts.join(QLatin1Char('\n'));
+    }
+
     void activate(const QString &name)
     {
         QTRY_VERIFY2(rowNamed(name).isValid(), qPrintable(names().join(QLatin1Char(','))));
