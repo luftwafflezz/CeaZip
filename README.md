@@ -80,6 +80,9 @@ browses folders and archives in one list:
   temporary folder in `~/.cache/CeaZip` (removed when CeaZip closes),
   without its executable bit, and opens it with its application, or
   browses it if it is an archive itself.
+- Files dropped on the window from a file manager: one archive is opened;
+  anything else goes to *Add to archive*. Folders and archives dropped on
+  the bookmarks become bookmarks.
 - *Add to archive* (Ctrl+N) creates an archive from the files and
   folders selected: 7z, zip, tar, gzip, bzip2, xz, wim, zstd, brotli or zpaq, with a
   compression level and method, a password (and, for 7z, encrypted file

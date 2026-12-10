@@ -11,6 +11,7 @@
 
 #include "MainWindow.h"
 
+#include "core/FileTypes.h"
 #include "core/History.h"
 #include "core/Settings.h"
 
@@ -128,6 +129,32 @@ QWidget *MainWindow::createHistoryList()
     connect(m_historyList, &QTreeWidget::itemActivated, this, open);
     showHistory();
     return m_historyList;
+}
+
+void MainWindow::bookmarkPaths(const QStringList &paths)
+{
+    QStringList skipped;
+    bool added = false;
+    for (const QString &path : paths) {
+        const QFileInfo info(path);
+        core::Bookmark bookmark;
+        if (info.isDir())
+            bookmark.location = core::diskLocation(info.absoluteFilePath());
+        else if (core::canBrowse(path, browsePackages()))
+            bookmark.location = core::archiveLocation(info.absoluteFilePath());
+        else {
+            skipped << info.fileName();
+            continue;
+        }
+        added = core::addBookmark(m_bookmarks, bookmark, QDateTime::currentDateTime()) || added;
+    }
+    if (added) {
+        saveBookmarks();
+        showBookmarks();
+    }
+    if (!skipped.isEmpty())
+        statusBar()->showMessage(tr("Only folders and archives can be bookmarked: %1.")
+                                     .arg(skipped.join(QStringLiteral(", "))));
 }
 
 void MainWindow::addBookmark()
