@@ -35,8 +35,8 @@ enum PeaToolExit : int {
 
 struct PeaToolIo
 {
-    std::function<void(const QString &)> out; // Report.
-    std::function<void(const QString &)> err; // Progress ("\r 42%") and usage.
+    std::function<void(const QString &)> out; // Report, errors and usage.
+    std::function<void(const QString &)> err; // Progress only ("\r 42%").
     std::function<bool()> stopRequested;
 };
 

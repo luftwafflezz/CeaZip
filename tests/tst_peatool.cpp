@@ -73,6 +73,10 @@ private slots:
         QVERIFY2(result.out.contains(QStringLiteral("Everything is OK")), qPrintable(result.out));
         QVERIFY2(result.err.contains(QStringLiteral("100%")), qPrintable(result.err));
         QVERIFY(leftovers(dir.path()).isEmpty());
+        // As any folder made there, not private as its work folder was.
+        QVERIFY(QDir(dir.path()).mkdir(QStringLiteral("plain")));
+        QCOMPARE(QFileInfo(dir.filePath(QStringLiteral("result"))).permissions(),
+                 QFileInfo(dir.filePath(QStringLiteral("plain"))).permissions());
     }
 
     void takenNameGetsANumber()
@@ -186,7 +190,9 @@ private slots:
         QFETCH(QStringList, arguments);
         const Run result = run(arguments);
         QCOMPARE(result.exit, int(PeaToolUsage));
-        QVERIFY(!result.err.isEmpty());
+        // On stdout: CeaZip's task window shows it, and reads stderr for
+        // progress only.
+        QVERIFY(!result.out.isEmpty());
     }
 };
 

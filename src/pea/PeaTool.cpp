@@ -22,8 +22,11 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+
+#include <sys/stat.h>
 
 namespace ceazip::pea {
 
@@ -102,27 +105,27 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
 {
     // parse_unpea_cl
     if (arguments.size() < 7) {
-        io.err(usage());
+        io.out(usage());
         return PeaToolUsage;
     }
     const QString archive = QFileInfo(arguments.at(1)).absoluteFilePath();
     if (!QFileInfo(archive).isFile()) {
-        io.err(tr("\"%1\" does not exist.\n").arg(arguments.at(1)));
+        io.out(tr("\"%1\" does not exist.\n").arg(arguments.at(1)));
         return PeaToolUsage;
     }
     if (arguments.at(3).toUpper() != QStringLiteral("RESETDATE")) {
-        io.err(tr("\"%1\" is not supported: RESETDATE is the only option for dates.\n").arg(arguments.at(3)));
+        io.out(tr("\"%1\" is not supported: RESETDATE is the only option for dates.\n").arg(arguments.at(3)));
         return PeaToolUsage;
     }
     const QString attributes = arguments.at(4).toUpper();
     if (attributes != QStringLiteral("SETATTR") && attributes != QStringLiteral("RESETATTR")) {
-        io.err(tr("\"%1\" is not SETATTR or RESETATTR.\n").arg(arguments.at(4)));
+        io.out(tr("\"%1\" is not SETATTR or RESETATTR.\n").arg(arguments.at(4)));
         return PeaToolUsage;
     }
     const QString structure = arguments.at(5).toUpper();
     const bool extract = structure == QStringLiteral("EXTRACT2DIR");
     if (!extract && structure != QStringLiteral("EXTRACT2TEST") && structure != QStringLiteral("EXTRACT2TESTB")) {
-        io.err(tr("\"%1\" is not EXTRACT2DIR, EXTRACT2TEST or EXTRACT2TESTB.\n").arg(arguments.at(5)));
+        io.out(tr("\"%1\" is not EXTRACT2DIR, EXTRACT2TEST or EXTRACT2TESTB.\n").arg(arguments.at(5)));
         return PeaToolUsage;
     }
     const QString mode = arguments.at(6).toUpper();
@@ -130,11 +133,11 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
     const QStringList batchModes{QStringLiteral("BATCH"), QStringLiteral("BATCH_REPORT"),
                                  QStringLiteral("HIDDEN"), QStringLiteral("HIDDEN_REPORT")};
     if (!interactive && !batchModes.contains(mode)) {
-        io.err(tr("\"%1\" is not an operation mode.\n").arg(arguments.at(6)));
+        io.out(tr("\"%1\" is not an operation mode.\n").arg(arguments.at(6)));
         return PeaToolUsage;
     }
     if (!interactive && arguments.size() < 9) {
-        io.err(tr("%1 needs a password and a keyfile (\"default\", \"NOKEYFILE\" for none).\n").arg(mode));
+        io.out(tr("%1 needs a password and a keyfile (\"default\", \"NOKEYFILE\" for none).\n").arg(mode));
         return PeaToolUsage;
     }
 
@@ -145,7 +148,7 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
     const QFileInfo outputInfo(output);
     const QString outputFolder = outputInfo.absolutePath();
     if (extract && (!QFileInfo(outputFolder).isDir() || outputInfo.fileName().isEmpty())) {
-        io.err(tr("The output folder %1 does not exist.\n").arg(outputFolder));
+        io.out(tr("The output folder %1 does not exist.\n").arg(outputFolder));
         return PeaToolUsage;
     }
 
@@ -192,6 +195,10 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
             return PeaToolError;
         }
         work->setAutoRemove(false);
+        // As any folder made there: the work folder was private.
+        const mode_t mask = ::umask(0);
+        ::umask(mask);
+        ::chmod(QFile::encodeName(target).constData(), 0777 & ~mask);
         io.out(tr("Extracted to %1\n").arg(target));
     }
     io.err(QStringLiteral("\r100%\n"));
@@ -205,7 +212,7 @@ int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
 {
     if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("UNPEA"))
         return unpea(arguments, io);
-    io.err(usage());
+    io.out(usage());
     return PeaToolUsage;
 }
 

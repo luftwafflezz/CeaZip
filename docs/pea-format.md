@@ -79,3 +79,6 @@ PeaZip's `unpea` makes a folder named after the archive (`name`, or
 first object's parent folder (`extract2dir`). Names that are not absolute,
 or contain `..`, are refused. A file whose name is taken gets
 `name - 1.ext` (PeaZip's own code makes that `name.ext - 1.ext`).
+A file whose folder is not in the archive (a file given after a folder
+from elsewhere) keeps its path below the top in CeaZip; PeaZip puts it at
+the top, as its `setcurrentdir` into the missing folder fails.

@@ -234,6 +234,9 @@ public:
     // The relative path, or empty when the name is not safe.
     QString map(const QString &stored, bool folder)
     {
+        // The system would stop at NUL and write an earlier name again.
+        if (stored.contains(QChar(0)))
+            return {};
         QString name = stored;
         // Made on Windows: "C:\dir\file" or "\\server\share\file".
         static const QRegularExpression windows(QStringLiteral("^([A-Za-z]:[\\\\/]|\\\\\\\\)"));
@@ -253,18 +256,32 @@ public:
         const QString parent = QLatin1Char('/') + parts.join(QLatin1Char('/'))
                                + (parts.isEmpty() ? QString() : QStringLiteral("/"));
         const QString full = parent + leaf;
+        QString mapped;
         if (folder) {
-            if (!m_subroot.isEmpty() && parent.startsWith(m_base))
-                return full.mid(m_subroot.size());
+            // Inside the last folder given at the top: below it. Else (no
+            // folder yet, as after a file) a new top (PeaZip's
+            // AnsiContainsStr(fnpath, '') is false).
+            if (!m_base.isEmpty() && parent.startsWith(m_base)) {
+                mapped = full.mid(m_subroot.size());
+            } else {
+                m_subroot = parent;
+                m_base = full + QLatin1Char('/');
+                mapped = leaf;
+            }
+        } else if (m_subroot.isEmpty()) {
             m_subroot = parent;
-            m_base = full + QLatin1Char('/');
-            return leaf;
+            mapped = leaf;
+        } else {
+            mapped = parent.startsWith(m_subroot) ? full.mid(m_subroot.size()) : leaf;
         }
-        if (m_subroot.isEmpty()) {
-            m_subroot = parent;
-            return leaf;
+        // Whatever the above gives, it stays inside the output folder.
+        if (mapped.startsWith(QLatin1Char('/')))
+            return {};
+        for (const QString &part : mapped.split(QLatin1Char('/'))) {
+            if (part.isEmpty() || part == QStringLiteral(".") || part == QStringLiteral(".."))
+                return {};
         }
-        return parent.startsWith(m_subroot) ? full.mid(m_subroot.size()) : leaf;
+        return mapped;
     }
 
 private:

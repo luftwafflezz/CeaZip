@@ -249,6 +249,8 @@ private slots:
         QTest::newRow("dot dot") << QByteArray("/r/../../outside.txt");
         QTest::newRow("windows dot dot") << QByteArray("C:\\r\\..\\..\\outside.txt");
         QTest::newRow("no root") << QByteArray("outside.txt");
+        // The system stops at NUL: "/r/ok.txt" would be written again.
+        QTest::newRow("nul") << QByteArray("/r/ok.txt\0.evil", 16);
     }
 
     void unsafeNamesAreRefused()
@@ -264,7 +266,9 @@ private slots:
         options.outputFolder = out;
         const PeaResult result = readPea(archive, options);
         QVERIFY(!result.ok());
-        QVERIFY2(result.error.contains(QString::fromLatin1(name)), qPrintable(result.error));
+        QVERIFY2(result.error.contains(QString::fromLatin1(name.left(name.indexOf('\0') < 0 ? name.size() : name.indexOf('\0')))),
+                 qPrintable(result.error));
+        QCOMPARE(readFile(out + QStringLiteral("/ok.txt")), QByteArray());
         QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("out/outside.txt"))));
         QVERIFY(!QFile::exists(dir.filePath(QStringLiteral("outside.txt"))));
         QVERIFY(!QFile::exists(out + QStringLiteral("/outside.txt")));
@@ -287,6 +291,50 @@ private slots:
         QVERIFY2(result.ok(), qPrintable(result.error));
         QCOMPARE(paths(result), (QStringList{"dir/", "dir/f.txt", "dir/sub/", "dir/sub/g.txt"}));
         QCOMPARE(readFile(options.outputFolder + QStringLiteral("/dir/sub/g.txt")), QByteArray("g\n"));
+    }
+
+    void folderAfterFileFromElsewhere_data()
+    {
+        // pea writes objects in input order: a file given first, then a
+        // folder from another directory. PeaZip puts the folder at the top.
+        QTest::addColumn<QList<testsupport::PeaItem>>("items");
+        QTest::addColumn<QStringList>("expected");
+        QTest::newRow("shallower") << QList<testsupport::PeaItem>{
+            {"/x/deep/deeper/f.txt", "f\n"}, {"/x/xy/", {}, true}, {"/x/xy/h.txt", "h\n"},
+            {"/x/xy/in/", {}, true}, {"/x/xy/in/g.txt", "g\n"}}
+            << QStringList{"f.txt", "xy/", "xy/h.txt", "xy/in/", "xy/in/g.txt"};
+        QTest::newRow("longer name") << QList<testsupport::PeaItem>{
+            {"/t3/aa/f.txt", "f\n"}, {"/t3/bbbbbbbbbbbb/", {}, true}, {"/t3/bbbbbbbbbbbb/s/", {}, true},
+            {"/t3/bbbbbbbbbbbb/s/g.txt", "g\n"}}
+            << QStringList{"bbbbbbbbbbbb/", "bbbbbbbbbbbb/s/", "bbbbbbbbbbbb/s/g.txt", "f.txt"};
+        QTest::newRow("dots in a name") << QList<testsupport::PeaItem>{
+            {"/q/a/f.txt", "f\n"}, {"/q/zz../", {}, true}, {"/q/zz../c/", {}, true},
+            {"/q/zz../c/g.txt", "g\n"}}
+            << QStringList{"f.txt", "zz../", "zz../c/", "zz../c/g.txt"};
+    }
+
+    void folderAfterFileFromElsewhere()
+    {
+        QFETCH(QList<testsupport::PeaItem>, items);
+        QFETCH(QStringList, expected);
+        QTemporaryDir dir;
+        const QString archive = dir.filePath(QStringLiteral("mixed.pea"));
+        writeFile(archive, testsupport::peaArchive(items));
+        const QString out = dir.filePath(QStringLiteral("work/out"));
+        QVERIFY(QDir().mkpath(out));
+        PeaOptions options;
+        options.mode = PeaMode::Extract;
+        options.outputFolder = out;
+        const PeaResult result = readPea(archive, options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(paths(result), expected);
+        // Nothing beside the output folder.
+        QCOMPARE(QDir(dir.filePath(QStringLiteral("work"))).entryList(QDir::AllEntries | QDir::NoDotAndDotDot),
+                 QStringList{QStringLiteral("out")});
+        for (const QString &path : expected) {
+            if (!path.endsWith(QLatin1Char('/')))
+                QVERIFY2(QFileInfo(out + QLatin1Char('/') + path).isFile(), qPrintable(path));
+        }
     }
 
     void sameNameIsNumbered()
