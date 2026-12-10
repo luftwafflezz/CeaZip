@@ -83,8 +83,17 @@ void TaskDialog::onOutput(const QString &text)
     m_log->moveCursor(QTextCursor::End);
 }
 
+void TaskDialog::setCloseWhenSucceeded(bool close)
+{
+    m_closeWhenSucceeded = close;
+}
+
 void TaskDialog::onFinished(const launcher::TaskResult &result)
 {
+    if (m_closeWhenSucceeded && result.succeeded()) {
+        accept();
+        return;
+    }
     if (m_progress->maximum() == 0)
         m_progress->setRange(0, 100);
     if (result.succeeded())

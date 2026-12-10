@@ -28,6 +28,9 @@ public:
 
     // Folder to offer opening when the task succeeds (extraction output).
     void setOutputFolder(const QString &folder);
+    // Close by itself when the task succeeds (a step toward something
+    // else, as extracting a file to open it); a failure stays shown.
+    void setCloseWhenSucceeded(bool close);
 
     // Escape and the window's close button end here. While the task runs
     // they stop it instead of hiding the dialog, so a task never goes on
@@ -47,6 +50,7 @@ private:
     QPushButton *m_openButton;
     QPushButton *m_closeButton;
     QString m_outputFolder;
+    bool m_closeWhenSucceeded = false;
 };
 
 } // namespace ceazip::app

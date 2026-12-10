@@ -13,8 +13,10 @@
 #include <QDateTime>
 #include <QMainWindow>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QAbstractItemModel;
@@ -202,6 +204,9 @@ private:
     void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
     void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected);
     void extractAce(const QString &archive, const QString &folder, bool selectedOnly);
+    // Extracts one file of the archive shown to a temporary folder, then
+    // opens it: browsed if CeaZip can browse it, else with its application.
+    void openArchivedFile(const core::ArchiveEntry &entry);
     // Runs program with arguments(staging) writing to a new hidden folder
     // beside folder, then moves what it wrote into folder with the
     // overwrite policy.
@@ -237,6 +242,10 @@ private:
     int m_generation = 0;
     ListedArchive m_listed;
     QString m_password; // Of the archive shown, once known.
+    // Files opened from archives are extracted here, each to a folder of
+    // its own; removed with the window.
+    std::unique_ptr<QTemporaryDir> m_openedFiles;
+    int m_openedCount = 0;
     QString m_pendingSelect; // Name to select once the disk folder loads.
 
     QAction *m_openAction = nullptr;

@@ -451,7 +451,7 @@ void MainWindow::activate(const QModelIndex &index)
                 m_flatAction->setChecked(false);
             go(target, Move::Visit);
         } else {
-            statusBar()->showMessage(tr("Extract %1 to open it.").arg(entry.name));
+            openArchivedFile(entry);
         }
         return;
     }
@@ -880,6 +880,120 @@ void MainWindow::extractAce(const QString &archive, const QString &folder, bool 
     });
 }
 
+void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
+{
+    const QString archive = location().archive;
+    const core::Backend backend = core::backendFor(archive);
+    const std::optional<core::StreamTool> tool = core::streamToolFor(archive);
+    if (backend == core::Backend::Ace) {
+        // unace has no partial extraction; PeaZip opens an ACE file only
+        // when it is the archive's only one.
+        statusBar()->showMessage(
+            tr("ACE archives are extracted whole: extract the archive to open %1.").arg(entry.name));
+        return;
+    }
+    QStringList zpaqItems;
+    if (backend == core::Backend::Zpaq) {
+        zpaqItems = core::zpaqSelection({entry.path}, m_model->listing().entries);
+        if (zpaqItems.isEmpty()
+            || !core::unsafeZpaqPaths(m_model->listing().entries).isEmpty()) {
+            statusBar()->showMessage(tr("Extract the archive to open %1.").arg(entry.name));
+            return;
+        }
+    }
+    if (!tool && backend != core::Backend::Zpaq && !ensureContentsPassword())
+        return;
+
+    // Found first, so nothing is made for a program that is missing.
+    QString program;
+    if (tool) {
+        program = streamProgram(*tool);
+        if (program.isEmpty())
+            return;
+    } else if (backend == core::Backend::Zpaq) {
+        program = externalProgram(QStringLiteral("zpaq"));
+        if (program.isEmpty())
+            return;
+    } // 7-Zip: found by runTask().
+
+    if (!m_openedFiles) {
+        // On disk with the cache: /tmp is often memory, and files opened
+        // from archives can be large.
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        QDir().mkpath(cache);
+        m_openedFiles = std::make_unique<QTemporaryDir>(cache + QStringLiteral("/opened-XXXXXX"));
+        if (!m_openedFiles->isValid()) {
+            m_openedFiles.reset();
+            QMessageBox::warning(this, tr("Cannot open"),
+                                 tr("No temporary folder could be made to extract %1 to.")
+                                     .arg(entry.name));
+            return;
+        }
+    }
+    const QString folder = m_openedFiles->filePath(QString::number(++m_openedCount));
+    if (!QDir().mkpath(folder)) {
+        QMessageBox::warning(this, tr("Cannot open"), tr("%1 could not be created.").arg(folder));
+        return;
+    }
+
+    QStringList arguments;
+    QByteArray input;
+    QString output;
+    if (tool) {
+        output = QDir(folder).filePath(entry.path);
+        arguments = core::streamExtractArguments(*tool, core::linkTarget(archive), output);
+    } else if (backend == core::Backend::Zpaq) {
+        output = QDir(folder).filePath(core::ArchiveTree::normalized(entry.path));
+        arguments = core::zpaqExtractArguments(archive, folder, zpaqItems,
+                                               m_model->listing().version);
+    } else {
+        core::SevenZipExtractOptions options;
+        options.outputDirectory = folder;
+        options.keepPaths = false; // Only the file, under its own name.
+        options.items = {entry.path};
+        arguments = core::sevenZipExtractArguments(archive, options);
+        input = core::sevenZipPasswordInput(m_password);
+        output = QDir(folder).filePath(entry.name);
+    }
+
+    // The task's window shows progress and Stop, and is modal: nothing
+    // else starts meanwhile. It closes by itself once the file is out.
+    launcher::TaskRunner *runner =
+        runTask(tr("Opening %1").arg(entry.name), arguments, QString(), input, program);
+    if (!runner)
+        return;
+    if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
+        dialog->setCloseWhenSucceeded(true);
+    const QString name = entry.name;
+    const bool sevenZip = program.isEmpty();
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, name, output, sevenZip](const launcher::TaskResult &result) {
+                if (!result.succeeded()) {
+                    // Asked again next time, not tried with the wrong one.
+                    if (sevenZip && core::sevenZipOutputReportsWrongPassword(result.output)) {
+                        m_password = m_listed.password;
+                        QMessageBox::warning(this, tr("Cannot open"),
+                                             tr("Wrong password for %1.").arg(name));
+                    }
+                    return;
+                }
+                if (!QFileInfo(output).isFile()) {
+                    QMessageBox::warning(this, tr("Cannot open"),
+                                         tr("%1 could not be extracted to open it.").arg(name));
+                    return;
+                }
+                // Opened, not run: a script or a .desktop file keeps no
+                // executable bit.
+                QFile::setPermissions(output, QFile::permissions(output)
+                                                  & ~(QFile::ExeOwner | QFile::ExeUser
+                                                      | QFile::ExeGroup | QFile::ExeOther));
+                if (core::canBrowse(output, browsePackages()))
+                    go(core::archiveLocation(output), Move::Visit);
+                else
+                    QDesktopServices::openUrl(QUrl::fromLocalFile(output));
+            });
+}
+
 void MainWindow::extractThroughStaging(
     const QString &archive, const QString &folder, const QString &program,
     const std::function<QStringList(const QString &staging)> &arguments)
@@ -1080,8 +1194,12 @@ void MainWindow::chooseExtractFolder(bool selectedOnly)
 {
     if (archivePath().isEmpty())
         return;
+    // Not into the temporary folder of a file opened from an archive:
+    // it goes when CeaZip closes.
+    const QString archive = archivePath();
+    const bool opened = m_openedFiles && archive.startsWith(m_openedFiles->path() + QLatin1Char('/'));
     const QString folder = QFileDialog::getExistingDirectory(
-        this, tr("Extract to"), QFileInfo(archivePath()).absolutePath());
+        this, tr("Extract to"), opened ? QDir::homePath() : QFileInfo(archive).absolutePath());
     if (!folder.isEmpty())
         extractArchive(folder, selectedOnly);
 }
@@ -1100,6 +1218,7 @@ void MainWindow::createActions()
 
     m_extractAction = new QAction(QIcon::fromTheme(QStringLiteral("archive-extract")),
                                   tr("&Extract..."), this);
+    m_extractAction->setObjectName(QStringLiteral("extract"));
     m_extractAction->setShortcut(QKeySequence(tr("Ctrl+E")));
     connect(m_extractAction, &QAction::triggered, this, [this]() { chooseExtractFolder(false); });
 
