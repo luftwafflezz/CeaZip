@@ -156,6 +156,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
 
     setAcceptDrops(true);
+    // File managers offer dropped paths as text too, which the address bar
+    // would paste: files dropped on it are the window's.
+    m_address->setAcceptDrops(false);
     showDiskFolder(location().folder, QString());
     // By name, ascending (the header's default is descending). The header
     // keeps this when the list switches between disk and archive.
@@ -1142,24 +1145,37 @@ QStringList droppedFiles(const QMimeData *data)
 
 } // namespace
 
+namespace {
+
+// Accepted as a copy whatever the source proposes: a file manager may
+// delete what it was told was moved, and CeaZip only reads it.
+bool acceptAsCopy(QDropEvent *event)
+{
+    if (!(event->possibleActions() & Qt::CopyAction)
+        || droppedFiles(event->mimeData()).isEmpty())
+        return false;
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    return true;
+}
+
+} // namespace
+
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (!droppedFiles(event->mimeData()).isEmpty())
-        event->acceptProposedAction();
+    acceptAsCopy(event);
 }
 
 void MainWindow::dragMoveEvent(QDragMoveEvent *event)
 {
-    if (!droppedFiles(event->mimeData()).isEmpty())
-        event->acceptProposedAction();
+    acceptAsCopy(event);
 }
 
 void MainWindow::dropEvent(QDropEvent *event)
 {
-    const QStringList paths = droppedFiles(event->mimeData());
-    if (paths.isEmpty())
+    if (!acceptAsCopy(event))
         return;
-    event->acceptProposedAction();
+    const QStringList paths = droppedFiles(event->mimeData());
     // Handled once the drop is over: the file manager is not kept waiting
     // on a dialog.
     QWidget *under = childAt(event->position().toPoint());
