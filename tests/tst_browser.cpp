@@ -23,6 +23,7 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
@@ -32,6 +33,7 @@
 
 #include <unistd.h>
 
+#include "AceWriter.h"
 #include "WindowTestSupport.h"
 
 using namespace ceazip;
@@ -270,15 +272,98 @@ private slots:
         QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("x.pea")));
     }
 
-    void fileInsideArchiveSaysExtractFirst()
+    void opensFileInsideArchive()
     {
+        // Extracted to a folder of its own, then opened as any other file.
         m_window->openArchive(home("plain.7z"));
         QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
-        m_window->statusBar()->clearMessage();
         activate(QStringLiteral("b.txt"));
-        QVERIFY(m_desktop.urls.isEmpty());
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        const QString opened = m_desktop.urls.first().toLocalFile();
+        QCOMPARE(QFileInfo(opened).fileName(), QStringLiteral("b.txt"));
+        QCOMPARE(testsupport::readFile(opened), QByteArray("world\n"));
+        QVERIFY(!opened.startsWith(m_home));
         QCOMPARE(m_window->location(), archiveLocation(home("plain.7z")));
-        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("b.txt")));
+
+        // A file in a folder of the archive; and the same file again, as a
+        // copy of its own (the first may still be open).
+        activate(QStringLiteral("dir"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z"), QStringLiteral("dir")));
+        activate(QStringLiteral("c d.txt"));
+        QTRY_COMPARE(m_desktop.urls.size(), 2);
+        QCOMPARE(testsupport::readFile(m_desktop.urls.at(1).toLocalFile()), QByteArray("spaces\n"));
+        activate(QStringLiteral("c d.txt"));
+        QTRY_COMPARE(m_desktop.urls.size(), 3);
+        QVERIFY(m_desktop.urls.at(2) != m_desktop.urls.at(1));
+        QCOMPARE(testsupport::readFile(m_desktop.urls.at(2).toLocalFile()), QByteArray("spaces\n"));
+
+        // Removed with the window.
+        const QString folder = QFileInfo(opened).absolutePath();
+        QVERIFY(QFileInfo::exists(folder));
+        m_window.reset();
+        QVERIFY(!QFileInfo::exists(opened));
+    }
+
+    void opensFileWithTheKnownPassword()
+    {
+        int asked = 0;
+        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+            ++asked;
+            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->accept();
+        });
+        m_window->openArchive(home("hidden.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
+        activate(QStringLiteral("b.txt *"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QCOMPARE(testsupport::readFile(m_desktop.urls.first().toLocalFile()), QByteArray("world\n"));
+        QCOMPARE(asked, 1);
+    }
+
+    void archiveInsideArchiveIsBrowsed()
+    {
+        const QString nested = m_tmp.filePath(QStringLiteral("nested.zip"));
+        sevenZip({QStringLiteral("a"), QStringLiteral("-tzip"), nested, home("plain.7z")});
+        m_window->openArchive(nested);
+        QTRY_COMPARE(m_window->location(), archiveLocation(nested));
+        activate(QStringLiteral("plain.7z"));
+        QTRY_COMPARE(QFileInfo(m_window->location().archive).fileName(), QStringLiteral("plain.7z"));
+        QVERIFY(m_window->location().archive != home("plain.7z"));
+        QTRY_COMPARE(sortedNames(), (QStringList{"b.txt", "dir"}));
+        QVERIFY(m_desktop.urls.isEmpty());
+    }
+
+    void aceFilesAreExtractedFirst()
+    {
+        // unace cannot take one file out of an archive.
+        const QString ace = m_tmp.filePath(QStringLiteral("one.ace"));
+        writeFile(ace, testsupport::AceWriter::archive({{"a.txt", "a\n"}}));
+        m_window->openArchive(ace);
+        QTRY_COMPARE(m_window->location(), archiveLocation(ace));
+        m_window->statusBar()->clearMessage();
+        activate(QStringLiteral("a.txt"));
+        QTest::qWait(100);
+        QVERIFY(m_desktop.urls.isEmpty());
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("a.txt")));
+    }
+
+    void failureIsReported()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("zstd")).isEmpty())
+            QSKIP("zstd is not installed");
+        const QString broken = m_tmp.filePath(QStringLiteral("broken.txt.zst"));
+        writeFile(broken, "not compressed at all\n");
+        m_window->openArchive(broken);
+        QTRY_COMPARE(m_window->location(), archiveLocation(broken));
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        activate(QStringLiteral("broken.txt"));
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("broken.txt")), qPrintable(shown));
+        QVERIFY(m_desktop.urls.isEmpty());
     }
 
     void cancelledPasswordStays()
