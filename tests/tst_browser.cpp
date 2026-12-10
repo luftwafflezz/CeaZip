@@ -23,6 +23,7 @@
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QProcess>
@@ -441,6 +442,62 @@ private slots:
                  qPrintable(taskDialogText()));
         QVERIFY(m_desktop.urls.isEmpty());
         visibleTaskDialog()->reject();
+    }
+
+    void droppedArchiveIsOpened()
+    {
+        QVERIFY(drop({home("plain.7z")}, m_view->viewport()));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+    }
+
+    void droppedOnBookmarksBecomeBookmarks()
+    {
+        // Onto the bookmarks, shown in the side panel.
+        m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(0);
+        QVERIFY(bookmarkList()->isVisible());
+        QVERIFY(drop({home("folder"), home("plain.7z"), home("notes.txt")},
+                     bookmarkList()->viewport()));
+        // Folders and archives; a plain file is no place to go.
+        QTRY_COMPARE(bookmarkList()->topLevelItemCount(), 2);
+        QCOMPARE(m_window->location(), diskLocation(m_home));
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("notes.txt")));
+    }
+
+    void addressBarPassesFileDropsOn()
+    {
+        // File managers send the paths as text too, which the address bar
+        // would paste; the drop is the window's.
+        const QString before = m_address->text();
+        QVERIFY(drop({home("plain.7z")}, m_address));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!m_address->text().contains(QStringLiteral("file://")));
+        QVERIFY(m_address->text() != before + QUrl::fromLocalFile(home("plain.7z")).toString());
+    }
+
+    void dropsAreCopiesNeverMoves()
+    {
+        // A file manager may delete what it was told was moved: CeaZip
+        // only reads what is dropped, even when Shift asks for a move.
+        const DropResult shifted = dropOn({home("plain.7z")}, m_view->viewport(),
+                                          Qt::CopyAction | Qt::MoveAction, Qt::ShiftModifier);
+        QVERIFY(shifted.dropped);
+        QCOMPARE(shifted.action, Qt::CopyAction);
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        // A source that only moves is refused.
+        QVERIFY(!dropOn({home("plain.7z")}, m_view->viewport(), Qt::MoveAction).entered);
+    }
+
+    void onlyFilesAreAccepted()
+    {
+        QMimeData web;
+        web.setUrls({QUrl(QStringLiteral("https://example.com/a.zip"))});
+        // Qt 6.4 has only the QPoint constructor, deprecated later.
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction, &web, Qt::LeftButton, Qt::NoModifier);
+        QT_WARNING_POP
+        QApplication::sendEvent(m_window.get(), &enter);
+        QVERIFY(!enter.isAccepted());
     }
 
     void cancelledPasswordStays()
@@ -1176,6 +1233,59 @@ private:
                 texts << log->toPlainText();
         }
         return texts.join(QLatin1Char('\n'));
+    }
+
+    struct DropResult
+    {
+        bool entered = false;
+        bool dropped = false;
+        Qt::DropAction action = Qt::IgnoreAction;
+    };
+
+    // Drops local files on the middle of target, a widget of the window,
+    // delivered as Qt delivers a file manager's drop: to the widget there
+    // that accepts drops, or its nearest parent that does.
+    DropResult dropOn(const QStringList &paths, QWidget *target,
+                      Qt::DropActions actions = Qt::CopyAction,
+                      Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QMimeData data;
+        QList<QUrl> urls;
+        for (const QString &path : paths)
+            urls << QUrl::fromLocalFile(path);
+        data.setUrls(urls);
+        // File managers offer the paths as text too.
+        QStringList texts;
+        for (const QUrl &url : urls)
+            texts << url.toString();
+        data.setText(texts.join(QLatin1Char('\n')));
+        const QPoint inWindow = target->mapTo(m_window.get(), target->rect().center());
+        QWidget *receiver = m_window->childAt(inWindow);
+        while (receiver && !receiver->acceptDrops())
+            receiver = receiver->parentWidget();
+        DropResult result;
+        if (!receiver)
+            return result;
+        const QPoint at = receiver->mapFrom(m_window.get(), inWindow);
+        // Qt 6.4 has only the QPoint constructor, deprecated later.
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QDragEnterEvent enter(at, actions, &data, Qt::LeftButton, modifiers);
+        QT_WARNING_POP
+        QApplication::sendEvent(receiver, &enter);
+        result.entered = enter.isAccepted();
+        if (!result.entered)
+            return result;
+        QDropEvent dropped(QPointF(at), actions, &data, Qt::LeftButton, modifiers);
+        QApplication::sendEvent(receiver, &dropped);
+        result.dropped = dropped.isAccepted();
+        result.action = dropped.dropAction();
+        return result;
+    }
+
+    bool drop(const QStringList &paths, QWidget *target)
+    {
+        return dropOn(paths, target).dropped;
     }
 
     void activate(const QString &name)

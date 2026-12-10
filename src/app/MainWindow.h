@@ -91,6 +91,12 @@ public:
     // True while an archive is being listed.
     bool isReading() const;
 
+protected:
+    // Files dropped from a file manager: PeaZip's FormDropFiles.
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+
 private:
     // Visit adds a place to the history, Back and Forward move in it, Stay
     // shows the same place again (refresh), Start replaces the history.
@@ -218,6 +224,10 @@ private:
     // Warn and return true when the shown ACE archive is encrypted.
     bool refuseEncryptedAce(const QString &archive);
     void createArchive();
+    // The Add to archive dialog for inputs (absolute paths), then the task.
+    void createArchiveFrom(const QStringList &inputs);
+    // Bookmarks for dropped folders and archives.
+    void bookmarkPaths(const QStringList &paths);
     QStringList selectedPaths() const;
     bool browsePackages() const;
 
