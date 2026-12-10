@@ -78,6 +78,8 @@ private slots:
         QVERIFY(m_tmp.isValid());
         m_home = m_tmp.filePath(QStringLiteral("home"));
         qputenv("HOME", QFile::encodeName(m_home));
+        // ceazip-pea, built beside ceazip.
+        qputenv("PATH", QByteArray(CEAZIP_PEA_DIR) + ':' + qgetenv("PATH"));
         // Language files under the test's home, not the user's.
         qputenv("XDG_DATA_HOME", QFile::encodeName(m_home + QStringLiteral("/.local/share")));
         QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/lang/first/xx.txt"),
@@ -89,7 +91,7 @@ private slots:
 
         QVERIFY(QDir().mkpath(m_home + QStringLiteral("/folder/inner")));
         writeFile(m_home + QStringLiteral("/notes.txt"), "notes\n");
-        writeFile(m_home + QStringLiteral("/x.pea"), "not really PEA\n");
+        writeFile(m_home + QStringLiteral("/x.arc"), "not really FreeArc\n");
         writeFile(m_home + QStringLiteral("/disc.iso"), "not really a disc image\n");
         const QString src = m_tmp.filePath(QStringLiteral("src"));
         writeFile(src + QStringLiteral("/dir/a.txt"), "hello\n");
@@ -151,7 +153,7 @@ private slots:
     {
         // Folders first, then files, by name, on disk and in archives.
         QTRY_COMPARE(names(), (QStringList{"folder", "locked", "disc.iso", "hidden.7z",
-                                           "notes.txt", "plain.7z", "x.pea"}));
+                                           "notes.txt", "plain.7z", "x.arc"}));
         m_window->openArchive(home("plain.7z"));
         QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
         QCOMPARE(names(), (QStringList{"dir", "b.txt"}));
@@ -278,12 +280,12 @@ private slots:
     void unsupportedArchiveSaysSo()
     {
         m_window->statusBar()->clearMessage();
-        activate(QStringLiteral("x.pea"));
+        activate(QStringLiteral("x.arc"));
         QTest::qWait(100);
         QVERIFY(m_desktop.urls.isEmpty());
         QVERIFY(!m_window->isReading());
         QCOMPARE(m_window->location(), diskLocation(m_home));
-        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("x.pea")));
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("x.arc")));
     }
 
     void opensFileInsideArchive()
@@ -446,6 +448,100 @@ private slots:
         const QFileInfo opened(m_desktop.urls.first().toLocalFile());
         QVERIFY(opened.isFile());
         QVERIFY(!opened.isExecutable());
+    }
+
+    void peaArchiveIsBrowsed()
+    {
+        // Read by CeaZip; names relative to the first object's folder.
+        const QString pea = home("data.pea");
+        QVERIFY(QFile::copy(peaFixture("algo-SHA256.pea"), pea));
+        m_window->openArchive(pea);
+        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
+        QTRY_COMPARE(names(), QStringList{"in"});
+        m_window->navigate(archiveLocation(pea, QStringLiteral("in/dir")));
+        QTRY_COMPARE(sortedNames(), (QStringList{"b.txt", "empty", "noise.bin", "zero.txt"}));
+        QVERIFY(QFile::remove(pea));
+    }
+
+    void peaArchiveIsTested()
+    {
+        const QString pea = home("tested.pea");
+        QVERIFY(QFile::copy(peaFixture("best.pea"), pea));
+        m_window->openArchive(pea);
+        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
+        QTRY_VERIFY(!m_window->isReading());
+        action("test")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(visibleTaskDialog()
+                                     && taskDialogText().contains(QStringLiteral("Everything is OK")),
+                                 20000);
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+        QVERIFY(QFile::remove(pea));
+    }
+
+    void peaArchiveIsExtracted()
+    {
+        // Into a folder named after it, as PeaZip; " - 1" when taken.
+        const QString pea = home("whole.pea");
+        QVERIFY(QFile::copy(peaFixture("fast.pea"), pea));
+        const QString target = m_tmp.filePath(QStringLiteral("pea-out"));
+        QVERIFY(QDir().mkpath(target + QStringLiteral("/whole")));
+        m_window->openArchive(pea);
+        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
+        QTRY_VERIFY(!m_window->isReading());
+        m_window->extractArchive(target, false);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(target + QStringLiteral("/whole - 1/in/a.txt")).isFile(), 20000);
+        QTRY_VERIFY(visibleTaskDialog() && taskDialogText().contains(QStringLiteral("Everything is OK")));
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+        QCOMPARE(testsupport::readFile(target + QStringLiteral("/whole - 1/in/dir/b.txt")), QByteArray("world\n"));
+        // One file is not taken out alone.
+        QString refused;
+        whenShown<QMessageBox>([&refused](QMessageBox *box) {
+            refused = box->text();
+            box->accept();
+        });
+        m_view->selectionModel()->select(m_view->model()->index(0, 0, m_view->rootIndex()),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        m_window->extractArchive(target, true);
+        QTRY_VERIFY(!refused.isEmpty());
+        QVERIFY(!QFileInfo::exists(target + QStringLiteral("/whole - 2")));
+        QVERIFY(QFile::remove(pea));
+    }
+
+    void peaFilesAreExtractedWhole()
+    {
+        const QString pea = home("files.pea");
+        QVERIFY(QFile::copy(peaFixture("store.pea"), pea));
+        m_window->openArchive(pea);
+        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
+        m_window->navigate(archiveLocation(pea, QStringLiteral("in0")));
+        QTRY_VERIFY(names().contains(QStringLiteral("a.txt")));
+        m_window->statusBar()->clearMessage();
+        activate(QStringLiteral("a.txt"));
+        QTest::qWait(100);
+        QVERIFY(m_desktop.urls.isEmpty());
+        QVERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("a.txt")));
+        QVERIFY(QFile::remove(pea));
+    }
+
+    void encryptedPeaSaysSo()
+    {
+        const QString pea = home("locked.pea");
+        QVERIFY(QFile::copy(peaFixture("eax256.pea"), pea));
+        m_window->openArchive(pea);
+        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
+        QTRY_VERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("encrypted")));
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text();
+            box->accept();
+        });
+        action("test")->trigger();
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("encrypted")), qPrintable(shown));
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QFile::remove(pea));
     }
 
     void aceFilesAreExtractedFirst()
@@ -1327,6 +1423,11 @@ private:
     {
         QTRY_VERIFY2(rowNamed(name).isValid(), qPrintable(names().join(QLatin1Char(','))));
         emit m_view->activated(rowNamed(name));
+    }
+
+    static QString peaFixture(const char *name)
+    {
+        return QStringLiteral(CEAZIP_TEST_DATA_DIR "/pea/") + QLatin1String(name);
     }
 
     QAction *action(const char *name) const

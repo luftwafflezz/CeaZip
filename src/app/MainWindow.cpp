@@ -21,6 +21,7 @@
 #include "core/backends/SevenZipListParser.h"
 #include "core/backends/SevenZipLocator.h"
 #include "core/backends/AceCommand.h"
+#include "pea/PeaReader.h"
 #include "core/backends/ZpaqCommand.h"
 #include "core/FolderMerge.h"
 #include "launcher/TaskRunner.h"
@@ -37,6 +38,7 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QFileSystemWatcher>
+#include <QFutureWatcher>
 #include <QHeaderView>
 #include <QIcon>
 #include <QInputDialog>
@@ -59,10 +61,61 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 
 namespace ceazip::app {
+
+namespace {
+
+// ceazip-pea's arguments, as PeaZip's compose_unpea_cl: the password
+// arguments are placeholders until encrypted archives are read (6b).
+QStringList peaArguments(const QString &archive, const QString &output, const QString &mode)
+{
+    return {QStringLiteral("UNPEA"), archive, output, QStringLiteral("RESETDATE"),
+            QStringLiteral("RESETATTR"), mode, QStringLiteral("BATCH"), QStringLiteral("default"),
+            QStringLiteral("NOKEYFILE")};
+}
+
+// A PEA archive's listing, read by CeaZip; stop stops it.
+core::ArchiveListing peaListing(const QString &archive, const std::shared_ptr<std::atomic<bool>> &stop)
+{
+    pea::PeaOptions options;
+    options.progress = [stop](qint64, qint64) { return !stop->load(); };
+    const pea::PeaResult result = pea::readPea(archive, options);
+    core::ArchiveListing listing;
+    listing.type = QStringLiteral("PEA");
+    listing.encrypted = result.info.encrypted;
+    // Encrypted: nothing can be listed without the password, but the
+    // archive is shown, and says so.
+    listing.valid = result.error.isEmpty() || result.info.encrypted;
+    if (result.info.encrypted)
+        listing.warnings << result.error;
+    else if (!result.error.isEmpty())
+        listing.errors << result.error;
+    for (const pea::PeaEntry &item : result.entries) {
+        core::ArchiveEntry entry;
+        entry.path = item.path;
+        entry.name = QFileInfo(item.path).fileName();
+        entry.isFolder = item.folder;
+        if (!item.folder) {
+            const QString suffix = QFileInfo(entry.name).suffix();
+            entry.extension = suffix.isEmpty() ? QString() : QLatin1Char('.') + suffix;
+            entry.size = quint64(item.size);
+            listing.totalSize += quint64(item.size);
+            ++listing.fileCount;
+        } else {
+            ++listing.folderCount;
+        }
+        if (item.modified.isValid())
+            entry.modified = item.modified.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+        listing.entries << entry;
+    }
+    return listing;
+}
+
+} // namespace
 
 QStringList openArchiveFilters()
 {
@@ -169,7 +222,12 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     updateActions();
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow()
+{
+    // A PEA listing still being read stops rather than keeping CeaZip open.
+    if (m_pending && m_pending->stop)
+        *m_pending->stop = true;
+}
 
 void MainWindow::openArchive(const QString &path)
 {
@@ -258,7 +316,7 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
             commit(target, move);
             return;
         }
-        m_pending = PendingListing{nullptr, 0, target, move, select, QString(), flat};
+        m_pending = PendingListing{nullptr, 0, target, move, select, QString(), flat, nullptr};
         startListing();
         return;
     }
@@ -333,7 +391,7 @@ void MainWindow::refresh()
         // as it is until the new listing replaces it.
         cancelReading();
         m_pending = PendingListing{nullptr, 0, here, Move::Stay, QString(), m_listed.password,
-                                   std::nullopt};
+                                   std::nullopt, nullptr};
         startListing();
         return;
     }
@@ -509,6 +567,24 @@ void MainWindow::onFolderChanged(const QString &)
 void MainWindow::startListing()
 {
     const QString archive = m_pending->target.archive;
+    if (core::backendFor(archive) == core::Backend::Pea) {
+        // Read by CeaZip in another thread: listing reads the whole archive.
+        const int generation = ++m_generation;
+        m_pending->generation = generation;
+        auto stop = std::make_shared<std::atomic<bool>>(false);
+        m_pending->stop = stop;
+        auto *watcher = new QFutureWatcher<core::ArchiveListing>(this);
+        connect(watcher, &QFutureWatcher<core::ArchiveListing>::finished, this,
+                [this, watcher, generation]() {
+                    watcher->deleteLater();
+                    if (!m_pending || m_pending->generation != generation)
+                        return;
+                    m_pending->stop.reset();
+                    showListing(watcher->result(), QString());
+                });
+        watcher->setFuture(QtConcurrent::run([archive, stop]() { return peaListing(archive, stop); }));
+        return;
+    }
     if (core::backendFor(archive) == core::Backend::Ace) {
         // Read by CeaZip: unace's own list breaks on long names.
         m_pending->generation = ++m_generation;
@@ -648,6 +724,8 @@ void MainWindow::cancelReading()
         return;
     if (m_pending->runner)
         m_pending->runner->stop();
+    if (m_pending->stop)
+        *m_pending->stop = true;
     m_pending.reset();
     updateActions();
 }
@@ -673,6 +751,16 @@ void MainWindow::testArchive()
     const QString archive = archivePath();
     if (archive.isEmpty())
         return;
+    if (core::backendFor(archive) == core::Backend::Pea) {
+        if (refuseEncryptedPea(archive))
+            return;
+        const QString program = peaProgram();
+        if (!program.isEmpty())
+            runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
+                    peaArguments(archive, QStringLiteral("AUTONAME"), QStringLiteral("EXTRACT2TESTB")),
+                    QString(), QByteArray(), program, true);
+        return;
+    }
     if (core::backendFor(archive) == core::Backend::Ace) {
         if (refuseEncryptedAce(archive))
             return;
@@ -722,6 +810,10 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
     if (core::backendFor(archive) == core::Backend::Ace) {
         extractAce(archive, options.outputDirectory, selectedOnly);
+        return;
+    }
+    if (core::backendFor(archive) == core::Backend::Pea) {
+        extractPea(archive, parentFolder, selectedOnly);
         return;
     }
     if (!ensureContentsPassword())
@@ -890,11 +982,66 @@ void MainWindow::extractAce(const QString &archive, const QString &folder, bool 
     });
 }
 
+QString MainWindow::peaProgram()
+{
+    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/ceazip-pea");
+    if (QFileInfo(beside).isExecutable())
+        return beside;
+    const QString program = QStandardPaths::findExecutable(QStringLiteral("ceazip-pea"));
+    if (program.isEmpty()) {
+        QMessageBox::warning(this, tr("%1 not found").arg(QStringLiteral("ceazip-pea")),
+                             tr("CeaZip uses its own ceazip-pea program for PEA archives, and it "
+                                "was not found. Reinstall CeaZip."));
+    }
+    return program;
+}
+
+bool MainWindow::refuseEncryptedPea(const QString &archive)
+{
+    if (!m_model->listing().encrypted)
+        return false;
+    QMessageBox::warning(this, tr("Encrypted archive"),
+                         tr("%1 is encrypted. CeaZip cannot test or extract encrypted PEA "
+                            "archives yet.")
+                             .arg(QFileInfo(archive).fileName()));
+    return true;
+}
+
+void MainWindow::extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly)
+{
+    if (selectedOnly) {
+        // As in PeaZip, which extracts PEA archives whole.
+        QMessageBox::warning(this, tr("Cannot extract"),
+                             tr("PEA archives are extracted whole: use Extract instead."));
+        return;
+    }
+    if (refuseEncryptedPea(archive))
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    // A new folder named after the archive, " - 1"... when taken, as unpea
+    // makes it; named here so the task window opens the right one.
+    const QString name = core::extractionFolderName(archive);
+    QString folder = QDir(parentFolder).filePath(name);
+    for (int n = 1; QFileInfo::exists(folder); ++n)
+        folder = QDir(parentFolder).filePath(name + QStringLiteral(" - %1").arg(n));
+    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR")), folder, QByteArray(),
+            program, true);
+}
+
 void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
 {
     const QString archive = location().archive;
     const core::Backend backend = core::backendFor(archive);
     const std::optional<core::StreamTool> tool = core::streamToolFor(archive);
+    if (backend == core::Backend::Pea) {
+        // ceazip-pea extracts the whole archive, as PeaZip's pea.
+        statusBar()->showMessage(
+            tr("PEA archives are extracted whole: extract the archive to open %1.").arg(entry.name));
+        return;
+    }
     if (backend == core::Backend::Ace) {
         // unace has no partial extraction; PeaZip opens an ACE file only
         // when it is the archive's only one.
@@ -1095,7 +1242,7 @@ QString MainWindow::sevenZipProgram()
 
 launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringList &arguments,
                                           const QString &outputFolder, const QByteArray &input,
-                                          const QString &tool)
+                                          const QString &tool, bool sevenZipStyle)
 {
     const QString program = tool.isEmpty() ? sevenZipProgram() : tool;
     if (program.isEmpty())
@@ -1105,7 +1252,7 @@ launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringLis
     runner->setParent(dialog);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setOutputFolder(outputFolder);
-    runner->setSevenZipExitCodes(tool.isEmpty());
+    runner->setSevenZipExitCodes(tool.isEmpty() || sevenZipStyle);
     dialog->open();
     runner->start(program, arguments, input);
     return runner;
@@ -1291,6 +1438,7 @@ void MainWindow::createActions()
 
     m_testAction = new QAction(QIcon::fromTheme(QStringLiteral("dialog-ok-apply")), tr("&Test"),
                                this);
+    m_testAction->setObjectName(QStringLiteral("test"));
     m_testAction->setShortcut(QKeySequence(tr("Ctrl+T")));
     connect(m_testAction, &QAction::triggered, this, &MainWindow::testArchive);
 

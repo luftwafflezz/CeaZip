@@ -165,7 +165,8 @@ maps LCL controls to Qt widgets as a starting point.
    out for now, as none is packaged for Arch.)
 6. **PEA and file tools.** Decide the crypto question (below), then
    `pea.pas`: PEA read/write, split/join, secure delete, compare, hashing,
-   with PeaZip-made archives as tests.
+   with PeaZip-made archives as tests. (Botan 3 chosen. Reading
+   unencrypted PEA archives, `ceazip-pea UNPEA`: done.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
    filters, image tools, web search.
 8. **Themes, layout options, settings screen.**

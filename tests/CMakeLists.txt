@@ -56,3 +56,7 @@ ceazip_add_test(tst_openfilters LIBRARIES CeaZip::App)
 ceazip_add_test(tst_browser LIBRARIES CeaZip::App)
 ceazip_add_test(tst_createarchivedialog LIBRARIES CeaZip::App)
 ceazip_add_test(tst_createarchive LIBRARIES CeaZip::App)
+
+# The window runs ceazip-pea for PEA archives.
+target_compile_definitions(tst_browser PRIVATE CEAZIP_PEA_DIR="$<TARGET_FILE_DIR:ceazip-pea>")
+add_dependencies(tst_browser ceazip-pea)
