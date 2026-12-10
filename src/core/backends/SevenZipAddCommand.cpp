@@ -47,6 +47,7 @@ QString typeSwitch(ArchiveType type)
     case ArchiveType::Zstd:
     case ArchiveType::Brotli:
     case ArchiveType::Zpaq:
+    case ArchiveType::Upx:
         break;
     }
     return QString();
@@ -115,12 +116,13 @@ bool canEncrypt(ArchiveType type)
 bool takesSingleFile(ArchiveType type)
 {
     return type == ArchiveType::Gzip || type == ArchiveType::Bzip2 || type == ArchiveType::Xz
-        || type == ArchiveType::Zstd || type == ArchiveType::Brotli;
+        || type == ArchiveType::Zstd || type == ArchiveType::Brotli || type == ArchiveType::Upx;
 }
 
 bool sevenZipWrites(ArchiveType type)
 {
-    return type != ArchiveType::Zstd && type != ArchiveType::Brotli && type != ArchiveType::Zpaq;
+    return type != ArchiveType::Zstd && type != ArchiveType::Brotli && type != ArchiveType::Zpaq
+        && type != ArchiveType::Upx;
 }
 
 QString archiveExtension(ArchiveType type)
@@ -146,6 +148,8 @@ QString archiveExtension(ArchiveType type)
         return QStringLiteral(".br");
     case ArchiveType::Zpaq:
         return QStringLiteral(".zpaq");
+    case ArchiveType::Upx:
+        return QString();
     }
     return QString();
 }

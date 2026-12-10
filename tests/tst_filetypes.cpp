@@ -174,6 +174,7 @@ private slots:
         QTest::newRow("zstd") << "x.zst" << true << true;
         QTest::newRow("brotli") << "x.br" << false << true;
         QTest::newRow("zpaq") << "x.zpaq" << true << true;
+        QTest::newRow("ace") << "x.ace" << false << true;
         QTest::newRow("text") << "x.txt" << true << false;
     }
 

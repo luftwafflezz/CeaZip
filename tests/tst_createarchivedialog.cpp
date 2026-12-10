@@ -253,6 +253,26 @@ private slots:
         QCOMPARE(twice.problem(), QString());
     }
 
+    void upxType()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("upx"));
+        // A new file beside the program, which is kept.
+        QVERIFY(dialog.archivePath() != path("notes.txt"));
+        QVERIFY(!QFile::exists(dialog.archivePath()));
+        QVERIFY(dialog.archivePath().startsWith(path("notes")));
+        QCOMPARE(dialog.problem(), QString());
+        QVERIFY(child<QComboBox>(dialog, "level")->isEnabled());
+        QVERIFY(!child<QLineEdit>(dialog, "password")->isEnabled());
+        QVERIFY(!child<QComboBox>(dialog, "split")->isEnabled());
+        const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.section(QLatin1Char(' '), 0, 0).endsWith(QStringLiteral("upx")),
+                 qPrintable(command));
+        app::CreateArchiveDialog several({path("notes.txt"), path("b.txt")}, *m_settings);
+        child<QComboBox>(several, "type")->setCurrentText(QStringLiteral("upx"));
+        QVERIFY(!several.problem().isEmpty());
+    }
+
     void showsTheCommand()
     {
         app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);

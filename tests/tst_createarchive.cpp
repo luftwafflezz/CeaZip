@@ -256,6 +256,35 @@ private slots:
         QTRY_COMPARE(currentName(), archive);
     }
 
+    void packsExecutablesWithUpx()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("upx"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("upx is not installed");
+            QSKIP("upx is not installed");
+        }
+        QVERIFY(QFile::copy(QStringLiteral("/usr/bin/cat"), path("prog")));
+        QTRY_VERIFY(names().contains(QStringLiteral("prog")));
+        select({QStringLiteral("prog")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("upx"));
+            dialog->findChild<QComboBox *>(QStringLiteral("level"))->setCurrentText(QStringLiteral("Fastest"));
+        });
+        // A packed copy that still runs; the program itself is kept.
+        const QString packed = path("prog - 1");
+        QVERIFY(QFile::exists(packed));
+        QProcess process;
+        process.start(packed, {path("notes.txt")});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.readAllStandardOutput(), QByteArray("notes\n"));
+        QProcess test;
+        test.start(program, {QStringLiteral("-t"), packed});
+        QVERIFY(test.waitForFinished(30000));
+        QCOMPARE(test.exitCode(), 0);
+        QTRY_COMPARE(currentName(), QStringLiteral("prog - 1"));
+    }
+
     void stoppedStreamLeavesNothing()
     {
         const QString program = QStandardPaths::findExecutable(QStringLiteral("zstd"));

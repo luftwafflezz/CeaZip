@@ -14,6 +14,7 @@
 #include <QMainWindow>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 
 class QAbstractItemModel;
@@ -200,6 +201,17 @@ private:
                                   const QString &program = QString());
     void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
     void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected);
+    void extractAce(const QString &archive, const QString &folder, bool selectedOnly);
+    // Runs program with arguments(staging) writing to a new hidden folder
+    // beside folder, then moves what it wrote into folder with the
+    // overwrite policy.
+    void extractThroughStaging(const QString &archive, const QString &folder,
+                               const QString &program,
+                               const std::function<QStringList(const QString &staging)> &arguments);
+    // Warn and return true when there are names leading out of the folder.
+    bool refuseUnsafeNames(const QString &archive, const QStringList &unsafe);
+    // Warn and return true when the shown ACE archive is encrypted.
+    bool refuseEncryptedAce(const QString &archive);
     void createArchive();
     QStringList selectedPaths() const;
     bool browsePackages() const;

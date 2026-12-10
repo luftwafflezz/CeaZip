@@ -46,7 +46,7 @@ using core::CompressionLevel;
 constexpr ArchiveType kTypes[] = {ArchiveType::SevenZip, ArchiveType::Zip,   ArchiveType::Tar,
                                   ArchiveType::Gzip,     ArchiveType::Bzip2, ArchiveType::Xz,
                                   ArchiveType::Wim,      ArchiveType::Zstd,  ArchiveType::Brotli,
-                                  ArchiveType::Zpaq};
+                                  ArchiveType::Zpaq,     ArchiveType::Upx};
 constexpr CompressionLevel kLevels[] = {CompressionLevel::Store,   CompressionLevel::Fastest,
                                         CompressionLevel::Fast,    CompressionLevel::Normal,
                                         CompressionLevel::Maximum, CompressionLevel::Ultra};
@@ -74,6 +74,8 @@ QString typeName(ArchiveType type)
         return QStringLiteral("brotli");
     case ArchiveType::Zpaq:
         return QStringLiteral("zpaq");
+    case ArchiveType::Upx:
+        return QStringLiteral("upx");
     }
     return QString();
 }

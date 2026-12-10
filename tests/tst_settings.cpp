@@ -265,6 +265,12 @@ private slots:
             settings.sync();
         }
         QCOMPARE(Settings(m_path).createType(), ArchiveType::Zpaq);
+        {
+            Settings settings(m_path);
+            settings.setCreateType(ArchiveType::Upx);
+            settings.sync();
+        }
+        QCOMPARE(Settings(m_path).createType(), ArchiveType::Upx);
     }
 
     void createPresetsRoundTrip()
