@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: the ceazip-pea command (UNPEA): PeaZip's pea arguments
+//
+// Translated to C++/Qt 6 from PeaZip's pea.pas (parse_unpea_cl, unpea_procedure, evaluate_output, getactualname)
+// (https://github.com/peazip/PeaZip, revision a0fcc32).
+//
+// Original work: (C) Copyright 2006 Giorgio Tani
+// Translation and modifications: Copyright (C) 2026 _luftwaffle and CeaZip contributors
+//
+// This file is a modified version of the original: it was translated from
+// Free Pascal/Lazarus to C++ starting on 2026-12-10. Later changes are
+// recorded in the Git history.
+//
+// This library is free software; you can redistribute it and/or modify it
+// under the terms of the GNU Lesser General Public License as published by
+// the Free Software Foundation; either version 3 of the License, or (at
+// your option) any later version. See LICENSE and NOTICE for details.
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+namespace ceazip::pea {
+
+// Exit codes, as 7-Zip's, so CeaZip's task window reads them alike.
+enum PeaToolExit : int {
+    PeaToolOk = 0,
+    PeaToolError = 2, // Not read to the end, or something checked failed.
+    PeaToolUsage = 7, // Bad command line.
+    PeaToolStopped = 255,
+};
+
+struct PeaToolIo
+{
+    std::function<void(const QString &)> out; // Report.
+    std::function<void(const QString &)> err; // Progress ("\r 42%") and usage.
+    std::function<bool()> stopRequested;
+};
+
+// Runs ceazip-pea with its arguments (without the program name):
+//   UNPEA archive output RESETDATE SETATTR|RESETATTR
+//         EXTRACT2DIR|EXTRACT2TEST|EXTRACT2TESTB
+//         INTERACTIVE[_REPORT] | BATCH[_REPORT]|HIDDEN[_REPORT] password keyfile
+// output is the folder to make (its name gets " - 1"... if taken), or
+// AUTONAME for the archive's name beside it.
+int runPeaTool(const QStringList &arguments, const PeaToolIo &io);
+
+} // namespace ceazip::pea

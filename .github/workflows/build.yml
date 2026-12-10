@@ -41,8 +41,37 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev \
+            cmake ninja-build pkg-config zlib1g-dev qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev \
             7zip zstd brotli zpaq unace-nonfree upx-ucl
+
+      # PEA needs Botan 3 (BLAKE2s among others); Ubuntu 24.04 has only
+      # Botan 2. Build the modules CeaZip uses from a pinned commit, cached.
+      - name: Cache Botan
+        id: botan-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/botan
+          key: botan-01af88c039fcfaedc418b1af4d6d3a139674e591-${{ matrix.cc }}-v1
+
+      - name: Build Botan
+        if: steps.botan-cache.outputs.cache-hit != 'true'
+        env:
+          BOTAN_COMMIT: 01af88c039fcfaedc418b1af4d6d3a139674e591 # tag 3.14.1
+        run: |
+          cd "$RUNNER_TEMP"
+          git init -q botan-src
+          git -C botan-src fetch -q --depth 1 https://github.com/randombit/botan "$BOTAN_COMMIT"
+          git -C botan-src checkout -q FETCH_HEAD
+          test "$(git -C botan-src rev-parse HEAD)" = "$BOTAN_COMMIT"
+          cd botan-src
+          python3 configure.py --prefix="$HOME/botan" --cc=${{ matrix.cc }} \
+            --minimized-build --build-targets=static --without-documentation \
+            --enable-modules=md5,rmd160,sha1,sha2_32,sha2_64,sha3,whirlpool,blake2,blake2s,aes,twofish,serpent,eax,hmac,pbkdf2
+          make -j"$(nproc)"
+          make install
+
+      - name: Use Botan
+        run: echo "PKG_CONFIG_PATH=$HOME/botan/lib/pkgconfig" >> "$GITHUB_ENV"
 
       - name: Configure
         env:
