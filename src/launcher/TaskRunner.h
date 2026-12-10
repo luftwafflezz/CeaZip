@@ -42,9 +42,16 @@ public:
     explicit TaskRunner(QObject *parent = nullptr);
     ~TaskRunner() override;
 
+    // Whether the program is 7-Zip (the default): its exit code 1 is a
+    // warning, and its standard error carries progress. Otherwise (zstd,
+    // brotli) any code other than 0 is a failure, and standard error
+    // carries messages, shown as output.
+    void setSevenZipExitCodes(bool sevenZip) { m_sevenZipCodes = sevenZip; }
+
     // Starts program with arguments, writes input to its standard input
     // and closes it. Only one task runs at a time; starting while running
     // does nothing and returns false.
+
     bool start(const QString &program, const QStringList &arguments,
                const QByteArray &input = QByteArray());
 
@@ -74,6 +81,7 @@ private:
     QString m_output;
     QString m_errorOutput;
     QString m_program;
+    bool m_sevenZipCodes = true;
     int m_progress = -1;
     bool m_stopRequested = false;
     bool m_finished = true;

@@ -494,6 +494,20 @@ void MainWindow::onFolderChanged(const QString &)
 
 void MainWindow::startListing()
 {
+    const QString archive = m_pending->target.archive;
+    if (core::streamToolFor(archive)) {
+        // zstd and brotli list nothing: the one file is named after the
+        // archive, as PeaZip shows it.
+        m_pending->generation = ++m_generation;
+        core::ArchiveListing listing;
+        const QFileInfo info(archive);
+        if (info.isFile() && info.isReadable())
+            listing = core::streamListing(archive);
+        else
+            listing.errors << tr("The file cannot be read.");
+        showListing(listing, QString());
+        return;
+    }
     const QString program = sevenZipProgram();
     if (program.isEmpty()) {
         m_pending.reset();
@@ -516,7 +530,6 @@ void MainWindow::startListing()
                 m_pending->runner = nullptr;
                 onListed(result);
             });
-    const QString archive = m_pending->target.archive;
     statusBar()->showMessage(tr("Reading %1...").arg(QFileInfo(archive).fileName()));
     runner->start(program, core::sevenZipListArguments(archive),
                   core::sevenZipPasswordInput(m_pending->password));
@@ -525,9 +538,12 @@ void MainWindow::startListing()
 
 void MainWindow::onListed(const launcher::TaskResult &result)
 {
+    showListing(core::sevenZipListingFromRun(result.output, result.errorOutput), result.message);
+}
+
+void MainWindow::showListing(const core::ArchiveListing &listing, const QString &message)
+{
     const QString name = QFileInfo(m_pending->target.archive).fileName();
-    const core::ArchiveListing listing =
-        core::sevenZipListingFromRun(result.output, result.errorOutput);
 
     if (listing.needsPassword) {
         const QString prompt = m_pending->password.isEmpty()
@@ -551,7 +567,7 @@ void MainWindow::onListed(const launcher::TaskResult &result)
 
     if (!listing.valid) {
         const QString details =
-            listing.errors.isEmpty() ? result.message : listing.errors.join(QLatin1Char('\n'));
+            listing.errors.isEmpty() ? message : listing.errors.join(QLatin1Char('\n'));
         const Move move = m_pending->move;
         const QString archive = m_pending->target.archive;
         m_pending.reset();
@@ -622,6 +638,14 @@ void MainWindow::testArchive()
     const QString archive = archivePath();
     if (archive.isEmpty() || !ensureContentsPassword())
         return;
+    if (const std::optional<core::StreamTool> tool = core::streamToolFor(archive)) {
+        const QString program = streamProgram(*tool);
+        if (!program.isEmpty())
+            runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
+                    core::streamTestArguments(*tool, core::linkTarget(archive)), QString(),
+                    QByteArray(), program);
+        return;
+    }
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
             core::sevenZipTestArguments(archive), QString(),
             core::sevenZipPasswordInput(m_password));
@@ -644,9 +668,106 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     if (!ensureContentsPassword())
         return;
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
+    if (const std::optional<core::StreamTool> tool = core::streamToolFor(archive)) {
+        extractStream(*tool, archive, options.outputDirectory);
+        return;
+    }
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
             core::sevenZipExtractArguments(archive, options), options.outputDirectory,
             core::sevenZipPasswordInput(m_password));
+}
+
+void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
+                               const QString &parentFolder)
+{
+    const QString program = streamProgram(tool);
+    if (program.isEmpty())
+        return;
+    // Taken: also by a link to nothing, which the tools refuse.
+    auto taken = [](const QString &path) {
+        const QFileInfo info(path);
+        return info.exists() || info.isSymLink();
+    };
+    auto takenByAFile = [](const QString &path) {
+        const QFileInfo info(path);
+        return (info.exists() || info.isSymLink()) && !info.isDir();
+    };
+    // zstd and brotli keep the file they compress: "notes.txt" beside
+    // "notes.txt.zst" leaves the folder that name.
+    QString folder = parentFolder;
+    if (takenByAFile(folder))
+        folder += QStringLiteral("_extracted");
+    if (takenByAFile(folder))
+        folder = core::freeNumberedPath(folder, takenByAFile);
+    if (!QDir().mkpath(folder)) {
+        QMessageBox::warning(this, tr("Cannot extract"), tr("%1 could not be created.").arg(folder));
+        return;
+    }
+    const QString item = core::streamListing(archive).entries.first().path;
+    const QString output = QDir(folder).filePath(item);
+    const core::OverwritePolicy policy = m_settings.overwritePolicy();
+    if (taken(output) && policy == core::OverwritePolicy::Skip) {
+        statusBar()->showMessage(tr("%1 exists already: kept, nothing extracted.").arg(output));
+        return;
+    }
+    // Written beside it under another name, and put in place only once
+    // whole: a broken archive or Stop leaves what was there.
+    const QString part = core::freeNumberedPath(
+        QDir(folder).filePath(QLatin1Char('.') + item + QStringLiteral(".part")), taken);
+    launcher::TaskRunner *runner =
+        runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+                core::streamExtractArguments(tool, core::linkTarget(archive), part), folder,
+                QByteArray(), program);
+    if (!runner)
+        return;
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, part, output, policy, taken](const launcher::TaskResult &result) {
+                if (!result.succeeded()) {
+                    QFile::remove(part);
+                    return;
+                }
+                // The overwrite policy, as 7-Zip's -ao switches apply it.
+                QString target = output;
+                if (taken(output)) {
+                    bool cleared = true;
+                    switch (policy) {
+                    case core::OverwritePolicy::Skip: // A file that appeared meanwhile.
+                    case core::OverwritePolicy::RenameExtracted:
+                        target = core::freeNumberedPath(output, taken);
+                        break;
+                    case core::OverwritePolicy::RenameExisting:
+                        cleared = QFile::rename(output, core::freeNumberedPath(output, taken));
+                        break;
+                    case core::OverwritePolicy::Overwrite:
+                        cleared = QFile::remove(output);
+                        break;
+                    }
+                    if (!cleared) {
+                        QFile::remove(part);
+                        QMessageBox::warning(this, tr("Cannot extract"),
+                                             tr("%1 could not be replaced.").arg(output));
+                        return;
+                    }
+                }
+                if (!QFile::rename(part, target)) {
+                    QMessageBox::warning(this, tr("Cannot extract"),
+                                         tr("%1 could not be written.").arg(target));
+                    QFile::remove(part);
+                }
+            });
+}
+
+QString MainWindow::streamProgram(core::StreamTool tool)
+{
+    const QString program = core::findStreamTool(tool);
+    if (program.isEmpty()) {
+        const QString name = core::streamToolName(tool);
+        QMessageBox::warning(this, tr("%1 not found").arg(name),
+                             tr("CeaZip uses %1 for this type of archive, and it was not found.\n\n"
+                                "Install your distribution's \"%1\" package.")
+                                 .arg(name));
+    }
+    return program;
 }
 
 bool MainWindow::askPassword(const QString &prompt, QString *password)
@@ -684,9 +805,10 @@ QString MainWindow::sevenZipProgram()
 }
 
 launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringList &arguments,
-                                          const QString &outputFolder, const QByteArray &input)
+                                          const QString &outputFolder, const QByteArray &input,
+                                          const QString &tool)
 {
-    const QString program = sevenZipProgram();
+    const QString program = tool.isEmpty() ? sevenZipProgram() : tool;
     if (program.isEmpty())
         return nullptr;
     auto *runner = new launcher::TaskRunner;
@@ -694,6 +816,7 @@ launcher::TaskRunner *MainWindow::runTask(const QString &title, const QStringLis
     runner->setParent(dialog);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setOutputFolder(outputFolder);
+    runner->setSevenZipExitCodes(tool.isEmpty());
     dialog->open();
     runner->start(program, arguments, input);
     return runner;
@@ -727,12 +850,28 @@ void MainWindow::createArchive()
     // Split archives start with their first volume.
     const QString created =
         QFileInfo(archive).fileName() + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
-    launcher::TaskRunner *runner =
-        runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
-                core::sevenZipAddArguments(archive, dialog.inputs(), options), folder,
-                core::sevenZipAddPasswordInput(dialog.password()));
+    core::CreateCommand command =
+        core::createArchiveCommand(program, archive, dialog.inputs(), options);
+    QByteArray input = core::sevenZipAddPasswordInput(dialog.password());
+    if (const std::optional<core::StreamTool> tool = core::streamToolForType(options.type)) {
+        command.program = streamProgram(*tool);
+        if (command.program.isEmpty())
+            return;
+        input.clear();
+    }
+    launcher::TaskRunner *runner = runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
+                                           command.arguments, folder, input, command.program);
     if (!runner)
         return;
+    if (core::streamToolForType(options.type)) {
+        // Stopped or failed, zstd and brotli leave a cut-off file that
+        // looks whole. The name was free: nothing else is lost.
+        connect(runner, &launcher::TaskRunner::finished, this,
+                [archive](const launcher::TaskResult &result) {
+                    if (!result.succeeded())
+                        QFile::remove(archive);
+                });
+    }
     connect(runner, &launcher::TaskRunner::finished, this,
             [this, folder, created](const launcher::TaskResult &result) {
                 if (!result.succeeded() || location() != core::diskLocation(folder))

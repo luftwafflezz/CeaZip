@@ -147,7 +147,9 @@ bool opensAsArchive(const QString &path, bool browsePackages)
 
 bool canBrowse(const QString &path, bool browsePackages)
 {
-    return opensAsArchive(path, browsePackages) && backendFor(path) == Backend::SevenZip;
+    const Backend backend = backendFor(path);
+    return opensAsArchive(path, browsePackages)
+        && (backend == Backend::SevenZip || backend == Backend::Zstd || backend == Backend::Brotli);
 }
 
 QStringList archiveNameFilters()

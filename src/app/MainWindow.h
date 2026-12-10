@@ -8,6 +8,7 @@
 #include "core/Bookmarks.h"
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
+#include "core/backends/StreamCommand.h"
 
 #include <QDateTime>
 #include <QMainWindow>
@@ -173,6 +174,8 @@ private:
 
     void startListing();
     void onListed(const launcher::TaskResult &result);
+    // A listing read, by 7-Zip or (for zstd and brotli) made from the name.
+    void showListing(const core::ArchiveListing &listing, const QString &message);
     void cancelReading();
     void showListingStatus(const core::ArchiveListing &listing);
 
@@ -184,10 +187,15 @@ private:
     // Path of the 7z program, or an empty string after telling the user
     // that none was found.
     QString sevenZipProgram();
+    // zstd or brotli, warning when it is not installed.
+    QString streamProgram(core::StreamTool tool);
     // Runs 7-Zip with arguments in a task dialog, input going to its
     // standard input (the password); the runner reports the end.
+    // program is 7-Zip unless given.
     launcher::TaskRunner *runTask(const QString &title, const QStringList &arguments,
-                                  const QString &outputFolder, const QByteArray &input);
+                                  const QString &outputFolder, const QByteArray &input,
+                                  const QString &program = QString());
+    void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
     void createArchive();
     QStringList selectedPaths() const;
     bool browsePackages() const;

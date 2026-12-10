@@ -21,9 +21,11 @@
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
 #include <QTreeView>
@@ -67,6 +69,10 @@ QString taskDialogText()
         const QList<QLabel *> labels = dialog->findChildren<QLabel *>();
         for (const QLabel *label : labels)
             texts << label->text();
+        // And the log.
+        const QList<QPlainTextEdit *> logs = dialog->findChildren<QPlainTextEdit *>();
+        for (const QPlainTextEdit *log : logs)
+            texts << log->toPlainText();
     }
     return texts.join(QLatin1Char('\n'));
 }
@@ -218,6 +224,130 @@ private slots:
         QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
                  qPrintable(taskDialogText()));
         closeTaskDialog();
+    }
+
+    void streamArchives_data()
+    {
+        QTest::addColumn<QString>("tool");
+        QTest::addColumn<QString>("extension");
+        QTest::newRow("zstd") << "zstd" << ".zst";
+        QTest::newRow("brotli") << "brotli" << ".br";
+    }
+
+    void streamArchives()
+    {
+        QFETCH(QString, tool);
+        QFETCH(QString, extension);
+        const QString program = QStandardPaths::findExecutable(tool);
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL(qPrintable(tool + QStringLiteral(" is not installed")));
+            QSKIP("not installed");
+        }
+        const QString dir = m_tmp.filePath(QStringLiteral("stream-") + tool);
+        writeFile(dir + QStringLiteral("/notes.txt"), "stream\n");
+        QProcess process;
+        process.start(program, {dir + QStringLiteral("/notes.txt")});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+        const QString archive = dir + QStringLiteral("/notes.txt") + extension;
+        QVERIFY(QFile::exists(archive));
+
+        // Its one file, named after it.
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(archive));
+        QCOMPARE(m_view->model()->rowCount(), 1);
+        QCOMPARE(m_view->model()->index(0, 0).data().toString(), QStringLiteral("notes.txt"));
+
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+
+        const QString out = dir + QStringLiteral("/out");
+        QVERIFY(QDir().mkpath(out));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/notes.txt/notes.txt")), QByteArray("stream\n"));
+
+        // Again: the file there is kept (Skip, the default).
+        writeFile(out + QStringLiteral("/notes.txt/notes.txt"), "mine\n");
+        m_window->extractArchive(out, false);
+        QVERIFY(!visibleTaskDialog());
+        QCOMPARE(readFile(out + QStringLiteral("/notes.txt/notes.txt")), QByteArray("mine\n"));
+        // Renamed, with that policy, as 7-Zip names it.
+        m_settings->setOverwritePolicy(core::OverwritePolicy::RenameExtracted);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/notes.txt/notes_1.txt")), QByteArray("stream\n"));
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Overwrite);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/notes.txt/notes.txt")), QByteArray("stream\n"));
+
+        // A broken one fails its test.
+        const QString broken = dir + QStringLiteral("/broken.txt") + extension;
+        writeFile(broken, "not compressed at all\n");
+        m_window->openArchive(broken);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(broken));
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(!taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        // 7-Zip's codes are not theirs: 1 is a failure, not a warning.
+        QVERIFY2(!taskDialogText().contains(QStringLiteral("Warning")), qPrintable(taskDialogText()));
+        QVERIFY2(taskDialogText().contains(tool + QStringLiteral(" failed")),
+                 qPrintable(taskDialogText()));
+        // The tool's own reason is shown.
+        QVERIFY2(taskDialogText().contains(QStringLiteral("broken.txt") + extension),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+
+        // Overwriting with a broken one keeps the file there.
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Overwrite);
+        writeFile(out + QStringLiteral("/broken.txt/broken.txt"), "mine\n");
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/broken.txt/broken.txt")), QByteArray("mine\n"));
+        QCOMPARE(QDir(out + QStringLiteral("/broken.txt")).entryList(QDir::Files | QDir::Hidden),
+                 QStringList{QStringLiteral("broken.txt")});
+        m_settings->setOverwritePolicy(core::OverwritePolicy::Skip);
+
+        // Beside the file it was made from (zstd and brotli keep it): the
+        // folder cannot take that file's name.
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(archive));
+        m_window->extractArchive(dir, false);
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        QCOMPARE(readFile(dir + QStringLiteral("/notes.txt_extracted/notes.txt")),
+                 QByteArray("stream\n"));
+
+        // Through a link to it.
+        const QString link = dir + QStringLiteral("/link") + extension;
+        QVERIFY(QFile::link(archive, link));
+        m_window->openArchive(link);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(link));
+        m_window->testArchive();
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        QVERIFY2(taskDialogText().contains(QStringLiteral("Task successfully completed")),
+                 qPrintable(taskDialogText()));
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/link/link")), QByteArray("stream\n"));
     }
 
     void extractsEverythingIntoNewFolder()

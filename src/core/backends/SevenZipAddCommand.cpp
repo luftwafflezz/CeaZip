@@ -44,6 +44,9 @@ QString typeSwitch(ArchiveType type)
         return QStringLiteral("-txz");
     case ArchiveType::Wim:
         return QStringLiteral("-twim");
+    case ArchiveType::Zstd:
+    case ArchiveType::Brotli:
+        break;
     }
     return QString();
 }
@@ -110,7 +113,8 @@ bool canEncrypt(ArchiveType type)
 
 bool takesSingleFile(ArchiveType type)
 {
-    return type == ArchiveType::Gzip || type == ArchiveType::Bzip2 || type == ArchiveType::Xz;
+    return type == ArchiveType::Gzip || type == ArchiveType::Bzip2 || type == ArchiveType::Xz
+        || type == ArchiveType::Zstd || type == ArchiveType::Brotli;
 }
 
 QString archiveExtension(ArchiveType type)
@@ -130,6 +134,10 @@ QString archiveExtension(ArchiveType type)
         return QStringLiteral(".xz");
     case ArchiveType::Wim:
         return QStringLiteral(".wim");
+    case ArchiveType::Zstd:
+        return QStringLiteral(".zst");
+    case ArchiveType::Brotli:
+        return QStringLiteral(".br");
     }
     return QString();
 }

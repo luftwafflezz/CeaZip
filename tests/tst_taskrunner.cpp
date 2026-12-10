@@ -66,6 +66,18 @@ private slots:
         QCOMPARE(result.message, describeExitCode(2));
     }
 
+    void otherProgramsCodes()
+    {
+        // Not 7-Zip: 1 is a failure, not a warning.
+        TaskRunner runner;
+        runner.setSevenZipExitCodes(false);
+        QSignalSpy finished(&runner, &TaskRunner::finished);
+        QVERIFY(runner.start(kShell, script(QStringLiteral("exit 1"))));
+        const TaskResult result = waitForResult(finished);
+        QVERIFY(!result.succeeded());
+        QCOMPARE(result.message, QStringLiteral("sh failed (exit code 1)."));
+    }
+
     void missingProgram()
     {
         TaskRunner runner;

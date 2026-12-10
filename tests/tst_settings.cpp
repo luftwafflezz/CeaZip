@@ -251,6 +251,16 @@ private slots:
         QCOMPARE(settings.createMethod(), QStringLiteral("PPMd"));
     }
 
+    void streamTypesAreRemembered()
+    {
+        {
+            Settings settings(m_path);
+            settings.setCreateType(ArchiveType::Brotli);
+            settings.sync();
+        }
+        QCOMPARE(Settings(m_path).createType(), ArchiveType::Brotli);
+    }
+
     void createPresetsRoundTrip()
     {
         CreatePreset fast;

@@ -9,6 +9,7 @@
 #include "launcher/ProgressParser.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QTimer>
 
 namespace ceazip::launcher {
@@ -98,6 +99,10 @@ void TaskRunner::readStandardError()
     if (text.isEmpty())
         return;
     m_errorOutput += text;
+    if (!m_sevenZipCodes) {
+        emit outputReceived(text);
+        return;
+    }
     const int percent = parseSevenZipProgress(QStringView(m_errorOutput).right(kProgressTail));
     if (percent >= 0 && percent != m_progress) {
         m_progress = percent;
@@ -122,8 +127,15 @@ void TaskRunner::onFinished(int exitCode, QProcess::ExitStatus status)
         result.message = QCoreApplication::translate("ceazip::launcher::TaskRunner",
                                                      "%1 ended unexpectedly.")
                              .arg(m_program);
-    } else {
+    } else if (exitCode == 0 || m_sevenZipCodes) {
         result.message = describeExitCode(exitCode);
+    } else {
+        // Other programs (zstd, brotli) have no warning code: any other
+        // than 0 is a failure.
+        result.message = QCoreApplication::translate("ceazip::launcher::TaskRunner",
+                                                     "%1 failed (exit code %2).")
+                             .arg(QFileInfo(m_program).fileName())
+                             .arg(exitCode);
     }
     finish(result);
 }
