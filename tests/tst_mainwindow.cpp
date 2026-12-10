@@ -336,6 +336,23 @@ private slots:
         QVERIFY(!visibleTaskDialog());
         QVERIFY(!QFile::exists(dir + QStringLiteral("/deep/src")));
 
+        // A version added once listed, with names leading out: extracted
+        // as listed, not as it is now.
+        const QString grown = dir + QStringLiteral("/grown.zpaq");
+        zpaq({QStringLiteral("a"), grown, QStringLiteral("src")}, dir);
+        m_window->openArchive(grown);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(grown));
+        writeFile(dir + QStringLiteral("/later.txt"), "later\n");
+        zpaq({QStringLiteral("a"), grown, QStringLiteral("../later.txt")}, inner);
+        const QString fresh = dir + QStringLiteral("/fresh/er");
+        QVERIFY(QDir().mkpath(fresh));
+        m_window->extractArchive(fresh, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(fresh + QStringLiteral("/grown/src/a.txt")), QByteArray("a\n"));
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/fresh/later.txt")));
+        QVERIFY(!QFile::exists(fresh + QStringLiteral("/later.txt")));
+
         // Not a zpaq archive.
         const QString broken = dir + QStringLiteral("/broken.zpaq");
         writeFile(broken, "not an archive\n");

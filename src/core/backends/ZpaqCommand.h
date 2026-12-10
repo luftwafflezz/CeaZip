@@ -32,16 +32,18 @@ namespace ceazip::core {
 QString findZpaq();
 
 QStringList zpaqListArguments(const QString &archive);
-QStringList zpaqTestArguments(const QString &archive);
+// until: the version listed (ArchiveListing::version), so a version added
+// since, unchecked, is not read; 0 for the latest.
+QStringList zpaqTestArguments(const QString &archive, int until);
 // Extracting items (names as zpaq stores them; empty for everything) into
 // outputDirectory, each at its path there: stored absolute names lose
 // their leading "/", as zpaq does when extracting everything with -to.
 QStringList zpaqExtractArguments(const QString &archive, const QString &outputDirectory,
-                                 const QStringList &items);
+                                 const QStringList &items, int until);
 // The stored names for paths selected in the browser, whose folders the
 // archive does not record lose the leading "/" of its absolute names.
-// Empty when one of them cannot be passed to zpaq, so none is left out
-// unnoticed.
+// Empty when one of them cannot be passed to zpaq (it would read "-x" as
+// an option, and * and ? as patterns), so none is left out unnoticed.
 QStringList zpaqSelection(const QStringList &selected, const QList<ArchiveEntry> &entries);
 // Creating archive from inputs (absolute paths), each stored under its own
 // name, as PeaZip's relative-path extraction shows them. Selected links
@@ -53,7 +55,8 @@ QStringList zpaqAddArguments(const QString &archive, const QStringList &inputs,
 // one: zpaq would store it once, under the earlier name.
 QStringList zpaqRepeatedInputs(const QStringList &inputs);
 
-// The listing "zpaq l" printed.
+// The listing "zpaq l" printed. Invalid when a name has a line break:
+// its lines could not be told from zpaq's own.
 ArchiveListing zpaqListingFromRun(const QString &output, const QString &errorOutput);
 // Paths with a ".." part: zpaq extracts them outside its output folder.
 QStringList unsafeZpaqPaths(const QList<ArchiveEntry> &entries);

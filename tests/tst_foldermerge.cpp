@@ -104,6 +104,35 @@ private slots:
         QCOMPARE(read(m_to + QStringLiteral("/sub_1/b.txt")), QByteArray("b"));
     }
 
+    void overwriteKeepsWhatIsOfAnotherKind_data()
+    {
+        QTest::addColumn<bool>("fileOverFolder");
+        QTest::newRow("file over folder") << true;
+        QTest::newRow("folder over file") << false;
+    }
+
+    void overwriteKeepsWhatIsOfAnotherKind()
+    {
+        // As 7-Zip -aoa: an error, not a folder deleted for a file.
+        QFETCH(bool, fileOverFolder);
+        if (fileOverFolder) {
+            write(m_from + QStringLiteral("/docs"), "file");
+            write(m_to + QStringLiteral("/docs/mine.txt"), "mine");
+        } else {
+            write(m_from + QStringLiteral("/docs/new.txt"), "new");
+            write(m_to + QStringLiteral("/docs"), "mine");
+        }
+        QCOMPARE(mergeInto(m_from, m_to, OverwritePolicy::Overwrite),
+                 QStringList{m_to + QStringLiteral("/docs")});
+        if (fileOverFolder) {
+            QCOMPARE(read(m_to + QStringLiteral("/docs/mine.txt")), QByteArray("mine"));
+            QCOMPARE(read(m_from + QStringLiteral("/docs")), QByteArray("file"));
+        } else {
+            QCOMPARE(read(m_to + QStringLiteral("/docs")), QByteArray("mine"));
+            QCOMPARE(read(m_from + QStringLiteral("/docs/new.txt")), QByteArray("new"));
+        }
+    }
+
     void reportsWhatCannotBeMoved()
     {
         write(m_from + QStringLiteral("/a.txt"), "new");

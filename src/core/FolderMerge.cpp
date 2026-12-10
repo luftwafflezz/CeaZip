@@ -38,9 +38,16 @@ void merge(const QString &from, const QString &to, OverwritePolicy policy, QStri
         QString target = QDir(to).filePath(item.fileName());
         const bool sourceIsFolder = item.isDir() && !item.isSymLink();
         if (taken(target)) {
-            if (sourceIsFolder && QFileInfo(target).isDir()) {
+            const bool targetIsFolder = QFileInfo(target).isDir();
+            if (sourceIsFolder && targetIsFolder) {
                 merge(source, target, policy, failed);
                 QDir().rmdir(source);
+                continue;
+            }
+            // As 7-Zip -aoa: a file does not replace a folder, nor a folder
+            // a file.
+            if (policy == OverwritePolicy::Overwrite && sourceIsFolder != targetIsFolder) {
+                *failed << target;
                 continue;
             }
             bool cleared = true;

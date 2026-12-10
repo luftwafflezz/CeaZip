@@ -60,22 +60,29 @@ QStringList zpaqListArguments(const QString &archive)
     return {QStringLiteral("l"), archive};
 }
 
-QStringList zpaqTestArguments(const QString &archive)
+QStringList until(int version)
 {
-    return {QStringLiteral("x"), archive, QStringLiteral("-test")};
+    if (version <= 0)
+        return {};
+    return {QStringLiteral("-until"), QString::number(version)};
+}
+
+QStringList zpaqTestArguments(const QString &archive, int version)
+{
+    return QStringList{QStringLiteral("x"), archive} << until(version) << QStringLiteral("-test");
 }
 
 QStringList zpaqExtractArguments(const QString &archive, const QString &outputDirectory,
-                                 const QStringList &items)
+                                 const QStringList &items, int version)
 {
     // compose_unzpaq_cl with relative paths (zpaqabsolute 0): -to the
     // output folder. Never absolute paths, which write anywhere.
     QStringList args{QStringLiteral("x"), archive};
     if (items.isEmpty())
-        return args << QStringLiteral("-to") << outputDirectory;
+        return args << until(version) << QStringLiteral("-to") << outputDirectory;
     for (const QString &item : items)
         args << withoutTrailingSlashes(item);
-    args << QStringLiteral("-to");
+    args << until(version) << QStringLiteral("-to");
     for (const QString &item : items) {
         QString relative = withoutTrailingSlashes(item);
         while (relative.startsWith(QLatin1Char('/')))
@@ -89,7 +96,8 @@ QStringList zpaqSelection(const QStringList &selected, const QList<ArchiveEntry>
 {
     QStringList names;
     for (const QString &path : selected) {
-        if (path.startsWith(QLatin1Char('-')))
+        if (path.startsWith(QLatin1Char('-')) || path.contains(QLatin1Char('*'))
+            || path.contains(QLatin1Char('?')))
             return {};
         if (path.startsWith(QLatin1Char('/')) || stored(withoutTrailingSlashes(path), entries)) {
             names << path;
@@ -161,29 +169,46 @@ ArchiveListing zpaqListingFromRun(const QString &output, const QString &errorOut
 {
     // "- 2026-12-10 04:11:33           12 d0755 src/": date, size, five
     // characters of attributes (blank when not kept), the stored name.
+    // Nothing before the name holds "/" or ".", so a "/../" a line holds
+    // is in its name, where unsafeZpaqPaths() finds it.
     static const QRegularExpression item(QStringLiteral(
-        R"(^- (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) +(\d+) (.{5}) (.+)$)"));
-    static const QRegularExpression header(QStringLiteral(R"(: \d+ versions?, )"));
-    // The time zpaq took, the last thing it prints, on standard error.
+        R"(^- (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) +(\d+) ([ 0-9A-Za-z]{5}) (.+)$)"));
+    static const QRegularExpression header(QStringLiteral(R"(: (\d+) versions?, \d+ files?, )"));
+    // The lines zpaq ends with; none holds "/".
+    static const QRegularExpression summary(QStringLiteral(
+        R"(^(\d+\.\d+ MB of \d+\.\d+ MB \(\d+ files?\) shown|  -> \d+\.\d+ MB \(\d+ refs? to \d+ of \d+ frags?\) after dedupe|  -> \d+\.\d+ MB compressed\.)$)"));
+    // The time zpaq took, the last thing it prints (on standard error).
     static const QRegularExpression timing(
         QStringLiteral(R"(^\d+\.\d+ seconds \((all OK|with errors)\)$)"));
 
     ArchiveListing listing;
     listing.type = QStringLiteral("zpaq");
     bool sawHeader = false;
-    for (const QString &line :
-         errorOutput.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-    {
+    bool brokenName = false;
+    for (const QString &line : errorOutput.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (!timing.match(line.trimmed()).hasMatch())
             listing.errors << line.trimmed();
     }
     for (const QString &line : output.split(QLatin1Char('\n'))) {
+        if (!sawHeader) {
+            // The header holds the archive's own path: looked at first.
+            const QRegularExpressionMatch match = header.match(line);
+            if (match.hasMatch()) {
+                sawHeader = true;
+                listing.version = match.captured(1).toInt();
+            } else if (line.contains(QLatin1String("zpaq error"))) {
+                listing.errors << line.trimmed();
+            }
+            continue;
+        }
         const QRegularExpressionMatch match = item.match(line);
         if (!match.hasMatch()) {
+            if (line.isEmpty() || summary.match(line).hasMatch() || timing.match(line).hasMatch())
+                continue;
             if (line.contains(QLatin1String("zpaq error")))
                 listing.errors << line.trimmed();
-            else if (header.match(line).hasMatch())
-                sawHeader = true;
+            else
+                brokenName = true;
             continue;
         }
         ArchiveEntry entry;
@@ -204,7 +229,10 @@ ArchiveListing zpaqListingFromRun(const QString &output, const QString &errorOut
         }
         listing.entries << entry;
     }
-    listing.valid = listing.errors.isEmpty() && (sawHeader || !listing.entries.isEmpty());
+    if (brokenName)
+        listing.errors << QStringLiteral("A name in the archive has a line break, which CeaZip "
+                                         "cannot read safely.");
+    listing.valid = listing.errors.isEmpty() && sawHeader;
     return listing;
 }
 

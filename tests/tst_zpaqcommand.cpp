@@ -22,14 +22,19 @@ private slots:
     {
         QCOMPARE(zpaqListArguments(QStringLiteral("/h/a b.zpaq")),
                  (QStringList{"l", "/h/a b.zpaq"}));
-        QCOMPARE(zpaqTestArguments(QStringLiteral("/h/a.zpaq")),
+        QCOMPARE(zpaqTestArguments(QStringLiteral("/h/a.zpaq"), 0),
                  (QStringList{"x", "/h/a.zpaq", "-test"}));
+        // The version listed, not one added since.
+        QCOMPARE(zpaqTestArguments(QStringLiteral("/h/a.zpaq"), 3),
+                 (QStringList{"x", "/h/a.zpaq", "-until", "3", "-test"}));
     }
 
     void extractAll()
     {
-        QCOMPARE(zpaqExtractArguments(QStringLiteral("/h/a.zpaq"), QStringLiteral("/o/x"), {}),
+        QCOMPARE(zpaqExtractArguments(QStringLiteral("/h/a.zpaq"), QStringLiteral("/o/x"), {}, 0),
                  (QStringList{"x", "/h/a.zpaq", "-to", "/o/x"}));
+        QCOMPARE(zpaqExtractArguments(QStringLiteral("/h/a.zpaq"), QStringLiteral("/o/x"), {}, 2),
+                 (QStringList{"x", "/h/a.zpaq", "-until", "2", "-to", "/o/x"}));
     }
 
     void extractSelected()
@@ -39,7 +44,7 @@ private slots:
         // Folders lose their trailing "/": zpaq swaps one name's start for
         // the other's, and "src/sub/" to "/o/src/sub" makes "/o/src/subb.txt".
         QCOMPARE(zpaqExtractArguments(QStringLiteral("/h/a.zpaq"), QStringLiteral("/o"),
-                                      {QStringLiteral("src/sub/"), QStringLiteral("/t/b.txt")}),
+                                      {QStringLiteral("src/sub/"), QStringLiteral("/t/b.txt")}, 0),
                  (QStringList{"x", "/h/a.zpaq", "src/sub", "/t/b.txt", "-to", "/o/src/sub",
                               "/o/t/b.txt"}));
     }
@@ -65,6 +70,13 @@ private slots:
         QCOMPARE(zpaqSelection({QStringLiteral("b.txt"), QStringLiteral("-c")}, entries),
                  QStringList{});
         QCOMPARE(zpaqSelection({QStringLiteral("gone")}, entries), QStringList{});
+        // zpaq matches * and ? in names it is given, and writes what only
+        // the pattern matched at its stored path, outside the folder.
+        ArchiveEntry star;
+        star.path = QStringLiteral("a*b");
+        QCOMPARE(zpaqSelection({QStringLiteral("a*b")}, {star}), QStringList{});
+        star.path = QStringLiteral("a?b");
+        QCOMPARE(zpaqSelection({QStringLiteral("a?b")}, {star}), QStringList{});
         // Listed folders keep the name they are stored under.
         QCOMPARE(zpaqSelection({QStringLiteral("/t/src/")}, entries), QStringList{"/t/src/"});
     }
@@ -169,9 +181,47 @@ private slots:
         QCOMPARE(listing.entries.at(3).path, QStringLiteral("/abs/plain"));
         QVERIFY(listing.entries.at(3).attributes.isEmpty());
 
+        QCOMPARE(listing.version, 1);
         QCOMPARE(listing.fileCount, 3);
         QCOMPARE(listing.folderCount, 1);
         QCOMPARE(listing.totalSize, 2ULL + 123456789012345ULL + 6ULL);
+    }
+
+    void namesWithLineBreaksAreRefused()
+    {
+        // zpaq prints names as they are: a line break in one makes lines
+        // that are not items, or that look like items and hide "/../".
+        const QString head = QStringLiteral(
+            "zpaq v7.15 journaling archiver\n"
+            "a.zpaq: 1 versions, 2 files, 2 fragments, 0.001 MB\n\n");
+        const QString tail = QStringLiteral("\n0.000012 MB of 0.000012 MB (2 files) shown\n"
+                                            "  -> 0.000012 MB (2 refs to 2 of 2 frags) after dedupe\n"
+                                            "  -> 0.001163 MB compressed.\n");
+        const ArchiveListing hidden = zpaqListingFromRun(
+            head + QStringLiteral("- 2026-12-10 04:11:33            6  0644 x\n/../../evil\n") + tail,
+            QString());
+        QVERIFY(!hidden.valid);
+        QVERIFY(!hidden.errors.isEmpty());
+        const ArchiveListing forged = zpaqListingFromRun(
+            head + QStringLiteral("- 2026-12-10 04:11:33            6  0644 x\n"
+                                  "- 2026-12-10 04:11:33 1 /../x y\n") + tail,
+            QString());
+        QVERIFY(!forged.valid);
+        // The lines zpaq ends with are not names.
+        QVERIFY(zpaqListingFromRun(
+                    head + QStringLiteral("- 2026-12-10 04:11:33            6  0644 x\n") + tail,
+                    QString())
+                    .valid);
+    }
+
+    void archiveNamedLikeAnError()
+    {
+        const ArchiveListing listing = zpaqListingFromRun(
+            "zpaq v7.15 journaling archiver\n"
+            "/h/zpaq error.zpaq: 2 versions, 0 files, 0 fragments, 0.000000 MB\n",
+            QString());
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.version, 2);
     }
 
     void emptyArchiveIsValid()

@@ -668,7 +668,8 @@ void MainWindow::testArchive()
         const QString program = externalProgram(QStringLiteral("zpaq"));
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-                    core::zpaqTestArguments(archive), QString(), QByteArray(), program);
+                    core::zpaqTestArguments(archive, m_model->listing().version), QString(),
+                    QByteArray(), program);
         return;
     }
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
@@ -826,8 +827,8 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
         staging = core::freeNumberedPath(staging, taken);
     launcher::TaskRunner *runner =
         runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-                core::zpaqExtractArguments(archive, staging, items), folder, QByteArray(),
-                program);
+                core::zpaqExtractArguments(archive, staging, items, m_model->listing().version),
+                folder, QByteArray(), program);
     if (!runner)
         return;
     const core::OverwritePolicy policy = m_settings.overwritePolicy();
