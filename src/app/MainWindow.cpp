@@ -43,6 +43,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -1381,10 +1382,30 @@ void MainWindow::createLanguageMenu(QMenu *menu)
         action->setCheckable(true);
         action->setChecked(fileName == current);
         action->setActionGroup(group);
-        connect(action, &QAction::triggered, this, [this, fileName]() {
+        connect(action, &QAction::triggered, this, [this, fileName, label]() {
+            if (fileName == m_settings.languageFile())
+                return;
+            // Saved first, so a new CeaZip reads it.
             m_settings.setLanguageFile(fileName);
             m_settings.sync();
-            statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
+            // Read at start, as in PeaZip ("requires restarting PeaZip").
+            QMessageBox ask(QMessageBox::Question, tr("Language"),
+                            tr("CeaZip uses %1 once it is restarted. Restart now?").arg(label),
+                            QMessageBox::NoButton, this);
+            QPushButton *restart = ask.addButton(tr("Restart now"), QMessageBox::AcceptRole);
+            ask.addButton(tr("Later"), QMessageBox::RejectRole);
+            ask.setDefaultButton(restart);
+            ask.exec();
+            if (ask.clickedButton() != restart) {
+                statusBar()->showMessage(tr("The language changes when CeaZip is restarted."));
+                return;
+            }
+            // Back where the window is, unless that is a temporary copy
+            // of a file opened from an archive, which goes with this window.
+            const QString place = location().isInArchive() ? location().archive : location().folder;
+            const bool temporary =
+                m_openedFiles && place.startsWith(m_openedFiles->path() + QLatin1Char('/'));
+            emit restartRequested(temporary ? QStringList() : QStringList{place});
         });
     };
 

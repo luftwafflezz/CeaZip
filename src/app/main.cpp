@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QStatusBar>
 
@@ -63,6 +64,17 @@ int main(int argc, char *argv[])
         window.statusBar()->showMessage(
             QCoreApplication::translate("main", "Settings imported from PeaZip."));
     }
+    QObject::connect(&window, &ceazip::app::MainWindow::restartRequested, &window,
+                     [&window](const QStringList &arguments) {
+                         // "--": a place whose name starts with "-" is no option.
+                         QStringList all{QStringLiteral("--")};
+                         all << arguments;
+                         if (QProcess::startDetached(QCoreApplication::applicationFilePath(), all))
+                             window.close();
+                         else
+                             window.statusBar()->showMessage(QCoreApplication::translate(
+                                 "main", "CeaZip could not be started again: restart it to change the language."));
+                     });
     window.show();
     return QApplication::exec();
 }

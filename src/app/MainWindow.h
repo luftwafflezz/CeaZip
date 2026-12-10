@@ -91,6 +91,11 @@ public:
     // True while an archive is being listed.
     bool isReading() const;
 
+signals:
+    // CeaZip should start again with arguments (the place shown) and this
+    // window close: a new language is read at start, as in PeaZip.
+    void restartRequested(const QStringList &arguments);
+
 private:
     // Visit adds a place to the history, Back and Forward move in it, Stay
     // shows the same place again (refresh), Start replaces the history.

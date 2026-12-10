@@ -121,8 +121,9 @@ user folders (Documents, Downloads...) as bookmarks.
 
 CeaZip's interface is in English. It can show 55 other languages using
 PeaZip's language files, which CeaZip ships in [lang/](lang/) and installs
-to `/usr/share/ceazip/lang`; choose one under *Options > Language* (the
-change applies after restarting). Files in `~/.local/share/CeaZip/lang`
+to `/usr/share/ceazip/lang`; choose one under *Options > Language* (as in
+PeaZip, a language is read at start, so CeaZip offers to restart, back
+where it was). Files in `~/.local/share/CeaZip/lang`
 come first, and an installed PeaZip's are used too. Texts that PeaZip
 does not have stay in English.
 
