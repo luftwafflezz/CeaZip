@@ -22,6 +22,8 @@
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMimeData>
+#include <QUrl>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QPushButton>
@@ -283,6 +285,31 @@ private slots:
         QVERIFY(test.waitForFinished(30000));
         QCOMPARE(test.exitCode(), 0);
         QTRY_COMPARE(currentName(), QStringLiteral("prog - 1"));
+    }
+
+    void droppedFilesAreAdded()
+    {
+        // From elsewhere, while an archive is shown: a new archive of them.
+        const QString other = m_work->filePath(QStringLiteral("docs/sub"));
+        QStringList offered;
+        testsupport::whenShown<app::CreateArchiveDialog>(
+            m_watchers.get(), [&offered](app::CreateArchiveDialog *dialog) {
+                offered = dialog->inputs();
+                dialog->reject();
+            });
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(path("notes.txt")), QUrl::fromLocalFile(other)});
+        const QPoint at = m_view->viewport()->mapTo(m_window.get(), m_view->viewport()->rect().center());
+        // Qt 6.4 has only the QPoint constructor, deprecated later.
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QDragEnterEvent enter(at, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QT_WARNING_POP
+        QApplication::sendEvent(m_window.get(), &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent dropped(QPointF(at), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(m_window.get(), &dropped);
+        QTRY_COMPARE(offered, (QStringList{path("notes.txt"), other}));
     }
 
     void stoppedStreamLeavesNothing()

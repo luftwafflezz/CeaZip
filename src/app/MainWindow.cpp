@@ -30,6 +30,8 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -43,6 +45,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -50,8 +53,10 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -151,6 +156,10 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
         m_address->selectAll();
     });
 
+    setAcceptDrops(true);
+    // File managers offer dropped paths as text too, which the address bar
+    // would paste: files dropped on it are the window's.
+    m_address->setAcceptDrops(false);
     showDiskFolder(location().folder, QString());
     // By name, ascending (the header's default is descending). The header
     // keeps this when the list switches between disk and archive.
@@ -1116,6 +1125,74 @@ void MainWindow::createArchive()
         statusBar()->showMessage(tr("Select the files and folders to add first."));
         return;
     }
+    createArchiveFrom(inputs);
+}
+
+namespace {
+
+// The local files a drag carries; empty when it carries anything else.
+QStringList droppedFiles(const QMimeData *data)
+{
+    QStringList paths;
+    if (!data || !data->hasUrls())
+        return paths;
+    for (const QUrl &url : data->urls()) {
+        if (!url.isLocalFile())
+            return {};
+        paths << QFileInfo(url.toLocalFile()).absoluteFilePath();
+    }
+    return paths;
+}
+
+} // namespace
+
+namespace {
+
+// Accepted as a copy whatever the source proposes: a file manager may
+// delete what it was told was moved, and CeaZip only reads it.
+bool acceptAsCopy(QDropEvent *event)
+{
+    if (!(event->possibleActions() & Qt::CopyAction)
+        || droppedFiles(event->mimeData()).isEmpty())
+        return false;
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    return true;
+}
+
+} // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    acceptAsCopy(event);
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent *event)
+{
+    acceptAsCopy(event);
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    if (!acceptAsCopy(event))
+        return;
+    const QStringList paths = droppedFiles(event->mimeData());
+    // Handled once the drop is over: the file manager is not kept waiting
+    // on a dialog.
+    QWidget *under = childAt(event->position().toPoint());
+    const bool onBookmarks = under && m_bookmarkList->isAncestorOf(under);
+    QTimer::singleShot(0, this, [this, paths, onBookmarks]() {
+        if (onBookmarks)
+            bookmarkPaths(paths);
+        else if (paths.size() == 1 && core::canBrowse(paths.first(), browsePackages()))
+            go(core::archiveLocation(paths.first()), Move::Visit);
+        else
+            createArchiveFrom(paths); // PeaZip adds into an archive shown; CeaZip cannot yet.
+    });
+}
+
+void MainWindow::createArchiveFrom(const QStringList &inputs)
+{
     // Found before asking anything.
     const QString program = sevenZipProgram();
     if (program.isEmpty())
