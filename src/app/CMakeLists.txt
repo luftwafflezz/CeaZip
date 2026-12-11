@@ -20,6 +20,14 @@ add_library(ceazip_app STATIC
     ImageViewer.cpp
     ViewerZoom.h
     ViewerZoom.cpp
+    InputDialog.h
+    InputDialog.cpp
+    ImageCropDialog.h
+    ImageCropDialog.cpp
+    ImageResizeDialog.h
+    ImageResizeDialog.cpp
+    ImageTools.h
+    ImageTools.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h

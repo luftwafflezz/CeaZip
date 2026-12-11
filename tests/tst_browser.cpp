@@ -4,6 +4,9 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/CommentDialog.h"
+#include "app/InputDialog.h"
+#include "app/ImageCropDialog.h"
+#include "app/ImageResizeDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
@@ -20,6 +23,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QImage>
+#include <QSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -682,6 +687,150 @@ private slots:
         QTRY_COMPARE(engines, QList<int>{4});
         QCOMPARE(web.urls.size(), 1);
         QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+    }
+
+    // File > Rename... (F2) and New folder... on the disk (pInputQuery
+    // and unitinput): never over an existing item; the new name selected.
+    void renameAndNewFolder()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("rename"));
+        writeFile(folder + QStringLiteral("/old.txt"), "old");
+        writeFile(folder + QStringLiteral("/taken.txt"), "taken");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("old.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        // The selected item, one only: not the current row when it is not
+        // selected.
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->selectAll();
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        // F2 in the list.
+        bool asked = false;
+        whenShown<app::InputDialog>([&asked](app::InputDialog *dialog) {
+            asked = dialog->findChild<QLineEdit *>(QStringLiteral("text"))->text() == QStringLiteral("old.txt");
+            dialog->reject();
+        });
+        // Shortcuts reach the active window only.
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        m_view->setFocus();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QCOMPARE(selectedNames(), QStringList{QStringLiteral("old.txt")});
+        QTest::keyClick(m_view, Qt::Key_F2);
+        QTRY_VERIFY(asked);
+        const auto renameTo = [this](const QString &name) {
+            whenShown<app::InputDialog>([name](app::InputDialog *dialog) {
+                dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(name);
+                dialog->accept();
+            });
+            action("rename")->trigger();
+        };
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        renameTo(QStringLiteral("taken.txt"));
+        QTRY_VERIFY(warned.contains(QStringLiteral("taken.txt")));
+        QCOMPARE(testsupport::readFile(folder + QStringLiteral("/taken.txt")), QByteArray("taken"));
+        QVERIFY(QFile::exists(folder + QStringLiteral("/old.txt")));
+
+        renameTo(QStringLiteral("new name.txt"));
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/new name.txt")));
+        QVERIFY(!QFile::exists(folder + QStringLiteral("/old.txt")));
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("new name.txt")});
+
+        whenShown<app::InputDialog>([](app::InputDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(QStringLiteral("made"));
+            dialog->accept();
+        });
+        action("newFolder")->trigger();
+        QTRY_VERIFY(QFileInfo(folder + QStringLiteral("/made")).isDir());
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("made")});
+
+        // Not inside archives (yet).
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!action("rename")->isEnabled());
+        QVERIFY(!action("newFolder")->isEnabled());
+    }
+
+    // Tools > Images (PeaZip's image tools): on the selected images,
+    // replacing them or beside them, as asked; other files left alone.
+    void imageTools()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("images"));
+        QVERIFY(QDir().mkpath(folder));
+        QImage image(40, 20, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(folder + QStringLiteral("/a.png")));
+        QVERIFY(image.save(folder + QStringLiteral("/b.jpg")));
+        writeFile(folder + QStringLiteral("/notes.txt"), "text");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid() && rowNamed(QStringLiteral("b.jpg")).isValid());
+        m_view->selectAll();
+        QVERIFY(action("rotateLeft")->isEnabled());
+        // "Replace the originals?" No: new files beside them.
+        const auto answer = [this](QMessageBox::StandardButton button) {
+            whenShown<QMessageBox>([button](QMessageBox *box) { box->button(button)->click(); });
+        };
+        answer(QMessageBox::No);
+        action("rotateLeft")->trigger();
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/a - 1.png")));
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/b - 1.jpg")));
+        QCOMPARE(QImage(folder + QStringLiteral("/a - 1.png")).size(), QSize(20, 40));
+        QCOMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(40, 20));
+        QCOMPARE(testsupport::readFile(folder + QStringLiteral("/notes.txt")), QByteArray("text"));
+        // Cancel: nothing.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("a.png")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        bool asked = false;
+        whenShown<QMessageBox>([&asked](QMessageBox *box) {
+            asked = true;
+            box->button(QMessageBox::Cancel)->click();
+        });
+        action("rotateRight")->trigger();
+        QTRY_VERIFY(asked);
+        QVERIFY(!QFile::exists(folder + QStringLiteral("/a - 2.png")));
+        QCOMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(40, 20));
+
+        // Resize, replacing: Yes.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("a.png")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        whenShown<app::ImageResizeDialog>([this](app::ImageResizeDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("action"))->setCurrentIndex(1);
+            dialog->findChild<QCheckBox *>(QStringLiteral("percent"))->setChecked(true);
+            dialog->findChild<QSpinBox *>(QStringLiteral("width"))->setValue(50);
+            whenShown<QMessageBox>([](QMessageBox *box) { box->button(QMessageBox::Yes)->click(); });
+            dialog->accept();
+        });
+        action("resizeImages")->trigger();
+        QTRY_COMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(20, 10));
+
+        // Crop, replacing.
+        whenShown<app::ImageCropDialog>([this](app::ImageCropDialog *dialog) {
+            dialog->findChild<QSpinBox *>(QStringLiteral("top"))->setValue(2);
+            dialog->findChild<QSpinBox *>(QStringLiteral("left"))->setValue(5);
+            dialog->findChild<QCheckBox *>(QStringLiteral("percent"))->setChecked(false);
+            whenShown<QMessageBox>([](QMessageBox *box) { box->button(QMessageBox::Yes)->click(); });
+            dialog->accept();
+        });
+        action("cropImages")->trigger();
+        QTRY_COMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(15, 8));
+
+        // Not on text files, or in archives.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("notes.txt")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        QVERIFY(!action("rotateLeft")->isEnabled());
     }
 
     void archiveInsideArchiveIsBrowsed()

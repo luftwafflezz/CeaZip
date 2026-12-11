@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/Bookmarks.h"
+#include "app/ImageTools.h"
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
@@ -252,6 +253,11 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // Tools > Images, on the selected images on the disk.
+    QStringList selectedImages() const;
+    void resizeImages();
+    void cropImages();
+    void transformImages(const QString &what, ImageJob job);
     // Edit menu: the listed items (in their rows' order), the selection
     // as one flag a row, and selecting.
     QList<core::SelectItem> listedItems() const;
@@ -260,6 +266,10 @@ private:
     void invertSelection();
     void selectLike();
     void webSearch();
+    // Selects name in the list now, or once the list shows it.
+    void selectSoon(const QString &name);
+    void renameItem();
+    void newFolder();
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
@@ -320,6 +330,16 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_rotateLeftAction = nullptr;
+    QAction *m_rotateRightAction = nullptr;
+    QAction *m_rotateHalfAction = nullptr;
+    QAction *m_flipAction = nullptr;
+    QAction *m_mirrorAction = nullptr;
+    QAction *m_resizeImagesAction = nullptr;
+    QAction *m_cropImagesAction = nullptr;
+    ImageJob m_lastResize; // The image tools' last choices.
+    Crop m_lastCrop;
+    bool m_lastCropPercent = false;
     QAction *m_selectAllAction = nullptr;
     QAction *m_invertSelectionAction = nullptr;
     QAction *m_selectAction = nullptr;
@@ -328,6 +348,8 @@ private:
     QAction *m_webSearchAction = nullptr;
     QList<int> m_webEngines; // Web search choices, as last made.
     bool m_webSeveral = false;
+    QAction *m_renameAction = nullptr;
+    QAction *m_newFolderAction = nullptr;
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.

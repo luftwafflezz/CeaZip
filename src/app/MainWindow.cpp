@@ -12,6 +12,10 @@
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
+#include "InputDialog.h"
+#include "ImageCropDialog.h"
+#include "ImageResizeDialog.h"
+#include "ImageTools.h"
 #include "SecureDeleteDialog.h"
 #include "SelectDialog.h"
 #include "WebSearchDialog.h"
@@ -19,6 +23,7 @@
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
+#include "core/NameEdits.h"
 #include "core/ArchiveTree.h"
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
@@ -52,6 +57,8 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QLabel>
+#include <QProgressDialog>
+#include <QImageReader>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -75,6 +82,9 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <sys/stat.h>
 
 namespace ceazip::app {
 
@@ -1439,6 +1449,65 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
             });
 }
 
+void MainWindow::selectSoon(const QString &name)
+{
+    // Selected now, or once the list shows it.
+    m_pendingSelect = name;
+    if (selectByName(name))
+        m_pendingSelect.clear();
+}
+
+void MainWindow::renameItem()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 1)
+        return;
+    const QString item = items.first();
+    const QFileInfo info(item);
+    const QString folder = info.absolutePath();
+    InputDialog dialog(tr("Rename"), tr("New name for %1:").arg(info.fileName()), info.fileName(), this);
+    // A link to a folder is named as a folder, as PeaZip's.
+    dialog.setRenameTools(folder, info.isDir());
+    if (dialog.exec() != QDialog::Accepted || dialog.text() == info.fileName())
+        return;
+    const QString target = QDir(folder).filePath(dialog.text());
+    int error = 0;
+    switch (core::renameWithoutReplacing(item, target, &error)) {
+    case core::RenameResult::Done:
+        selectSoon(dialog.text());
+        return;
+    case core::RenameResult::Exists:
+        QMessageBox::warning(this, tr("Rename"), tr("%1 exists already: choose another name.").arg(dialog.text()));
+        return;
+    case core::RenameResult::Failed:
+        QMessageBox::warning(this, tr("Rename"),
+                             tr("%1 could not be renamed: %2")
+                                 .arg(info.fileName(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+}
+
+void MainWindow::newFolder()
+{
+    const core::Location here = location();
+    if (here.isInArchive() || m_view->model() != m_diskModel)
+        return;
+    InputDialog dialog(tr("New folder"), tr("Name of the new folder:"), tr("New folder"), this);
+    if (dialog.exec() != QDialog::Accepted || location() != here)
+        return;
+    const QString path = QDir(here.folder).filePath(dialog.text());
+    // mkdir(2) fails on any existing name: nothing is replaced.
+    if (::mkdir(QFile::encodeName(path).constData(), 0777) != 0) {
+        const int error = errno;
+        QMessageBox::warning(this, tr("New folder"),
+                             error == EEXIST ? tr("%1 exists already: choose another name.").arg(dialog.text())
+                                             : tr("%1 could not be made: %2")
+                                                   .arg(dialog.text(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+    selectSoon(dialog.text());
+}
+
 QStringList MainWindow::selectedDiskItems() const
 {
     QStringList items;
@@ -1508,6 +1577,92 @@ void MainWindow::webSearch()
     const QList<QUrl> urls = dialog.urls();
     for (const QUrl &url : urls)
         QDesktopServices::openUrl(url);
+}
+
+QStringList MainWindow::selectedImages() const
+{
+    QStringList images;
+    const QStringList items = selectedDiskItems();
+    for (const QString &item : items) {
+        if (isEditableImage(item) && QFileInfo(item).isFile())
+            images << item;
+    }
+    return images;
+}
+
+void MainWindow::resizeImages()
+{
+    const QStringList images = selectedImages();
+    if (images.isEmpty())
+        return;
+    // do_resize: the first image's size, for the aspect ratio.
+    ImageResizeDialog dialog(imageSize(images.first()), m_lastResize, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_lastResize = dialog.job();
+    transformImages(tr("Resize and convert"), m_lastResize);
+}
+
+void MainWindow::cropImages()
+{
+    if (selectedImages().isEmpty())
+        return;
+    ImageCropDialog dialog(m_lastCrop, m_lastCropPercent, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_lastCrop = dialog.crop();
+    m_lastCropPercent = dialog.percent();
+    ImageJob job;
+    job.crop = m_lastCrop;
+    job.cropPercent = m_lastCropPercent;
+    transformImages(tr("Crop"), job);
+}
+
+void MainWindow::transformImages(const QString &what, ImageJob job)
+{
+    const QStringList images = selectedImages();
+    if (images.isEmpty())
+        return;
+    QStringList names;
+    for (const QString &image : images)
+        names << QFileInfo(image).fileName();
+    const QString shown = names.size() > 5 ? names.mid(0, 5).join(QLatin1Char('\n')) + QStringLiteral("\n...")
+                                           : names.join(QLatin1Char('\n'));
+    // As PeaZip: replace the originals (Yes), or write new files beside
+    // them (No). Converting always writes new files.
+    if (job.format == ImageFormat::Keep) {
+        const auto answer = QMessageBox::question(
+            this, what,
+            tr("%1: %n image(s). Replace the originals? (No writes new files beside them.) Their metadata (EXIF: "
+               "date taken, place, camera) is not kept, and JPEG images lose a little quality.\n\n%2",
+               nullptr, int(images.size()))
+                .arg(what, shown),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
+        if (answer == QMessageBox::Cancel)
+            return;
+        job.replace = answer == QMessageBox::Yes;
+    }
+    QProgressDialog progress(what, tr("Stop"), 0, int(images.size()), this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
+    QStringList errors;
+    for (int i = 0; i < images.size(); ++i) {
+        if (progress.wasCanceled())
+            break;
+        progress.setLabelText(tr("%1 (%2 of %3): %4").arg(what).arg(i + 1).arg(images.size()).arg(names.at(i)));
+        progress.setValue(i);
+        QString error;
+        if (runImageJob(images.at(i), job, &error).isEmpty())
+            errors << error;
+    }
+    progress.setValue(int(images.size()));
+    if (!errors.isEmpty()) {
+        // The first ten, and how many more.
+        QStringList shownErrors = errors.mid(0, 10);
+        if (errors.size() > 10)
+            shownErrors << tr("... and %n more.", nullptr, int(errors.size() - 10));
+        QMessageBox::warning(this, what, shownErrors.join(QLatin1Char('\n')));
+    }
 }
 
 void MainWindow::secureDelete()
@@ -1834,6 +1989,46 @@ void MainWindow::createActions()
     m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
     connect(m_webSearchAction, &QAction::triggered, this, &MainWindow::webSearch);
 
+    // pInputQuery and unitinput, for the disk.
+    m_renameAction = new QAction(tr("&Rename..."), this);
+    m_renameAction->setObjectName(QStringLiteral("rename"));
+    m_renameAction->setShortcut(Qt::Key_F2);
+    connect(m_renameAction, &QAction::triggered, this, &MainWindow::renameItem);
+    m_newFolderAction = new QAction(tr("&New folder..."), this);
+    m_newFolderAction->setObjectName(QStringLiteral("newFolder"));
+    m_newFolderAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    connect(m_newFolderAction, &QAction::triggered, this, &MainWindow::newFolder);
+
+    // PeaZip's image tools (frombrowser_imgrotate, do_resize, crop).
+    const auto imageAction = [this](const QString &text, const char *name) {
+        auto *created = new QAction(text, this);
+        created->setObjectName(QLatin1String(name));
+        return created;
+    };
+    m_rotateLeftAction = imageAction(tr("Rotate &left"), "rotateLeft");
+    m_rotateRightAction = imageAction(tr("Rotate &right"), "rotateRight");
+    m_rotateHalfAction = imageAction(tr("Rotate &180°"), "rotateHalf");
+    m_flipAction = imageAction(tr("&Flip (upside down)"), "flip");
+    m_mirrorAction = imageAction(tr("&Mirror (left to right)"), "mirror");
+    m_resizeImagesAction = imageAction(tr("Resize and &convert..."), "resizeImages");
+    m_cropImagesAction = imageAction(tr("&Crop..."), "cropImages");
+    const QList<std::pair<QAction *, Turn>> turns = {{m_rotateLeftAction, Turn::Left},
+                                                     {m_rotateRightAction, Turn::Right},
+                                                     {m_rotateHalfAction, Turn::Half},
+                                                     {m_flipAction, Turn::Flip},
+                                                     {m_mirrorAction, Turn::Mirror}};
+    for (const auto &entry : turns) {
+        QAction *turnAction = entry.first;
+        const Turn turn = entry.second;
+        connect(turnAction, &QAction::triggered, this, [this, turn, turnAction]() {
+            ImageJob job;
+            job.turn = turn;
+            transformImages(turnAction->text().remove(QLatin1Char('&')), job);
+        });
+    }
+    connect(m_resizeImagesAction, &QAction::triggered, this, &MainWindow::resizeImages);
+    connect(m_cropImagesAction, &QAction::triggered, this, &MainWindow::cropImages);
+
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
     m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
@@ -1903,6 +2098,9 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_openAction);
     fileMenu->addAction(m_addAction);
     fileMenu->addSeparator();
+    fileMenu->addAction(m_newFolderAction);
+    fileMenu->addAction(m_renameAction);
+    fileMenu->addSeparator();
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
@@ -1945,6 +2143,15 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_passwordManagerAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_webSearchAction);
+    QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));
+    imagesMenu->addAction(m_rotateLeftAction);
+    imagesMenu->addAction(m_rotateRightAction);
+    imagesMenu->addAction(m_rotateHalfAction);
+    imagesMenu->addAction(m_flipAction);
+    imagesMenu->addAction(m_mirrorAction);
+    imagesMenu->addSeparator();
+    imagesMenu->addAction(m_resizeImagesAction);
+    imagesMenu->addAction(m_cropImagesAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
@@ -2051,6 +2258,14 @@ void MainWindow::updateActions()
     const QStringList items = selectedDiskItems();
     m_checksumsAction->setEnabled(!items.isEmpty());
     m_secureDeleteAction->setEnabled(!items.isEmpty());
+    m_renameAction->setEnabled(items.size() == 1);
+    m_newFolderAction->setEnabled(!inArchive && m_view->model() == m_diskModel);
+    const bool images = std::any_of(items.cbegin(), items.cend(), [](const QString &item) {
+        return isEditableImage(item) && QFileInfo(item).isFile();
+    });
+    for (QAction *imageAction : {m_rotateLeftAction, m_rotateRightAction, m_rotateHalfAction, m_flipAction,
+                                 m_mirrorAction, m_resizeImagesAction, m_cropImagesAction})
+        imageAction->setEnabled(images);
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
     const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();
