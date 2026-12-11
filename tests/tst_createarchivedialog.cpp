@@ -388,6 +388,20 @@ private slots:
         QVERIFY(!QFile::exists(path("bad.sh")));
     }
 
+    // 7z would ask for the password alone, without the keyfile's hash: no
+    // script. PEA's script names the keyfile.
+    void noScriptWithAKeyfileOutsidePea()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        child<QLineEdit>(dialog, "keyfile")->setText(path("b.txt"));
+        QVERIFY(!dialog.saveScript(path("keyed.sh")));
+        QVERIFY(!QFile::exists(path("keyed.sh")));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("pea"));
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
+        QVERIFY(dialog.saveScript(path("keyed.sh")));
+    }
+
     void presetOnInputsItsTypeCannotTake()
     {
         {

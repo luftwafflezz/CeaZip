@@ -52,6 +52,8 @@ public:
     std::optional<core::Secret> secret() const;
     // Why the choices cannot be used, or nothing.
     QString problem() const;
+    // Why they cannot be saved as a script, or nothing.
+    QString scriptProblem() const;
 
     // The 7-Zip program shown in the command ("7z" until set).
     void setProgram(const QString &program);

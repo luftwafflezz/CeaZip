@@ -433,7 +433,7 @@ bool CreateArchiveDialog::saveScript(const QString &path) const
 {
     // A script of choices the dialog refuses would fail, or write
     // somewhere else than shown.
-    if (!problem().isEmpty())
+    if (!scriptProblem().isEmpty())
         return false;
     // Run again, 7-Zip would add to the archive the first run made: the
     // script stops instead.
@@ -455,6 +455,17 @@ bool CreateArchiveDialog::saveScript(const QString &path) const
                                            | QFileDevice::ExeUser);
 }
 
+QString CreateArchiveDialog::scriptProblem() const
+{
+    if (!problem().isEmpty())
+        return problem();
+    // 7-Zip asks for the password when the script runs, and would not
+    // put the keyfile's hash before it.
+    if (type() != ArchiveType::Pea && core::canEncrypt(type()) && !m_keyfile->text().isEmpty())
+        return tr("A script cannot use a keyfile with the %1 type.").arg(typeName(type()));
+    return QString();
+}
+
 QString CreateArchiveDialog::scriptFolder()
 {
     // Beside the language files (~/.local/share/CeaZip).
@@ -471,8 +482,8 @@ void CreateArchiveDialog::askScriptPath()
         tr("Shell scripts (*.sh)"));
     if (path.isEmpty())
         return;
-    if (!problem().isEmpty())
-        m_problem->setText(problem());
+    if (!scriptProblem().isEmpty())
+        m_problem->setText(scriptProblem());
     else if (!saveScript(path))
         m_problem->setText(tr("%1 could not be written.").arg(path));
 }
