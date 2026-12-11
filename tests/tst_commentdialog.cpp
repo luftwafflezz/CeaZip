@@ -32,7 +32,20 @@ private slots:
         QCOMPARE(edit->toPlainText(), QStringLiteral("line one\nline two"));
     }
 
-    // commentfromfile: the file's lines, with CR LF between them.
+    // OK on an untouched comment changes nothing, whatever the editor
+    // makes of its characters (no-break spaces, line separators).
+    void untouchedIsUnchanged()
+    {
+        const QString text = QStringLiteral(u"a\u00a0b\u2028c\r\nd");
+        app::CommentDialog dialog(QStringLiteral("a.zip"), text);
+        QVERIFY(!dialog.changed());
+        QVERIFY(dialog.comment().contains(QChar(0xA0))); // Kept when edited elsewhere.
+        dialog.findChild<QPlainTextEdit *>(QStringLiteral("comment"))->appendPlainText(QStringLiteral("x"));
+        QVERIFY(dialog.changed());
+        QVERIFY(dialog.comment().contains(QChar(0xA0)));
+    }
+
+    // commentfromfile: the file's lines (shown with line feeds).
     void loadsFromAFile()
     {
         QTemporaryDir dir;
@@ -60,7 +73,7 @@ private slots:
     void readOnly()
     {
         app::CommentDialog dialog(QStringLiteral("a.rar"), QStringLiteral("x"));
-        dialog.setReadOnly(true);
+        dialog.setReadOnly(QStringLiteral("why"));
         QVERIFY(dialog.findChild<QPlainTextEdit *>(QStringLiteral("comment"))->isReadOnly());
     }
 };

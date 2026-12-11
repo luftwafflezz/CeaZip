@@ -482,6 +482,59 @@ private slots:
         QVERIFY(!action("comment")->isEnabled());
     }
 
+    // Comments that are not UTF-8 (CP437, from old tools) are shown, not
+    // rewritten; CR LF line ends are kept; only .zip and .zipx files (not
+    // .apk, .docx...); an archive changed outside is not written to.
+    void zipCommentsAreKeptSafe()
+    {
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        const QString zip = m_tmp.filePath(QStringLiteral("old.zip"));
+        sevenZip({QStringLiteral("a"), QStringLiteral("-tzip"), zip, src + "/b.txt"});
+        QCOMPARE(core::writeZipComment(zip, *core::readZipComment(zip), "Caf\x82 \x9c"), core::CommentWrite::Written);
+        m_window->openArchive(zip);
+        QTRY_COMPARE(m_window->location(), archiveLocation(zip));
+        bool readOnly = false;
+        whenShown<app::CommentDialog>([&readOnly](app::CommentDialog *dialog) {
+            readOnly = dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))->isReadOnly();
+            dialog->accept();
+        });
+        action("comment")->trigger();
+        QTRY_VERIFY(readOnly);
+        QCOMPARE(core::readZipComment(zip)->bytes, QByteArray("Caf\x82 \x9c"));
+
+        QCOMPARE(core::writeZipComment(zip, *core::readZipComment(zip), "a\r\nb"), core::CommentWrite::Written);
+        action("refresh")->trigger();
+        QTRY_VERIFY(!m_window->isReading());
+        whenShown<app::CommentDialog>([](app::CommentDialog *dialog) {
+            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))->appendPlainText(QStringLiteral("c"));
+            dialog->accept();
+        });
+        action("comment")->trigger();
+        QTRY_COMPARE(core::readZipComment(zip)->bytes, QByteArray("a\r\nb\r\nc"));
+
+        // Changed by another program while shown: not written.
+        sevenZip({QStringLiteral("a"), QStringLiteral("-tzip"), zip, src + "/new.txt"});
+        QString warned;
+        whenShown<app::CommentDialog>([this, &warned](app::CommentDialog *dialog) {
+            whenShown<QMessageBox>([&warned](QMessageBox *box) {
+                warned = box->text();
+                box->accept();
+            });
+            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))->setPlainText(QStringLiteral("mine"));
+            dialog->accept();
+        });
+        action("comment")->trigger();
+        QTRY_VERIFY(!warned.isEmpty());
+        QVERIFY(core::readZipComment(zip)->bytes != QByteArray("mine"));
+
+        const QString apk = m_tmp.filePath(QStringLiteral("app.apk"));
+        QVERIFY(QFile::copy(zip, apk));
+        m_window->openArchive(apk);
+        QTRY_COMPARE(m_window->location(), archiveLocation(apk));
+        QTRY_VERIFY(!m_window->isReading());
+        QVERIFY(!action("comment")->isEnabled());
+    }
+
     void archiveInsideArchiveIsBrowsed()
     {
         const QString nested = m_tmp.filePath(QStringLiteral("nested.zip"));

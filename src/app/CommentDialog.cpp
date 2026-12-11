@@ -24,10 +24,12 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 namespace ceazip::app {
@@ -50,6 +52,11 @@ CommentDialog::CommentDialog(const QString &archiveName, const QString &comment,
     setWindowTitle(tr("Comment | %1").arg(archiveName));
     m_edit = new QPlainTextEdit(m_original, this);
     m_edit->setObjectName(QStringLiteral("comment"));
+    m_shown = CommentDialog::comment();
+    m_note = new QLabel(this);
+    m_note->setObjectName(QStringLiteral("note"));
+    m_note->setWordWrap(true);
+    m_note->setVisible(false);
 
     auto *loadButton = new QPushButton(tr("Load from file..."), this);
     connect(loadButton, &QPushButton::clicked, this, [this]() {
@@ -82,6 +89,7 @@ CommentDialog::CommentDialog(const QString &archiveName, const QString &comment,
     connect(buttons, &QDialogButtonBox::rejected, this, &CommentDialog::reject);
 
     auto *layout = new QVBoxLayout(this);
+    layout->addWidget(m_note);
     layout->addWidget(m_edit, 1);
     layout->addLayout(bottom);
     layout->addWidget(buttons);
@@ -90,18 +98,25 @@ CommentDialog::CommentDialog(const QString &archiveName, const QString &comment,
 
 QString CommentDialog::comment() const
 {
-    return m_edit->toPlainText();
+    // Raw: toPlainText() would make no-break spaces plain ones.
+    QString text = m_edit->document()->toRawText();
+    text.replace(QChar::ParagraphSeparator, QLatin1Char('\n'));
+    return text;
 }
 
 bool CommentDialog::changed() const
 {
-    return comment() != m_original;
+    // Against what the editor made of the comment: OK on an untouched one
+    // changes nothing.
+    return comment() != m_shown;
 }
 
-void CommentDialog::setReadOnly(bool readOnly)
+void CommentDialog::setReadOnly(const QString &why)
 {
-    m_edit->setReadOnly(readOnly);
-    m_editButtons->setEnabled(!readOnly);
+    m_edit->setReadOnly(true);
+    m_editButtons->setEnabled(false);
+    m_note->setText(why);
+    m_note->setVisible(true);
 }
 
 void CommentDialog::reset()

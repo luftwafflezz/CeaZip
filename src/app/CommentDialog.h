@@ -21,6 +21,7 @@
 
 #include <QDialog>
 
+class QLabel;
 class QPlainTextEdit;
 
 namespace ceazip::app {
@@ -38,8 +39,8 @@ public:
     // Whether the text differs from the comment shown at first (line ends
     // aside).
     bool changed() const;
-    // For comments CeaZip cannot write.
-    void setReadOnly(bool readOnly);
+    // For comments CeaZip cannot write, saying why.
+    void setReadOnly(const QString &why);
 
     void reset();
     // Replace the text with a file's, or write it to one; false when the
@@ -49,7 +50,9 @@ public:
 
 private:
     QString m_original;
+    QString m_shown; // comment() as the editor first showed m_original.
     QPlainTextEdit *m_edit = nullptr;
+    QLabel *m_note = nullptr;
     QWidget *m_editButtons = nullptr;
 };
 

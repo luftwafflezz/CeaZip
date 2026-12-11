@@ -51,6 +51,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QLabel>
+#include <QUtf8StringView>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -1863,7 +1864,7 @@ void MainWindow::updateActions()
     m_secureDeleteAction->setEnabled(!items.isEmpty());
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
-    const bool comment = inArchive && m_zipComment && m_listed.path == location().archive;
+    const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();
     m_commentAction->setEnabled(comment);
     m_commentMarker->setVisible(comment && !m_zipComment->bytes.isEmpty());
     m_commentMarker->setToolTip(comment ? m_zipComment->text() : QString());
@@ -1873,34 +1874,68 @@ void MainWindow::readComment(const core::ArchiveListing &listing)
 {
     m_zipComment.reset();
     const QString archive = m_listed.path;
-    // A zip archive on the disk: not one opened from inside another (a
-    // temporary copy), nor split into volumes.
+    // As PeaZip: .zip and .zipx files only (not .apk, .docx, .exe... whose
+    // signatures or programs may cover the end of the file), on the disk:
+    // not one opened from inside another (a temporary copy).
+    const QString suffix = QFileInfo(archive).suffix().toLower();
     const bool copy = m_openedFiles && archive.startsWith(m_openedFiles->path() + QLatin1Char('/'));
-    if (listing.type.compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0 && !copy)
+    if (listing.type.compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0 && !copy
+        && (suffix == QStringLiteral("zip") || suffix == QStringLiteral("zipx")))
         m_zipComment = core::readZipComment(archive);
     updateActions();
 }
 
 void MainWindow::editComment()
 {
-    if (!m_zipComment || m_listed.path != archivePath())
+    if (!m_zipComment || m_listed.path != archivePath() || isReading())
         return;
     const QString archive = m_listed.path;
-    CommentDialog dialog(QFileInfo(archive).fileName(), m_zipComment->text(), this);
-    if (dialog.exec() != QDialog::Accepted || !dialog.changed())
+    const QString name = QFileInfo(archive).fileName();
+    const core::ZipComment shown = *m_zipComment;
+    const bool utf8 = QUtf8StringView(shown.bytes).isValidUtf8();
+    CommentDialog dialog(name, shown.text(), this);
+    if (!utf8)
+        dialog.setReadOnly(tr("This comment is not UTF-8 text (it may come from an older program): it is "
+                              "shown, but not changed, so its characters are not lost."));
+    else if (!QFileInfo(archive).isWritable())
+        dialog.setReadOnly(tr("%1 cannot be written to.").arg(name));
+    if (dialog.exec() != QDialog::Accepted || !dialog.changed() || !utf8)
         return;
-    switch (core::writeZipComment(archive, *m_zipComment, core::zipCommentBytes(dialog.comment()))) {
+    // Another archive may have been opened meanwhile, or this one changed.
+    if (m_listed.path != archive || !m_zipComment || *m_zipComment != shown || !listingIsCurrent(archive)) {
+        QMessageBox::warning(this, tr("Comment"),
+                             tr("%1 changed since it was opened: open it again to edit its comment.").arg(name));
+        return;
+    }
+    QString text = dialog.comment();
+    // Line ends as the comment had them.
+    if (shown.bytes.contains("\r\n"))
+        text.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+    switch (core::writeZipComment(archive, shown, core::zipCommentBytes(text))) {
     case core::CommentWrite::Written:
-    case core::CommentWrite::Unchanged:
         break;
+    case core::CommentWrite::Unchanged:
+        return;
     case core::CommentWrite::Changed:
         QMessageBox::warning(this, tr("Comment"),
-                             tr("%1 changed since it was opened: open it again to edit its comment.")
-                                 .arg(QFileInfo(archive).fileName()));
+                             tr("%1 changed since it was opened: open it again to edit its comment.").arg(name));
+        return;
+    case core::CommentWrite::Refused:
+        QMessageBox::warning(this, tr("Comment"),
+                             tr("The comment holds the bytes that mark the end of a zip archive (\"PK\", 5, 6), "
+                                "which would make the archive unreadable: it was not written."));
         return;
     case core::CommentWrite::Failed:
         QMessageBox::warning(this, tr("Comment"),
-                             tr("The comment could not be written into %1.").arg(QFileInfo(archive).fileName()));
+                             tr("The comment could not be written into %1; the archive is as it was.").arg(name));
+        return;
+    case core::CommentWrite::Damaged:
+        QMessageBox::critical(this, tr("Comment"),
+                              tr("Writing the comment into %1 failed part way, and the old comment could not be "
+                                 "put back: the archive's comment is damaged (its contents are not).")
+                                  .arg(name));
+        m_zipComment = core::readZipComment(archive);
+        updateActions();
         return;
     }
     // Only the comment changed: the listing stands for the file as it is now.

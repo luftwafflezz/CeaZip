@@ -37,11 +37,14 @@ quint16 le16(const QByteArray &data, qsizetype at)
 
 } // namespace
 
-std::optional<ZipComment> readZipComment(const QString &path)
+namespace {
+
+// readzipcomment on an open file: in its last 65557 bytes, the first end
+// of central directory record whose comment ends the file. The first, as
+// PeaZip takes it: the real record comes before its comment, which may
+// hold something that looks like one.
+std::optional<ZipComment> findComment(QFile &file)
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return std::nullopt;
     const qint64 size = file.size();
     const qint64 start = std::max<qint64>(0, size - (kRecord + kMaxComment));
     if (!file.seek(start))
@@ -49,10 +52,7 @@ std::optional<ZipComment> readZipComment(const QString &path)
     const QByteArray tail = file.read(size - start);
     if (tail.size() != size - start)
         return std::nullopt;
-    // readzipcomment takes the first signature and checks that its comment
-    // ends the file; from the end, a signature inside a comment is passed
-    // over the same way.
-    for (qsizetype at = tail.size() - kRecord; at >= 0; --at) {
+    for (qsizetype at = 0; at + kRecord <= tail.size(); ++at) {
         if (tail.at(at) != 'P' || tail.at(at + 1) != 'K' || tail.at(at + 2) != 5 || tail.at(at + 3) != 6)
             continue;
         const quint16 length = le16(tail, at + 20);
@@ -61,6 +61,27 @@ std::optional<ZipComment> readZipComment(const QString &path)
         return ZipComment{start + at + 20, tail.mid(at + kRecord, length)};
     }
     return std::nullopt;
+}
+
+// The length, then the comment, from position, and the file cut after.
+bool putComment(QFile &file, qint64 position, const QByteArray &comment)
+{
+    QByteArray data;
+    data += char(comment.size() & 0xFF);
+    data += char((comment.size() >> 8) & 0xFF);
+    data += comment;
+    return file.seek(position) && file.write(data) == data.size() && file.flush()
+        && file.resize(position + data.size());
+}
+
+} // namespace
+
+std::optional<ZipComment> readZipComment(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    return findComment(file);
 }
 
 QByteArray zipCommentBytes(const QString &text)
@@ -80,24 +101,28 @@ CommentWrite writeZipComment(const QString &path, const ZipComment &old, const Q
 {
     if (comment == old.bytes)
         return CommentWrite::Unchanged;
-    // Readers look for the record from the end: its signature in the
-    // comment could be taken for it.
-    if (comment.size() > kMaxComment || comment.contains(QByteArrayView("PK\x05\x06", 4)))
+    // Readers look for the record by its signature: one in the comment
+    // could be taken for it.
+    if (comment.contains(QByteArrayView("PK\x05\x06", 4)))
+        return CommentWrite::Refused;
+    if (comment.size() > kMaxComment)
+        return CommentWrite::Failed;
+    // Checked and written through the same open file: one put in its place
+    // meanwhile is not written into.
+    QFile file(path);
+    // Unbuffered: after a failed write, nothing left over to fail again.
+    if (!file.open(QIODevice::ReadWrite | QIODevice::Unbuffered))
         return CommentWrite::Failed;
     // writezipcomment checks the length and comment where they were read.
-    if (readZipComment(path) != std::optional<ZipComment>(old))
+    if (findComment(file) != std::optional<ZipComment>(old))
         return CommentWrite::Changed;
-    QFile file(path);
-    if (!file.open(QIODevice::ReadWrite) || !file.seek(old.position))
-        return CommentWrite::Failed;
-    QByteArray data;
-    data += char(comment.size() & 0xFF);
-    data += char((comment.size() >> 8) & 0xFF);
-    data += comment;
-    if (file.write(data) != data.size() || !file.flush() || !file.resize(old.position + data.size()))
-        return CommentWrite::Failed;
-    if (::fsync(file.handle()) != 0)
-        return CommentWrite::Failed;
+    if (!putComment(file, old.position, comment) || ::fsync(file.handle()) != 0) {
+        // Back as it was, if that can be written.
+        file.unsetError();
+        if (putComment(file, old.position, old.bytes) && ::fsync(file.handle()) == 0)
+            return CommentWrite::Failed;
+        return CommentWrite::Damaged;
+    }
     return CommentWrite::Written;
 }
 

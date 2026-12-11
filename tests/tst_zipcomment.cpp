@@ -11,6 +11,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <csignal>
+#include <sys/resource.h>
+
 using namespace ceazip::core;
 
 namespace {
@@ -73,6 +76,54 @@ private slots:
         QCOMPARE(readZipComment(path())->bytes, tricky);
     }
 
+    // A complete record at the end of the real comment: readzipcomment's
+    // first record, the real one, is taken.
+    void fakeRecordInsideTheComment()
+    {
+        const QByteArray real = QByteArray("real comment, then ") + emptyZip("abc");
+        write(emptyZip(real));
+        const std::optional<ZipComment> comment = readZipComment(path());
+        QVERIFY(comment);
+        QCOMPARE(comment->bytes, real);
+        QCOMPARE(comment->position, qint64(20));
+    }
+
+    // A write that fails part way (here past the file size limit) puts
+    // the old comment back.
+    void failedWriteLeavesTheArchiveAsItWas()
+    {
+        write(QByteArray("data") + emptyZip("old"));
+        const ZipComment old = *readZipComment(path());
+        const QByteArray before = read();
+        ::signal(SIGXFSZ, SIG_IGN);
+        rlimit saved{};
+        QCOMPARE(::getrlimit(RLIMIT_FSIZE, &saved), 0);
+        rlimit limited = saved;
+        limited.rlim_cur = rlim_t(before.size() + 5);
+        QCOMPARE(::setrlimit(RLIMIT_FSIZE, &limited), 0);
+        const CommentWrite written = writeZipComment(path(), old, QByteArray(100, 'n'));
+        QCOMPARE(::setrlimit(RLIMIT_FSIZE, &saved), 0);
+        QCOMPARE(written, CommentWrite::Failed);
+        QCOMPARE(read(), before);
+    }
+
+    // The archive replaced (by rename, as zip tools and sync clients do)
+    // after its comment was read: the new one is left alone.
+    void replacedArchiveIsLeft()
+    {
+        write(emptyZip("same"));
+        const ZipComment old = *readZipComment(path());
+        const QString other = m_dir.filePath(QStringLiteral("other.zip"));
+        QFile file(other);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(100, 'x') + emptyZip("same"));
+        file.close();
+        QVERIFY(QFile::remove(path()));
+        QVERIFY(QFile::rename(other, path()));
+        QCOMPARE(writeZipComment(path(), old, QByteArray("new")), CommentWrite::Changed);
+        QCOMPARE(read(), QByteArray(100, 'x') + emptyZip("same"));
+    }
+
     void writesAComment()
     {
         write(QByteArray("data") + emptyZip("old"));
@@ -107,7 +158,7 @@ private slots:
     void signatureIsNotWritten()
     {
         write(emptyZip());
-        QCOMPARE(writeZipComment(path(), *readZipComment(path()), emptyZip()), CommentWrite::Failed);
+        QCOMPARE(writeZipComment(path(), *readZipComment(path()), emptyZip()), CommentWrite::Refused);
         QCOMPARE(read(), emptyZip());
     }
 

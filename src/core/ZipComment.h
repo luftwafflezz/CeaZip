@@ -52,7 +52,9 @@ enum class CommentWrite {
     Written,
     Unchanged, // The same comment: nothing written.
     Changed, // The archive's comment is no longer old: left alone.
-    Failed,
+    Refused, // A comment holding the record's signature: not written.
+    Failed, // Could not be written; the archive is as it was.
+    Damaged, // Failed part way, and the old comment could not be put back.
 };
 
 // Replaces the comment read as old with comment (at most 65535 bytes, and
