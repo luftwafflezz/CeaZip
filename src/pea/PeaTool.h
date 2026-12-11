@@ -57,6 +57,9 @@ struct PeaToolIo
 //   RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file
 //   RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME
 // split and join files as pea's (see RawSplit.h).
+//   CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders...
+//   COMPARE file file
+// hash and compare files as pea's (see FileTools.h).
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io);
 
 } // namespace ceazip::pea

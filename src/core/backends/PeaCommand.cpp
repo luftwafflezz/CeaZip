@@ -119,6 +119,21 @@ QString joinOutput(const QString &firstVolume, const std::function<bool(const QS
     return numberedName(firstVolume.chopped(4), [&](const QString &path) { return !exists(path); });
 }
 
+QStringList peaCheckArguments(const QStringList &paths)
+{
+    // peach.pas's Editcommonalgo default.
+    return QStringList{QStringLiteral("CHECK"),     QStringLiteral("HEX"),  QStringLiteral("CRC32"),
+                       QStringLiteral("CRC64"),     QStringLiteral("MD5"),  QStringLiteral("RIPEMD160"),
+                       QStringLiteral("SHA1"),      QStringLiteral("BLAKE2S"), QStringLiteral("SHA256"),
+                       QStringLiteral("SHA3_256"),  QStringLiteral("ON")}
+        + paths;
+}
+
+QStringList peaCompareArguments(const QString &a, const QString &b)
+{
+    return {QStringLiteral("COMPARE"), a, b};
+}
+
 bool isFirstRawVolume(const QString &name)
 {
     return name.size() > 4 && name.endsWith(QStringLiteral(".001"));

@@ -14,6 +14,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QItemSelectionModel>
@@ -205,6 +206,52 @@ private slots:
         dialog.accept();
         QVERIFY(!asked);
         QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+
+    void checksumsNeedASelection()
+    {
+        QAction *checksums = action("checksums");
+        QVERIFY(!checksums->isEnabled());
+        select({QStringLiteral("data.bin"), QStringLiteral("folder")});
+        QVERIFY(checksums->isEnabled());
+    }
+
+    void checksumsOfFilesAndFolders()
+    {
+        writeFile(path("folder/inner.txt"), "123456789");
+        select({QStringLiteral("data.bin"), QStringLiteral("folder")});
+        const QString text = runAction("checksums");
+        QVERIFY2(text.contains(QStringLiteral("successfully")), qPrintable(text));
+        const QString sha = QString::fromLatin1(
+            QCryptographicHash::hash(noise(2500), QCryptographicHash::Sha256).toHex());
+        QVERIFY2(text.contains(QStringLiteral("SHA256: ") + sha), qPrintable(text));
+        QVERIFY(text.contains(QStringLiteral("CRC32: cbf43926"))); // inner.txt
+        QVERIFY(text.contains(QStringLiteral("Files: 2")));
+    }
+
+    void compareNeedsTwoFiles()
+    {
+        QAction *compare = action("compareFiles");
+        writeFile(path("copy.bin"), noise(2500));
+        select({QStringLiteral("data.bin")});
+        QVERIFY(!compare->isEnabled());
+        select({QStringLiteral("data.bin"), QStringLiteral("folder")});
+        QVERIFY(!compare->isEnabled());
+        select({QStringLiteral("data.bin"), QStringLiteral("copy.bin")});
+        QVERIFY(compare->isEnabled());
+    }
+
+    void comparesTwoFiles()
+    {
+        writeFile(path("copy.bin"), noise(2500));
+        select({QStringLiteral("data.bin"), QStringLiteral("copy.bin")});
+        QString text = runAction("compareFiles");
+        QVERIFY2(text.contains(QStringLiteral("The files are identical")), qPrintable(text));
+        QByteArray other = noise(2500);
+        other[100] = char(other.at(100) ^ 1);
+        writeFile(path("copy.bin"), other);
+        text = runAction("compareFiles");
+        QVERIFY2(text.contains(QStringLiteral("first at byte 100")), qPrintable(text));
     }
 
 private:

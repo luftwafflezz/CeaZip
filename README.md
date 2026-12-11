@@ -138,6 +138,13 @@ browses folders and archives in one list:
   `pea` arguments and write the same files, so PeaZip joins what CeaZip
   splits and the other way round. Existing files are never overwritten:
   the volumes or the joined file take a free name (`name - 1.ext`).
+  *Checksums and hashes* shows PeaZip's common algorithms (CRC32, CRC64,
+  MD5, RIPEMD-160, SHA-1, BLAKE2s, SHA-256, SHA3-256) of the selected
+  files and of the files in the selected folders, and *Compare files*
+  compares two files byte by byte (`ceazip-pea CHECK` and `COMPARE`;
+  `CHECK` takes all 17 of pea's algorithms, and its `CRC32SAVE`,
+  `MD5SAVE`, `SHA1SAVE`, `SHA256SAVE` and `BLAKE2BSAVE` write the same
+  hash files as pea, never over an existing one).
   Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages

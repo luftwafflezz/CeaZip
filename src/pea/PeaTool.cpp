@@ -21,9 +21,11 @@
 #include "pea/PeaReader.h"
 #include "pea/PeaWriter.h"
 #include "pea/RawSplit.h"
+#include "pea/FileTools.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -49,7 +51,9 @@ QString usage()
               "       ceazip-pea PEA output|AUTONAME volume-size PCOMPRESS0-3 volume-check object-check "
               "stream-check|encryption mode [password keyfile | keyfile] FROMCL inputs... | FROMFILE list\n"
               "       ceazip-pea RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file\n"
-              "       ceazip-pea RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME\n");
+              "       ceazip-pea RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME\n"
+              "       ceazip-pea CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders...\n"
+              "       ceazip-pea COMPARE file file\n");
 }
 
 // A check algorithm by PeaZip's name ("CRC32", "NOALGO"...).
@@ -535,6 +539,179 @@ int rfj(const QStringList &arguments, const PeaToolIo &io)
     return PeaToolOk;
 }
 
+// check: CHECK mode algorithms... ON inputs...
+int check(const QStringList &arguments, const PeaToolIo &io)
+{
+    const QString mode = arguments.value(1).toUpper();
+    HashFormat format = HashFormat::Hex;
+    if (mode == QStringLiteral("LSBHEX"))
+        format = HashFormat::LsbHex;
+    else if (mode == QStringLiteral("BASE64"))
+        format = HashFormat::Base64;
+    else if (mode != QStringLiteral("HEX")) {
+        io.out(tr("\"%1\" is not HEX, LSBHEX or BASE64.\n").arg(arguments.value(1)));
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    QList<Hash> hashes;
+    std::optional<Hash> save; // pea's CRC32SAVE...: a hash file of that algorithm.
+    qsizetype at = 2;
+    for (; at < arguments.size() && arguments.at(at).toUpper() != QStringLiteral("ON"); ++at) {
+        QString name = arguments.at(at).toUpper();
+        if (name == QStringLiteral("ALL")) {
+            for (Hash hash : allHashes()) {
+                if (!hashes.contains(hash))
+                    hashes << hash;
+            }
+            continue;
+        }
+        static const QStringList saving{QStringLiteral("CRC32SAVE"), QStringLiteral("MD5SAVE"),
+                                        QStringLiteral("SHA1SAVE"), QStringLiteral("SHA256SAVE"),
+                                        QStringLiteral("BLAKE2BSAVE")};
+        const bool saves = saving.contains(name);
+        if (saves)
+            name.chop(4);
+        const std::optional<Hash> hash = hashNamed(name);
+        if (!hash) {
+            io.out(tr("\"%1\" is not a check algorithm.\n").arg(arguments.at(at)));
+            io.out(usage());
+            return PeaToolUsage;
+        }
+        if (saves)
+            save = hash;
+        if (!hashes.contains(*hash))
+            hashes << *hash;
+    }
+    if (hashes.isEmpty() || at + 1 >= arguments.size()) {
+        io.out(hashes.isEmpty() ? tr("No check algorithm given.\n") : tr("No input given after ON.\n"));
+        io.out(usage());
+        return PeaToolUsage;
+    }
+
+    // Files below folders too, in name order; links to folders are not
+    // followed, as they can loop.
+    QStringList files;
+    QStringList unreadable;
+    for (const QString &input : arguments.mid(at + 1)) {
+        const QFileInfo info(input);
+        if (info.isDir() && !info.isSymLink()) {
+            QStringList found;
+            QDirIterator it(info.absoluteFilePath(), QDir::Files | QDir::Hidden | QDir::System,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext())
+                found << it.next();
+            found.sort();
+            files << found;
+        } else if (info.isFile()) {
+            files << info.absoluteFilePath();
+        } else {
+            unreadable << input;
+            io.out(tr("%1: cannot be read\n").arg(input));
+        }
+    }
+
+    const QString folder = QFileInfo(arguments.value(at + 1)).absolutePath();
+    QByteArray saved;
+    qint64 total = 0;
+    for (const QString &file : std::as_const(files))
+        total += QFileInfo(file).size();
+    qint64 before = 0;
+    int hashed = 0;
+    for (const QString &file : std::as_const(files)) {
+        const qint64 size = QFileInfo(file).size();
+        QString error;
+        const std::optional<QStringList> values =
+            hashFile(file, hashes, format, [&io, before, total, last = -1](qint64 done, qint64) mutable {
+                const int percent = total > 0 ? int((before + done) * 100 / total) : 100;
+                if (percent != last) {
+                    last = percent;
+                    io.err(QStringLiteral("\r%1%").arg(percent, 3));
+                }
+                return !io.stopRequested();
+            }, &error);
+        before += size;
+        if (!values && error.isEmpty()) {
+            io.out(tr("Stopped.\n"));
+            return PeaToolStopped;
+        }
+        if (!values) {
+            unreadable << file;
+            io.out(tr("%1: %2\n").arg(file, error));
+            continue;
+        }
+        ++hashed;
+        io.out(tr("%1 (%2 bytes)\n").arg(file).arg(size));
+        for (int i = 0; i < hashes.size(); ++i)
+            io.out(QStringLiteral("  %1: %2\n").arg(hashName(hashes.at(i)), values->at(i)));
+        if (save) {
+            const QString value = values->at(int(hashes.indexOf(*save)));
+            const QByteArray name = QDir(folder).relativeFilePath(file).toUtf8();
+            // save_hashfn: CRC32 with the size, the others as sum files.
+            saved += *save == Hash::Crc32 ? value.toLatin1() + ' ' + QByteArray::number(size) + ' ' + name + '\n'
+                                          : value.toLatin1() + "  " + name + '\n';
+        }
+    }
+    io.err(QStringLiteral("\n"));
+    if (save && hashed > 0) {
+        // pea writes SHA256.txt...; one there is kept: "SHA256 - 1.txt".
+        QString path = QDir(folder).filePath(hashName(*save) + QStringLiteral(".txt"));
+        for (int n = 1; QFileInfo::exists(path); ++n)
+            path = QDir(folder).filePath(hashName(*save) + QStringLiteral(" - %1.txt").arg(n));
+        QFile out(path);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly) || out.write(saved) != saved.size()) {
+            io.out(tr("Error: cannot write %1: %2\n").arg(path, out.errorString()));
+            out.remove();
+            return PeaToolError;
+        }
+        io.out(tr("Saved: %1\n").arg(path));
+    }
+    io.out(tr("Files: %1\n").arg(hashed));
+    if (!unreadable.isEmpty()) {
+        io.out(tr("Could not be read: %1\n").arg(unreadable.size()));
+        return hashed > 0 ? PeaToolWarning : PeaToolError;
+    }
+    io.out(tr("Everything is OK.\n"));
+    return PeaToolOk;
+}
+
+// compare: COMPARE a b
+int compare(const QStringList &arguments, const PeaToolIo &io)
+{
+    if (arguments.size() < 3) {
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    const QString a = QFileInfo(arguments.at(1)).absoluteFilePath();
+    const QString b = QFileInfo(arguments.at(2)).absoluteFilePath();
+    const CompareResult result = compareFiles(a, b, rawProgress(io));
+    if (result.stopped) {
+        io.out(tr("Stopped.\n"));
+        return PeaToolStopped;
+    }
+    if (!result.error.isEmpty()) {
+        io.out(tr("Error: %1\n").arg(result.error));
+        return PeaToolError;
+    }
+    io.err(QStringLiteral("\n"));
+    io.out(tr("Compared %1\n     and %2\n").arg(a, b));
+    if (result.identical()) {
+        io.out(tr("The files are identical (%1 bytes).\n").arg(result.sizeA));
+        return PeaToolOk;
+    }
+    io.out(tr("The files differ.\n"));
+    if (result.differences > 0)
+        io.out(tr("%1%2 different byte(s), first at byte %3.\n")
+                   .arg(result.countStopped ? tr("At least ") : QString())
+                   .arg(result.differences)
+                   .arg(result.firstDifference));
+    if (result.sizeA != result.sizeB)
+        io.out(tr("The sizes differ: %1 and %2 bytes%3.\n")
+                   .arg(result.sizeA)
+                   .arg(result.sizeB)
+                   .arg(result.differences == 0 ? tr("; the shorter is the start of the longer") : QString()));
+    return PeaToolOk;
+}
+
 } // namespace
 
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
@@ -547,6 +724,10 @@ int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
         return rfs(arguments, io);
     if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("RFJ"))
         return rfj(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("CHECK"))
+        return check(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("COMPARE"))
+        return compare(arguments, io);
     io.out(usage());
     return PeaToolUsage;
 }

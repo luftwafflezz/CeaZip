@@ -242,6 +242,10 @@ private:
     QString selectedDiskFile() const;
     void splitFile();
     void joinFiles();
+    // Files and folders selected in a folder on disk.
+    QStringList selectedDiskItems() const;
+    void checksumFiles();
+    void compareFiles();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
@@ -293,6 +297,8 @@ private:
     QAction *m_saveHistoryAction = nullptr;
     QAction *m_splitAction = nullptr;
     QAction *m_joinAction = nullptr;
+    QAction *m_checksumsAction = nullptr;
+    QAction *m_compareAction = nullptr;
 };
 
 } // namespace ceazip::app

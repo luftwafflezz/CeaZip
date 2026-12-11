@@ -8,6 +8,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -392,6 +394,128 @@ private slots:
                       QStringLiteral("AUTONAME")});
         QCOMPARE(result.exit, int(PeaToolError));
         QVERIFY(result.out.contains(QStringLiteral(".001")));
+    }
+
+    void checksFiles()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("nine.txt")), "123456789");
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("sub/deeper")));
+        writeTo(dir.filePath(QStringLiteral("sub/deeper/b.txt")), "123456789");
+        const Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"),
+                                QStringLiteral("sha256"), QStringLiteral("ON"), dir.filePath(QStringLiteral("nine.txt")),
+                                dir.filePath(QStringLiteral("sub"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        const QString crc = QStringLiteral("CRC32: cbf43926");
+        const QString sha =
+            QStringLiteral("SHA256: 15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225");
+        QVERIFY2(result.out.contains(dir.filePath(QStringLiteral("nine.txt"))), qPrintable(result.out));
+        QVERIFY2(result.out.contains(dir.filePath(QStringLiteral("sub/deeper/b.txt"))), qPrintable(result.out));
+        QCOMPARE(result.out.count(crc), 2);
+        QCOMPARE(result.out.count(sha), 2);
+        QVERIFY(result.out.contains(QStringLiteral("Files: 2")));
+    }
+
+    void checkSavesHashFiles_data()
+    {
+        QTest::addColumn<QString>("algorithm");
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<QByteArray>("contents");
+        // As pea writes them: sum files, and CRC32 with the size.
+        QTest::newRow("crc32") << "CRC32SAVE" << "CRC32.txt" << QByteArray("cbf43926 9 nine.txt\n");
+        QTest::newRow("md5") << "MD5SAVE" << "MD5.txt" << QByteArray("25f9e794323b453885f5181f1b624d0b  nine.txt\n");
+        QTest::newRow("sha256")
+            << "SHA256SAVE" << "SHA256.txt"
+            << QByteArray("15e2b0d3c33891ebb0f1ef609ec419420c20e320ce94c65fbc8c3312448eb225  nine.txt\n");
+    }
+
+    void checkSavesHashFiles()
+    {
+        QFETCH(QString, algorithm);
+        QFETCH(QString, file);
+        QFETCH(QByteArray, contents);
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("nine.txt")), "123456789");
+        const QStringList arguments{QStringLiteral("CHECK"), QStringLiteral("HEX"), algorithm, QStringLiteral("ON"),
+                                    dir.filePath(QStringLiteral("nine.txt"))};
+        Run result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(readFile(dir.filePath(file)), contents);
+        // Not overwritten: the next one takes a free name.
+        result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(readFile(dir.filePath(file.chopped(4) + QStringLiteral(" - 1.txt"))), contents);
+        QCOMPARE(readFile(dir.filePath(file)), contents);
+    }
+
+    void checkSavesAsPeazip_data() { checkSavesHashFiles_data(); }
+
+    void checkSavesAsPeazip()
+    {
+        const QString peazip = QStandardPaths::findExecutable(QStringLiteral("pea"));
+        if (peazip.isEmpty())
+            QSKIP("PeaZip's pea is not installed");
+        QFETCH(QString, algorithm);
+        QFETCH(QString, file);
+        QTemporaryDir ours;
+        QTemporaryDir theirs;
+        QByteArray data;
+        for (int i = 0; i < 100000; ++i)
+            data += char(i * 13);
+        writeTo(ours.filePath(QStringLiteral("data.bin")), data);
+        writeTo(theirs.filePath(QStringLiteral("data.bin")), data);
+        QCOMPARE(run({QStringLiteral("CHECK"), QStringLiteral("HEX"), algorithm, QStringLiteral("ON"),
+                      ours.filePath(QStringLiteral("data.bin"))})
+                     .exit,
+                 int(PeaToolOk));
+        QProcess pea;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        pea.setProcessEnvironment(env);
+        pea.setWorkingDirectory(theirs.path());
+        pea.start(peazip, {QStringLiteral("CHECK"), QStringLiteral("HEX"), algorithm, QStringLiteral("ON"),
+                           theirs.filePath(QStringLiteral("data.bin"))});
+        QVERIFY(pea.waitForFinished(30000));
+        QCOMPARE(readFile(ours.filePath(file)), readFile(theirs.filePath(file)));
+    }
+
+    void comparesFiles()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("a")), "hello");
+        writeTo(dir.filePath(QStringLiteral("b")), "hello");
+        writeTo(dir.filePath(QStringLiteral("c")), "jelly!");
+        Run result = run({QStringLiteral("COMPARE"), dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("b"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY2(result.out.contains(QStringLiteral("The files are identical")), qPrintable(result.out));
+        result = run({QStringLiteral("COMPARE"), dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("c"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY2(result.out.contains(QStringLiteral("The files differ")), qPrintable(result.out));
+        QVERIFY(result.out.contains(QStringLiteral("2 different byte(s)")));
+        QVERIFY(result.out.contains(QStringLiteral("first at byte 0")));
+        QVERIFY(result.out.contains(QStringLiteral("sizes differ: 5 and 6 bytes")));
+        result = run({QStringLiteral("COMPARE"), dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("none"))});
+        QCOMPARE(result.exit, int(PeaToolError));
+    }
+
+    void checkAndCompareBadCommandLines_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        const QString input = QStringLiteral(CEAZIP_TEST_DATA_DIR "/pea/keyfile.key");
+        QTest::newRow("check, mode") << QStringList{"CHECK", "BIN", "CRC32", "ON", input};
+        QTest::newRow("check, no algorithm") << QStringList{"CHECK", "HEX", "ON", input};
+        QTest::newRow("check, unknown algorithm") << QStringList{"CHECK", "HEX", "CRC99", "ON", input};
+        QTest::newRow("check, no ON") << QStringList{"CHECK", "HEX", "CRC32", input};
+        QTest::newRow("check, no input") << QStringList{"CHECK", "HEX", "CRC32", "ON"};
+        QTest::newRow("compare, one file") << QStringList{"COMPARE", input};
+    }
+
+    void checkAndCompareBadCommandLines()
+    {
+        QFETCH(QStringList, arguments);
+        const Run result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolUsage));
+        QVERIFY(!result.out.isEmpty());
     }
 
     void peaBadCommandLines_data()
