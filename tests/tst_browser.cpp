@@ -406,6 +406,38 @@ private slots:
         QTRY_VERIFY(!visibleTaskDialog());
     }
 
+    // Made by PeaZip with a keyfile and no password: "default" is the
+    // password it used.
+    void opensPeaWithAKeyfileOnly()
+    {
+        const QString key = m_tmp.filePath(QStringLiteral("key.bin"));
+        writeFile(key, "a key\n");
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        const QString base = m_tmp.filePath(QStringLiteral("keyonly"));
+        QProcess pea;
+        pea.start(QStringLiteral(CEAZIP_PEA_DIR "/ceazip-pea"),
+                  {QStringLiteral("PEA"), base, QStringLiteral("0"), QStringLiteral("PCOMPRESS2"),
+                   QStringLiteral("SHA3_256"), QStringLiteral("CRC32"), QStringLiteral("EAX256"),
+                   QStringLiteral("BATCH"), QStringLiteral("default"), key, QStringLiteral("FROMCL"),
+                   src + "/b.txt"});
+        QVERIFY(pea.waitForFinished(60000));
+        QVERIFY2(pea.exitCode() == 0, pea.readAllStandardOutput().constData());
+        whenShown<app::PasswordDialog>([&key](app::PasswordDialog *dialog) {
+            dialog->setSecret(core::Secret{QString(), key, {}});
+            dialog->accept();
+        });
+        const QString archive = base + QStringLiteral(".pea");
+        m_window->openArchive(archive);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->location(), archiveLocation(archive), 20000);
+        QTRY_VERIFY(!m_window->isReading());
+        action("test")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished()
+                                     && taskDialogText().contains(QStringLiteral("Everything is OK")),
+                                 20000);
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+    }
+
     void archiveInsideArchiveIsBrowsed()
     {
         const QString nested = m_tmp.filePath(QStringLiteral("nested.zip"));

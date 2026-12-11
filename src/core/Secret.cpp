@@ -57,7 +57,9 @@ std::optional<QString> keyfileHash(const QString &path)
 
 std::optional<Secret> makeSecret(const QString &password, const QString &keyfile)
 {
-    Secret secret{password, keyfile, QString()};
+    // Absolute: a task may run elsewhere, and ceazip-pea reads a keyfile
+    // named "nokeyfile" as none.
+    Secret secret{password, keyfile.isEmpty() ? QString() : QFileInfo(keyfile).absoluteFilePath(), QString()};
     if (keyfile.isEmpty())
         return secret;
     const std::optional<QString> hash = keyfileHash(keyfile);

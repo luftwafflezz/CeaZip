@@ -29,7 +29,7 @@ namespace ceazip::core {
 struct Secret
 {
     QString password;
-    QString keyfile; // Its path, or empty.
+    QString keyfile; // Its absolute path, or empty.
     QString keyfileHash; // keyfileHash(keyfile), made when it was chosen.
 
     bool isEmpty() const { return password.isEmpty() && keyfile.isEmpty(); }
@@ -38,6 +38,12 @@ struct Secret
     // the archives open in PeaZip with the same password and keyfile. PEA
     // takes the keyfile itself.
     QString combined() const { return keyfileHash + password; }
+    // The password for PEA: with a keyfile and no password, "default", as
+    // PeaZip and pea use then.
+    QString peaPassword() const
+    {
+        return password.isEmpty() && !keyfile.isEmpty() ? QStringLiteral("default") : password;
+    }
     bool operator==(const Secret &) const = default;
 };
 

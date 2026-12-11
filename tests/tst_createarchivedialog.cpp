@@ -143,7 +143,8 @@ private slots:
 
         keyfile->setText(path("b.txt"));
         child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("pea"));
-        QVERIFY2(dialog.problem().contains(QStringLiteral("password")), qPrintable(dialog.problem()));
+        // A keyfile only, as PeaZip allows ("default" is the password).
+        QCOMPARE(dialog.problem(), QString());
         child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
         child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
         QCOMPARE(dialog.problem(), QString());
