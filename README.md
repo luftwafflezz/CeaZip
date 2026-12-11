@@ -149,6 +149,12 @@ browses folders and archives in one list:
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
   SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
   into volumes, and PeaZip reads them.
+- **Selecting** (menu *Edit*): *Select all*, *Invert selection*, and
+  *Select...*, as PeaZip's: items like the current one, by type, first
+  letter, attributes, date (this year... this hour, the same year... hour
+  as the current item, newer or older) or size (fixed ranges, within 10%
+  or 50%, smaller or larger; packed size too in archives), selected,
+  added to the selection or taken from it.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
