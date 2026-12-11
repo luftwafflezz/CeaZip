@@ -60,6 +60,8 @@ struct PeaToolIo
 //   CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders...
 //   COMPARE file file
 // hash and compare files as pea's (see FileTools.h).
+//   WIPE level files-and-folders...
+// deletes or secure deletes them as pea's (see SecureDelete.h).
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io);
 
 } // namespace ceazip::pea

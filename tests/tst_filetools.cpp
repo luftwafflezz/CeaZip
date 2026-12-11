@@ -5,6 +5,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/MainWindow.h"
+#include "app/SecureDeleteDialog.h"
 #include "app/SplitFileDialog.h"
 #include "app/TaskDialog.h"
 
@@ -252,6 +253,50 @@ private slots:
         writeFile(path("copy.bin"), other);
         text = runAction("compareFiles");
         QVERIFY2(text.contains(QStringLiteral("first at byte 100")), qPrintable(text));
+    }
+
+    void secureDeleteAsksFirst()
+    {
+        QAction *remove = action("secureDelete");
+        QVERIFY(!remove->isEnabled());
+        writeFile(path("folder/inside.txt"), "secret");
+        select({QStringLiteral("data.bin"), QStringLiteral("folder")});
+        QVERIFY(remove->isEnabled());
+        // Cancelled: nothing goes.
+        bool shown = false;
+        testsupport::whenShown<app::SecureDeleteDialog>(m_watchers.get(), [&](app::SecureDeleteDialog *dialog) {
+            shown = true;
+            const QString listed = dialog->findChild<QLabel *>(QStringLiteral("items"))->text();
+            QVERIFY(listed.contains(path("data.bin")));
+            QVERIFY(listed.contains(path("folder")));
+            // PeaZip's default: one pass of random data.
+            QCOMPARE(dialog->level(), QStringLiteral("VERY_FAST"));
+            QVERIFY(dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->isDefault());
+            dialog->reject();
+        });
+        remove->trigger();
+        QTRY_VERIFY(shown);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QFileInfo::exists(path("data.bin")));
+        QVERIFY(QFileInfo::exists(path("folder/inside.txt")));
+    }
+
+    void secureDeletes()
+    {
+        writeFile(path("folder/inside.txt"), "secret");
+        writeFile(path("kept.txt"), "kept");
+        select({QStringLiteral("data.bin"), QStringLiteral("folder")});
+        testsupport::whenShown<app::SecureDeleteDialog>(m_watchers.get(), [&](app::SecureDeleteDialog *dialog) {
+            auto *box = dialog->findChild<QComboBox *>(QStringLiteral("level"));
+            box->setCurrentIndex(box->findData(QStringLiteral("ZERO")));
+            dialog->accept();
+        });
+        const QString text = runAction("secureDelete");
+        QVERIFY2(text.contains(QStringLiteral("successfully")), qPrintable(text));
+        QVERIFY(!QFileInfo::exists(path("data.bin")));
+        QVERIFY(!QFileInfo::exists(path("folder")));
+        QVERIFY(QFileInfo::exists(path("kept.txt")));
+        QTRY_VERIFY(!names().contains(QStringLiteral("data.bin")));
     }
 
 private:

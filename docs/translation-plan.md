@@ -170,7 +170,9 @@ maps LCL controls to Qt widgets as a starting point.
    schedules are translated under the zlib license in `src/pea/PeaKdf.*`.
    Writing them, `ceazip-pea PEA` and the *pea* type of *Add to archive*:
    done. Split and join, `ceazip-pea RFS` and `RFJ` and the *Tools*
-   menu: done. Hashing and comparing, `CHECK` and `COMPARE`: done.)
+   menu: done. Hashing and comparing, `CHECK` and `COMPARE`: done.
+   Deleting and secure deleting, `WIPE`: done. Free space wiping
+   (`SANITIZE`), benchmarks and previews: not translated for now.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
    filters, image tools, web search.
 8. **Themes, layout options, settings screen.**

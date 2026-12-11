@@ -22,6 +22,7 @@
 #include "pea/PeaWriter.h"
 #include "pea/RawSplit.h"
 #include "pea/FileTools.h"
+#include "pea/SecureDelete.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -54,7 +55,9 @@ QString usage()
               "       ceazip-pea RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file\n"
               "       ceazip-pea RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME\n"
               "       ceazip-pea CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders...\n"
-              "       ceazip-pea COMPARE file file\n");
+              "       ceazip-pea COMPARE file file\n"
+              "       ceazip-pea WIPE QUICK|RECYCLE|ZERO|ONE|VERY_FAST|FAST|MEDIUM|SLOW|VERY_SLOW|HEADER "
+              "files-and-folders...\n");
 }
 
 // A check algorithm by PeaZip's name ("CRC32", "NOALGO"...).
@@ -743,6 +746,31 @@ int compare(const QStringList &arguments, const PeaToolIo &io)
     return PeaToolOk;
 }
 
+// wipe: WIPE level inputs...
+int wipeFiles(const QStringList &arguments, const PeaToolIo &io)
+{
+    const std::optional<WipeLevel> level = wipeLevelNamed(arguments.value(1));
+    if (!level || arguments.size() < 3) {
+        if (!level && arguments.size() >= 2)
+            io.out(tr("\"%1\" is not a level of WIPE.\n").arg(arguments.at(1)));
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    const WipeResult result = wipe(arguments.mid(2), *level, rawProgress(io));
+    io.err(QStringLiteral("\n"));
+    for (const QString &failed : result.failed)
+        io.out(tr("Not deleted: %1\n").arg(failed));
+    io.out(tr("Deleted: %1 file(s), %2 folder(s)\n").arg(result.files).arg(result.folders));
+    if (result.stopped) {
+        io.out(tr("Stopped.\n"));
+        return PeaToolStopped;
+    }
+    if (!result.failed.isEmpty())
+        return result.files + result.folders > 0 ? PeaToolWarning : PeaToolError;
+    io.out(tr("Everything is OK.\n"));
+    return PeaToolOk;
+}
+
 } // namespace
 
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
@@ -759,6 +787,8 @@ int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
         return check(arguments, io);
     if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("COMPARE"))
         return compare(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("WIPE"))
+        return wipeFiles(arguments, io);
     io.out(usage());
     return PeaToolUsage;
 }

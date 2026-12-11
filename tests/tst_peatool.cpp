@@ -568,6 +568,42 @@ private slots:
         QVERIFY(!result.out.isEmpty());
     }
 
+    void wipesFiles()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("a.txt")), "secret");
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("f/g")));
+        writeTo(dir.filePath(QStringLiteral("f/g/b.txt")), "secret");
+        writeTo(dir.filePath(QStringLiteral("kept.txt")), "kept");
+        Run result = run({QStringLiteral("WIPE"), QStringLiteral("FAST"), dir.filePath(QStringLiteral("a.txt")),
+                          dir.filePath(QStringLiteral("f"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY2(result.out.contains(QStringLiteral("Deleted: 2 file(s), 2 folder(s)")), qPrintable(result.out));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"kept.txt"});
+        // Something missing: the rest goes, exit 2 when nothing could.
+        result = run({QStringLiteral("WIPE"), QStringLiteral("QUICK"), dir.filePath(QStringLiteral("none"))});
+        QCOMPARE(result.exit, int(PeaToolError));
+        result = run({QStringLiteral("WIPE"), QStringLiteral("ZERO"), dir.filePath(QStringLiteral("none")),
+                      dir.filePath(QStringLiteral("kept.txt"))});
+        QCOMPARE(result.exit, int(PeaToolWarning));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("kept.txt"))));
+    }
+
+    void wipeBadCommandLines_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        QTest::newRow("level") << QStringList{"WIPE", "SOMEWHAT", "/nonexistent"};
+        QTest::newRow("nothing") << QStringList{"WIPE", "QUICK"};
+    }
+
+    void wipeBadCommandLines()
+    {
+        QFETCH(QStringList, arguments);
+        const Run result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolUsage));
+        QVERIFY(!result.out.isEmpty());
+    }
+
     void peaBadCommandLines_data()
     {
         QTest::addColumn<QStringList>("arguments");
