@@ -46,13 +46,16 @@ SecureDeleteDialog::SecureDeleteDialog(const QStringList &paths, QWidget *parent
     m_level->addItem(tr("Overwrite with zeros, then delete"), QStringLiteral("ZERO"));
     m_level->addItem(tr("Secure delete: 1 random pass"), QStringLiteral("VERY_FAST"));
     m_level->addItem(tr("Secure delete: 2 random passes"), QStringLiteral("FAST"));
-    m_level->addItem(tr("Secure delete: zeros, ones, 1 random pass, names masked"), QStringLiteral("MEDIUM"));
-    m_level->addItem(tr("Secure delete: zeros, ones, 2 random passes, names masked"), QStringLiteral("SLOW"));
-    m_level->addItem(tr("Secure delete: zeros, ones, 3 random passes, names masked"), QStringLiteral("VERY_SLOW"));
+    m_level->addItem(tr("Secure delete: zeros, ones, 1 random pass, renamed first"), QStringLiteral("MEDIUM"));
+    m_level->addItem(tr("Secure delete: zeros, ones, 2 random passes, renamed first"), QStringLiteral("SLOW"));
+    m_level->addItem(tr("Secure delete: zeros, ones, 3 random passes, renamed first"), QStringLiteral("VERY_SLOW"));
     m_level->setCurrentIndex(m_level->findData(QStringLiteral("VERY_FAST")));
 
-    auto *note = new QLabel(tr("On SSDs and on file systems that copy on write (Btrfs, ZFS), "
-                               "overwriting may leave old copies of the data on the disk."),
+    auto *note = new QLabel(tr("Overwriting cannot reach copies kept elsewhere: on SSDs, on file "
+                               "systems that copy on write or journal data (Btrfs, ZFS, ext4 with "
+                               "data=journal), in snapshots and in backups, old data may survive. "
+                               "Files with other hard links, and other file systems mounted inside "
+                               "a folder, are left."),
                             this);
     note->setWordWrap(true);
 

@@ -9,9 +9,12 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cstdio>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace ceazip::pea;
@@ -204,6 +207,106 @@ private slots:
         QCOMPARE(QDir(dir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"locked"});
         QVERIFY(result.failed.size() >= 2); // locked/in.txt (or locked), missing
         QVERIFY(result.failed.join(QLatin1Char('\n')).contains(QStringLiteral("missing")));
+    }
+
+    void trailingSlashLinksAreNotFollowed()
+    {
+        const QString dir = fresh(QStringLiteral("slash"));
+        QVERIFY(writeFile(dir + QStringLiteral("/keep/data"), secret(50)));
+        QVERIFY(QFile::link(dir + QStringLiteral("/keep"), dir + QStringLiteral("/link")));
+        wipe({dir + QStringLiteral("/link/")}, WipeLevel::VeryFast, {});
+        QCOMPARE(readFile(dir + QStringLiteral("/keep/data")), secret(50));
+        QVERIFY(!QFileInfo(dir + QStringLiteral("/link")).isSymLink());
+    }
+
+    // A folder swapped for a link while it is wiped: what the link points
+    // to is not touched.
+    void swappedFoldersAreNotFollowed()
+    {
+        const QString dir = fresh(QStringLiteral("swap"));
+        QVERIFY(writeFile(dir + QStringLiteral("/victim/zzz"), secret(50)));
+        QVERIFY(writeFile(dir + QStringLiteral("/sel/aaa"), secret(300000)));
+        QVERIFY(writeFile(dir + QStringLiteral("/sel/zzz"), secret(50)));
+        bool swapped = false;
+        wipe({dir + QStringLiteral("/sel")}, WipeLevel::VeryFast, [&](qint64 done, qint64) {
+            if (!swapped && done > 0) {
+                swapped = true;
+                QDir().rename(dir + QStringLiteral("/sel"), dir + QStringLiteral("/moved"));
+                QFile::link(dir + QStringLiteral("/victim"), dir + QStringLiteral("/sel"));
+            }
+            return true;
+        });
+        QVERIFY(swapped);
+        QCOMPARE(readFile(dir + QStringLiteral("/victim/zzz")), secret(50));
+        QVERIFY(QFileInfo(dir + QStringLiteral("/sel")).isSymLink());
+    }
+
+    void undecodableNamesAreDeletedToo()
+    {
+        const QString dir = fresh(QStringLiteral("raw"));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/q")));
+        const QByteArray bad = QFile::encodeName(dir) + "/q/bad\xff";
+        QVERIFY(writeFile(QFile::decodeName(QFile::encodeName(dir) + "/q/ok"), "x"));
+        FILE *f = std::fopen(bad.constData(), "w");
+        if (!f)
+            QSKIP("the file system takes only UTF-8 names");
+        std::fclose(f);
+        const WipeResult result = wipe({dir + QStringLiteral("/q")}, WipeLevel::VeryFast, {});
+        QVERIFY2(result.ok(), qPrintable(result.failed.join(QLatin1Char('\n'))));
+        QCOMPARE(everything(dir), QStringList());
+        QCOMPARE(result.files, 2);
+    }
+
+    void pipesAreDeleted()
+    {
+        const QString dir = fresh(QStringLiteral("pipe"));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/f")));
+        QCOMPARE(::mkfifo(QFile::encodeName(dir + QStringLiteral("/f/p")).constData(), 0600), 0);
+        const WipeResult result = wipe({dir + QStringLiteral("/f")}, WipeLevel::Quick, {});
+        QVERIFY2(result.ok(), qPrintable(result.failed.join(QLatin1Char('\n'))));
+        QCOMPARE(everything(dir), QStringList());
+    }
+
+    void dotsAreRefused()
+    {
+        const QString dir = fresh(QStringLiteral("dots"));
+        QVERIFY(writeFile(dir + QStringLiteral("/sub/a"), secret(5)));
+        const WipeResult result =
+            wipe({dir + QStringLiteral("/sub/."), dir + QStringLiteral("/sub/..")}, WipeLevel::Quick, {});
+        QCOMPARE(result.failed.size(), 2);
+        QCOMPARE(readFile(dir + QStringLiteral("/sub/a")), secret(5));
+    }
+
+    void overlappingInputsAreDeletedOnce()
+    {
+        const QString dir = fresh(QStringLiteral("overlap"));
+        QVERIFY(writeFile(dir + QStringLiteral("/f/a"), secret(5)));
+        const WipeResult result = wipe({dir + QStringLiteral("/f/a"), dir + QStringLiteral("/f"),
+                                        dir + QStringLiteral("/f/")},
+                                       WipeLevel::VeryFast, {});
+        QVERIFY2(result.ok(), qPrintable(result.failed.join(QLatin1Char('\n'))));
+        QCOMPARE(everything(dir), QStringList());
+    }
+
+    // Another file system mounted inside a folder is left (as rm
+    // --one-file-system). Needs user namespaces for a bind mount.
+    void otherFileSystemsAreLeft()
+    {
+        const QString dir = fresh(QStringLiteral("mounts"));
+        QVERIFY(writeFile(dir + QStringLiteral("/other/data"), secret(50)));
+        QVERIFY(writeFile(dir + QStringLiteral("/outer/own"), secret(50)));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/outer/mnt")));
+        const QString tool = QStringLiteral(CEAZIP_PEA_DIR "/ceazip-pea");
+        QProcess shell;
+        shell.start(QStringLiteral("unshare"),
+                    {QStringLiteral("-rm"), QStringLiteral("sh"), QStringLiteral("-c"),
+                     QStringLiteral("mount --bind \"$1/other\" \"$1/outer/mnt\" || exit 99; "
+                                    "\"$2\" WIPE VERY_FAST \"$1/outer\"; exit 0"),
+                     QStringLiteral("sh"), dir, tool});
+        if (!shell.waitForFinished(30000) || shell.exitCode() != 0)
+            QSKIP("no user namespaces for a bind mount here");
+        QCOMPARE(readFile(dir + QStringLiteral("/other/data")), secret(50));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/outer/own")));
     }
 
     void recycleMovesToTheTrash()

@@ -27,10 +27,17 @@
 
 #include <array>
 
+#include <algorithm>
+#include <memory>
+#include <vector>
+
 #include <cerrno>
+#include <cstdio>
+#include <dirent.h>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <linux/stat.h>
 #include <unistd.h>
 
 namespace ceazip::pea {
@@ -78,11 +85,64 @@ int strength(WipeLevel level)
     }
 }
 
-QString systemError()
+QString systemError(int error = errno)
 {
-    return QString::fromLocal8Bit(std::strerror(errno));
+    return QString::fromLocal8Bit(std::strerror(error));
 }
 
+// A descriptor, closed when it goes.
+struct Fd
+{
+    int fd = -1;
+    explicit Fd(int f)
+        : fd(f)
+    {
+    }
+    ~Fd()
+    {
+        if (fd >= 0)
+            ::close(fd);
+    }
+    Fd(const Fd &) = delete;
+    Fd &operator=(const Fd &) = delete;
+};
+
+// Whether name in dirFd is where a file system is mounted (bind mounts of
+// the same disk included, which st_dev does not tell).
+bool mountRoot(int dirFd, const QByteArray &name)
+{
+    struct statx sx {};
+    if (::statx(dirFd, name.constData(), AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS, &sx) != 0)
+        return false;
+    return (sx.stx_attributes_mask & STATX_ATTR_MOUNT_ROOT) && (sx.stx_attributes & STATX_ATTR_MOUNT_ROOT);
+}
+
+// Entries of an open folder, as raw bytes (names need not be UTF-8).
+std::optional<QList<QByteArray>> entriesOf(int dirFd)
+{
+    const int copy = ::dup(dirFd);
+    if (copy < 0)
+        return std::nullopt;
+    DIR *dir = ::fdopendir(copy);
+    if (!dir) {
+        ::close(copy);
+        return std::nullopt;
+    }
+    ::rewinddir(dir);
+    QList<QByteArray> names;
+    while (const dirent *entry = ::readdir(dir)) {
+        const QByteArray name(entry->d_name);
+        if (name != "." && name != "..")
+            names << name;
+    }
+    ::closedir(dir);
+    return names;
+}
+
+// Everything works from open folders and names in them (openat,
+// unlinkat...), never from paths, so a folder swapped for a link while it
+// is wiped cannot lead anywhere else; and nothing on another file system
+// than the input's is touched (as rm --one-file-system).
 class Wiper
 {
 public:
@@ -93,150 +153,215 @@ public:
     {
     }
 
-    void setTotal(qint64 total) { m_total = total; }
-
-    // Deletes path (lstat: a link is the link). false when stopped.
-    bool remove(const QString &path)
+    // Bytes the level writes below name in dirFd; the same walk, changing
+    // nothing.
+    qint64 count(int dirFd, const QByteArray &name, dev_t device, bool top = true)
     {
         struct stat st {};
-        if (::lstat(QFile::encodeName(path).constData(), &st) != 0) {
+        if (::fstatat(dirFd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0 || st.st_dev != device)
+            return 0;
+        if (S_ISDIR(st.st_mode) && !top && mountRoot(dirFd, name))
+            return 0;
+        if (S_ISREG(st.st_mode))
+            return st.st_nlink == 1 ? passBytes(st.st_size) : 0;
+        if (!S_ISDIR(st.st_mode))
+            return 0;
+        const Fd folder(::openat(dirFd, name.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        if (folder.fd < 0)
+            return 0;
+        qint64 total = 0;
+        if (const auto names = entriesOf(folder.fd)) {
+            for (const QByteArray &entry : *names)
+                total += count(folder.fd, entry, device, false);
+        }
+        return total;
+    }
+
+    void setTotal(qint64 total) { m_total = total; }
+
+    // The next remove() is of an input itself (which may be a mount
+    // point: the user chose it).
+    void nextIsInput() { m_top = true; }
+
+    // Deletes name in dirFd (shown as path). false when stopped.
+    bool remove(int dirFd, const QByteArray &name, const QString &path, dev_t device)
+    {
+        struct stat st {};
+        if (::fstatat(dirFd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
             m_result->failed << tr("%1: %2").arg(path, systemError());
             return true;
         }
-        if (S_ISDIR(st.st_mode))
-            return removeFolder(path);
-        if (S_ISLNK(st.st_mode))
-            return unlinkCounted(path);
-        if (!S_ISREG(st.st_mode)) {
-            m_result->failed << tr("%1: not a file or a folder; left").arg(path);
+        if (st.st_dev != device || (S_ISDIR(st.st_mode) && !m_top && mountRoot(dirFd, name))) {
+            m_result->failed << tr("%1: on another file system; left").arg(path);
             return true;
         }
-        return removeFile(path, st);
+        m_top = false;
+        if (S_ISDIR(st.st_mode))
+            return removeFolder(dirFd, name, path, st);
+        if (S_ISLNK(st.st_mode) || S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))
+            return unlinkCounted(dirFd, name, path); // No data of their own.
+        if (!S_ISREG(st.st_mode)) {
+            m_result->failed << tr("%1: a device; left").arg(path);
+            return true;
+        }
+        return removeFile(dirFd, name, path, st);
     }
 
 private:
+    qint64 passBytes(qint64 size) const
+    {
+        if (strength(m_level) == 0)
+            return 0;
+        if (m_level == WipeLevel::Header)
+            return std::min<qint64>(size, kBuffer);
+        if (m_level == WipeLevel::Zero || m_level == WipeLevel::One)
+            return size;
+        return size * strength(m_level);
+    }
+
     bool step(qint64 bytes)
     {
         m_done += bytes;
-        if (m_progress && !m_progress(m_done, m_total)) {
-            m_result->stopped = true;
+        if (m_progress && !m_progress(std::min(m_done, m_total), m_total)) {
+            m_stopping = true;
             return false;
         }
         return true;
     }
 
-    bool unlinkCounted(const QString &path)
+    bool stoppedNow()
     {
-        if (::unlink(QFile::encodeName(path).constData()) != 0)
+        m_result->stopped = true;
+        return false;
+    }
+
+    bool unlinkCounted(int dirFd, const QByteArray &name, const QString &path)
+    {
+        if (::unlinkat(dirFd, name.constData(), 0) != 0)
             m_result->failed << tr("%1: %2").arg(path, systemError());
         else
             ++m_result->files;
-        return step(0);
+        return step(0) || stoppedNow();
     }
 
-    bool removeFolder(const QString &path)
+    bool removeFolder(int dirFd, const QByteArray &name, const QString &path, const struct stat &st)
     {
-        const QFileInfo info(path);
-        if (!info.isReadable() || !info.isExecutable()) {
+        const Fd folder(::openat(dirFd, name.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+        struct stat opened {};
+        if (folder.fd < 0 || ::fstat(folder.fd, &opened) != 0) {
+            m_result->failed << tr("%1: %2; left").arg(path, systemError());
+            return true;
+        }
+        if (opened.st_dev != st.st_dev || opened.st_ino != st.st_ino) {
+            m_result->failed << tr("%1: changed while it was deleted; left").arg(path);
+            return true;
+        }
+        const auto names = entriesOf(folder.fd);
+        if (!names) {
             m_result->failed << tr("%1: cannot be listed; left").arg(path);
             return true;
         }
-        const QStringList entries =
-            QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-        for (const QString &entry : entries) {
-            if (!remove(path + QLatin1Char('/') + entry))
+        for (const QByteArray &entry : *names) {
+            if (!remove(folder.fd, entry, path + QLatin1Char('/') + QFile::decodeName(entry), st.st_dev))
                 return false;
         }
         // Not renamed unless it can go: a folder left keeps its name.
-        if (!QDir(path).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+        const auto left = entriesOf(folder.fd);
+        if (!left || !left->isEmpty()) {
             m_result->failed << tr("%1: not all it holds could be deleted; left").arg(path);
             return true;
         }
-        // wipe: the folder's name is renamed away too.
-        const QString last = renameAway(path, strength(m_level));
-        if (::rmdir(QFile::encodeName(last).constData()) != 0) {
-            m_result->failed << tr("%1: %2").arg(path, systemError());
+        const QByteArray last = renameAway(dirFd, name, strength(m_level));
+        if (::unlinkat(dirFd, last.constData(), AT_REMOVEDIR) != 0) {
+            const int error = errno;
+            putBack(dirFd, last, name);
+            m_result->failed << tr("%1: %2").arg(path, systemError(error));
             return true;
         }
         ++m_result->folders;
-        return step(0);
+        return step(0) || stoppedNow();
     }
 
-    // Renames path count times to random names in its folder; the name it
-    // ends with (path itself when renaming fails or count is 0).
-    QString renameAway(const QString &path, int count)
+    // Renames name in dirFd count times to random names, never over
+    // anything; the name it ends with.
+    static QByteArray renameAway(int dirFd, const QByteArray &name, int count)
     {
-        QString current = path;
-        const QString folder = QFileInfo(path).absolutePath() + QLatin1Char('/');
+        QByteArray current = name;
         for (int i = 0; i < count; ++i) {
-            const QString next = folder + QString::number(QRandomGenerator::system()->bounded(1, INT_MAX));
-            if (QFileInfo::exists(next) || QFileInfo(next).isSymLink())
-                continue;
-            if (::rename(QFile::encodeName(current).constData(), QFile::encodeName(next).constData()) != 0)
-                break;
-            current = next;
+            const QByteArray next = QByteArray::number(QRandomGenerator::system()->bounded(1, INT_MAX));
+            if (::renameat2(dirFd, current.constData(), dirFd, next.constData(), RENAME_NOREPLACE) == 0)
+                current = next;
         }
         return current;
     }
 
-    bool removeFile(const QString &path, const struct stat &st)
+    // After a failed delete: back under its own name, if that is free.
+    static void putBack(int dirFd, const QByteArray &now, const QByteArray &name)
+    {
+        if (now != name)
+            ::renameat2(dirFd, now.constData(), dirFd, name.constData(), RENAME_NOREPLACE);
+    }
+
+    bool removeFile(int dirFd, const QByteArray &name, const QString &path, const struct stat &st)
     {
         const int level = strength(m_level);
         if (level == 0)
-            return unlinkCounted(path);
+            return unlinkCounted(dirFd, name, path);
         if (st.st_nlink > 1) {
-            m_result->failed << tr("%1: has other hard links; overwriting would destroy them too, left")
-                                    .arg(path);
+            m_result->failed << tr("%1: has other hard links; overwriting would destroy them too, left").arg(path);
             return true;
         }
-        const int fd = ::open(QFile::encodeName(path).constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
-        if (fd < 0) {
+        const Fd file(::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC));
+        struct stat opened {};
+        if (file.fd < 0 || ::fstat(file.fd, &opened) != 0) {
             m_result->failed << tr("%1: %2").arg(path, systemError());
             return true;
         }
-        const qint64 size = st.st_size;
+        // The file opened is the one looked at, still with one name.
+        if (opened.st_dev != st.st_dev || opened.st_ino != st.st_ino || opened.st_nlink != 1) {
+            m_result->failed << tr("%1: changed while it was deleted; left").arg(path);
+            return true;
+        }
+        const qint64 size = opened.st_size;
         bool ok = true;
-        bool going = true;
         // wipe: zeros and ones first from MEDIUM on, then random passes.
         int randomPasses = level;
         if (m_level == WipeLevel::Zero || m_level == WipeLevel::One) {
-            ok = overwrite(fd, size, m_level == WipeLevel::Zero ? 0x00 : 0xFF, &going);
+            ok = overwrite(file.fd, size, m_level == WipeLevel::Zero ? 0x00 : 0xFF);
             randomPasses = 0;
         } else if (level > 2) {
-            ok = overwrite(fd, size, 0x00, &going) && going && overwrite(fd, size, 0xFF, &going);
+            ok = overwrite(file.fd, size, 0x00) && (m_stopping || overwrite(file.fd, size, 0xFF));
             randomPasses = level - 2;
         }
-        for (int pass = 0; ok && going && pass < randomPasses; ++pass)
-            ok = overwrite(fd, m_level == WipeLevel::Header ? std::min<qint64>(size, kBuffer) : size, -1, &going);
-        if (ok && going && level > 2) {
-            // Masks the size: a random 1 B to 4 KiB x passes.
+        for (int pass = 0; ok && !m_stopping && pass < randomPasses; ++pass)
+            ok = overwrite(file.fd, m_level == WipeLevel::Header ? std::min<qint64>(size, kBuffer) : size, -1);
+        if (ok && !m_stopping && level > 2) {
+            // Masks the size: a random 1 B to 4 KiB x passes (not counted
+            // as progress).
             const qint64 masked = 1 + QRandomGenerator::system()->bounded(qint64(4096) * randomPasses);
-            ok = ::ftruncate(fd, 0) == 0 && overwrite(fd, masked, -1, &going);
+            ok = ::ftruncate(file.fd, 0) == 0 && overwrite(file.fd, masked, -1, false);
         }
-        const int savedErrno = errno;
-        ::close(fd);
         if (!ok) {
-            errno = savedErrno;
             m_result->failed << tr("%1: %2").arg(path, systemError());
             return true;
         }
         // Stopped part way: what is left is already damaged; it goes, as
         // pea's canceldelete does.
-        const QString last = renameAway(path, level > 2 ? randomPasses : 0);
-        if (::unlink(QFile::encodeName(last).constData()) != 0)
-            m_result->failed << tr("%1: %2").arg(path, systemError());
-        else
+        const QByteArray last = renameAway(dirFd, name, level > 2 && !m_stopping ? randomPasses : 0);
+        if (::unlinkat(dirFd, last.constData(), 0) != 0) {
+            const int error = errno;
+            putBack(dirFd, last, name);
+            m_result->failed << tr("%1: %2").arg(path, systemError(error));
+        } else {
             ++m_result->files;
-        if (!going) {
-            m_result->stopped = true;
-            return false;
         }
-        return true;
+        return !m_stopping || stoppedNow();
     }
 
     // Writes size bytes of fill (-1: random) from the start, in place, and
-    // flushes them to the disk.
-    bool overwrite(int fd, qint64 size, int fill, bool *going)
+    // flushes them to the disk (every 64 MiB, and at the end). Stopped, it
+    // returns at once: the file goes next.
+    bool overwrite(int fd, qint64 size, int fill, bool counted = true)
     {
         if (::lseek(fd, 0, SEEK_SET) != 0)
             return false;
@@ -260,11 +385,10 @@ private:
                 left -= n;
             }
             written += piece;
-            if (!step(piece)) {
-                *going = false;
-                m_result->stopped = false; // Set by the caller, after the file goes.
-                break;
-            }
+            if (written % (64 * 1024 * 1024) == 0 && ::fdatasync(fd) != 0)
+                return false;
+            if (counted && !step(piece))
+                return true;
         }
         return ::fsync(fd) == 0;
     }
@@ -274,29 +398,47 @@ private:
     WipeResult *m_result;
     qint64 m_done = 0;
     qint64 m_total = 0;
+    bool m_stopping = false;
+    bool m_top = false;
 };
 
-// Bytes the level writes for path and what it holds (lstat, links not
-// followed).
-qint64 bytesToWrite(const QString &path, WipeLevel level)
+// An input made ready: its folder open, its name in it, its file system.
+struct Input
 {
-    struct stat st {};
-    if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
-        return 0;
-    if (S_ISREG(st.st_mode)) {
-        const int passes = strength(level);
-        if (level == WipeLevel::Header)
-            return std::min<qint64>(st.st_size, kBuffer);
-        return qint64(st.st_size) * (level == WipeLevel::Zero || level == WipeLevel::One ? 1 : passes);
+    QString path;
+    std::unique_ptr<Fd> parent;
+    QByteArray name;
+    dev_t device = 0;
+};
+
+// Clean absolute paths, without trailing slashes (so a link given as
+// "link/" is the link), "." and ".." refused, each once, and none inside
+// another one given.
+QStringList cleanInputs(const QStringList &paths, WipeResult *result)
+{
+    QStringList clean;
+    for (const QString &path : paths) {
+        QString trimmed = path;
+        while (trimmed.size() > 1 && trimmed.endsWith(QLatin1Char('/')))
+            trimmed.chop(1);
+        const QString last = trimmed.section(QLatin1Char('/'), -1);
+        if (last == QStringLiteral(".") || last == QStringLiteral("..") || trimmed == QStringLiteral("/")) {
+            result->failed << tr("%1: not deleted (\".\", \"..\" or \"/\")").arg(path);
+            continue;
+        }
+        const QString absolute = QDir::cleanPath(QFileInfo(trimmed).absoluteFilePath());
+        if (!clean.contains(absolute))
+            clean << absolute;
     }
-    if (!S_ISDIR(st.st_mode))
-        return 0;
-    qint64 total = 0;
-    const QStringList entries =
-        QDir(path).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-    for (const QString &entry : entries)
-        total += bytesToWrite(path + QLatin1Char('/') + entry, level);
-    return total;
+    QStringList kept;
+    for (const QString &path : std::as_const(clean)) {
+        const bool inside = std::any_of(clean.cbegin(), clean.cend(), [&path](const QString &other) {
+            return path.startsWith(other + QLatin1Char('/'));
+        });
+        if (!inside)
+            kept << path;
+    }
+    return kept;
 }
 
 } // namespace
@@ -326,7 +468,7 @@ WipeResult wipe(const QStringList &paths, WipeLevel level, const RawProgress &pr
 {
     WipeResult result;
     if (level == WipeLevel::Recycle) {
-        for (const QString &path : paths) {
+        for (const QString &path : cleanInputs(paths, &result)) {
             if (progress && !progress(0, 0)) {
                 result.stopped = true;
                 return result;
@@ -343,12 +485,30 @@ WipeResult wipe(const QStringList &paths, WipeLevel level, const RawProgress &pr
         return result;
     }
     Wiper wiper(level, progress, &result);
+    std::vector<Input> inputs;
+    for (const QString &path : cleanInputs(paths, &result)) {
+        const QFileInfo info(path);
+        Input input;
+        input.path = path;
+        input.parent = std::make_unique<Fd>(
+            ::open(QFile::encodeName(info.absolutePath()).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+        input.name = QFile::encodeName(info.fileName());
+        struct stat st {};
+        if (input.parent->fd < 0
+            || ::fstatat(input.parent->fd, input.name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            result.failed << tr("%1: %2").arg(path, systemError());
+            continue;
+        }
+        input.device = st.st_dev;
+        inputs.push_back(std::move(input));
+    }
     qint64 total = 0;
-    for (const QString &path : paths)
-        total += bytesToWrite(path, level);
+    for (const Input &input : inputs)
+        total += wiper.count(input.parent->fd, input.name, input.device);
     wiper.setTotal(total);
-    for (const QString &path : paths) {
-        if (!wiper.remove(QFileInfo(path).absoluteFilePath()))
+    for (const Input &input : inputs) {
+        wiper.nextIsInput();
+        if (!wiper.remove(input.parent->fd, input.name, input.path, input.device))
             break;
     }
     return result;

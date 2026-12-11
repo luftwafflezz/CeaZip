@@ -70,3 +70,5 @@ target_compile_definitions(tst_createarchive PRIVATE CEAZIP_PEA_DIR="$<TARGET_FI
 add_dependencies(tst_createarchive ceazip-pea)
 target_compile_definitions(tst_filetools PRIVATE CEAZIP_PEA_DIR="$<TARGET_FILE_DIR:ceazip-pea>")
 add_dependencies(tst_filetools ceazip-pea)
+target_compile_definitions(tst_securedelete PRIVATE CEAZIP_PEA_DIR="$<TARGET_FILE_DIR:ceazip-pea>")
+add_dependencies(tst_securedelete ceazip-pea)
