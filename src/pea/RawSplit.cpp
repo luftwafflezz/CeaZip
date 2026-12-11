@@ -265,6 +265,24 @@ JoinResult joinFile(const JoinOptions &options)
         result.stopped = true;
         return result;
     }
+    // pea stops at the first missing name; the volumes after a gap, or
+    // name.check's count of tags, tell that the file is not whole.
+    qint64 expected = volumes.size();
+    if (result.algorithm != Algorithm::None && check.size() > 4)
+        expected = std::max<qint64>(expected, (check.size() - 4) / tagSize(result.algorithm));
+    const QFileInfo baseInfo(base);
+    const QString prefix = baseInfo.fileName() + QLatin1Char('.');
+    const QStringList names = QDir(baseInfo.absolutePath()).entryList({prefix + QLatin1Char('*')}, QDir::Files);
+    for (const QString &name : names) {
+        bool number = false;
+        const qint64 n = name.mid(prefix.size()).toLongLong(&number);
+        if (number && name.size() - prefix.size() >= 3 && rawVolumeName(base, int(n)).endsWith(name))
+            expected = std::max(expected, n);
+    }
+    for (qint64 n = volumes.size() + 1; n <= expected; ++n) {
+        if (!QFileInfo(rawVolumeName(base, int(n))).isFile())
+            result.missingVolumes << int(n);
+    }
     made.keep();
     result.output = output;
     result.volumes = int(volumes.size());

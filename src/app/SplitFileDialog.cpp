@@ -16,6 +16,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -99,6 +100,23 @@ void SplitFileDialog::setVolumeSize(qint64 bytes)
     m_custom->setValue(int(std::min<qint64>(bytes, m_custom->maximum())));
 }
 
+qint64 SplitFileDialog::volumeCount() const
+{
+    const qint64 size = volumeSize();
+    return size > 0 ? std::max<qint64>(1, (m_fileSize + size - 1) / size) : 1;
+}
+
+void SplitFileDialog::accept()
+{
+    const qint64 count = volumeCount();
+    if (count > 9999
+        && QMessageBox::question(this, windowTitle(),
+                                 tr("This makes %1 volumes. It seems a lot! Continue anyway?").arg(count))
+               != QMessageBox::Yes)
+        return;
+    QDialog::accept();
+}
+
 QString SplitFileDialog::check() const
 {
     return m_check->currentData().toString();
@@ -109,8 +127,7 @@ void SplitFileDialog::update()
     const bool custom = m_size->currentIndex() == kCustom;
     m_custom->setEnabled(custom);
     m_unit->setEnabled(custom);
-    const qint64 size = volumeSize();
-    const qint64 count = size > 0 ? std::max<qint64>(1, (m_fileSize + size - 1) / size) : 1;
+    const qint64 count = volumeCount();
     m_count->setText(tr("%n volume(s)", nullptr, int(std::min<qint64>(count, 1 << 30))));
 }
 

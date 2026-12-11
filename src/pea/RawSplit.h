@@ -75,10 +75,13 @@ struct JoinResult
     int volumes = 0;
     Algorithm algorithm = Algorithm::None; // From name.check, if any.
     QList<int> badVolumes; // Numbers of the volumes whose tag is wrong.
+    // Numbers of volumes not found, after a gap or by name.check's count;
+    // only those before the first missing one are joined.
+    QList<int> missingVolumes;
     QString error;
     bool stopped = false;
 
-    bool ok() const { return error.isEmpty() && !stopped && badVolumes.isEmpty(); }
+    bool ok() const { return error.isEmpty() && !stopped && badVolumes.isEmpty() && missingVolumes.isEmpty(); }
 };
 
 JoinResult joinFile(const JoinOptions &options);

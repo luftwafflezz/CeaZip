@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -182,6 +183,28 @@ private slots:
         QVERIFY(check->findData(QStringLiteral("SHA256")) >= 0);
         size->setCurrentText(QStringLiteral("Floppy 1.44 MB"));
         QCOMPARE(dialog.volumeSize(), qint64(1457664));
+    }
+
+    void manyVolumesAreConfirmed()
+    {
+        // pea asks above 9999 volumes.
+        app::SplitFileDialog dialog(path("data.bin"), 20000);
+        dialog.setVolumeSize(1);
+        bool asked = false;
+        testsupport::whenShown<QMessageBox>(m_watchers.get(), [&](QMessageBox *box) {
+            asked = true;
+            box->button(QMessageBox::No)->click();
+        });
+        dialog.show();
+        dialog.accept();
+        QVERIFY(asked);
+        QVERIFY(dialog.isVisible());
+        QCOMPARE(dialog.result(), int(QDialog::Rejected));
+        dialog.setVolumeSize(4); // 5000 volumes.
+        asked = false;
+        dialog.accept();
+        QVERIFY(!asked);
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
     }
 
 private:

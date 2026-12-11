@@ -29,6 +29,10 @@ public:
     qint64 volumeSize() const; // Bytes.
     void setVolumeSize(qint64 bytes); // As a custom size.
     QString check() const; // PeaZip's name: "CRC32"..., "NOALGO" for none.
+    qint64 volumeCount() const;
+
+    // Asks first when that makes over 9999 volumes, as pea does.
+    void accept() override;
 
 private:
     void update();

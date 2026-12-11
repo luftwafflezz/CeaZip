@@ -520,10 +520,14 @@ int rfj(const QStringList &arguments, const PeaToolIo &io)
     io.out(tr("Joined: %1\n").arg(result.output));
     for (int volume : result.badVolumes)
         io.out(tr("Volume %1: wrong tag\n").arg(volume));
+    for (int volume : result.missingVolumes)
+        io.out(tr("Volume %1: missing\n").arg(volume));
+    if (!result.missingVolumes.isEmpty())
+        io.out(tr("The joined file is incomplete: only the volumes before the first missing one are in it.\n"));
     io.out(tr("Volumes: %1, %2\n")
                .arg(result.volumes)
                .arg(result.algorithm == Algorithm::None ? tr("not checked (no .check file)")
-                    : result.badVolumes.isEmpty()       ? tr("OK (%1)").arg(algorithmName(result.algorithm))
+                    : result.badVolumes.isEmpty()       ? tr("joined ones OK (%1)").arg(algorithmName(result.algorithm))
                                                         : tr("%1 wrong").arg(result.badVolumes.size())));
     if (!result.ok())
         return PeaToolError;

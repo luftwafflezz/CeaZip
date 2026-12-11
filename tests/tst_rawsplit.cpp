@@ -309,12 +309,43 @@ private slots:
         QCOMPARE(QFileInfo(result.output).size(), 3000);
     }
 
+    void joinReportsMissingVolumes_data()
+    {
+        QTest::addColumn<Algorithm>("algorithm");
+        QTest::addColumn<QString>("removed");
+        QTest::addColumn<QList<int>>("missing");
+        QTest::newRow("middle, checked") << Algorithm::Crc32 << "f.003" << QList<int>{3};
+        QTest::newRow("last, checked") << Algorithm::Crc32 << "f.005" << QList<int>{5};
+        QTest::newRow("middle, unchecked") << Algorithm::None << "f.003" << QList<int>{3};
+    }
+
+    void joinReportsMissingVolumes()
+    {
+        QFETCH(Algorithm, algorithm);
+        QFETCH(QString, removed);
+        QFETCH(QList<int>, missing);
+        const QString dir = folder(QStringLiteral("missing"));
+        QVERIFY(writeFile(dir + QStringLiteral("/f"), noise(5000)));
+        SplitOptions split;
+        split.input = dir + QStringLiteral("/f");
+        split.output = dir + QStringLiteral("/f");
+        split.volumeSize = 1000;
+        split.algorithm = algorithm;
+        QVERIFY(splitFile(split).ok());
+        QVERIFY(QFile::remove(dir + QLatin1Char('/') + removed));
+        JoinOptions join;
+        join.firstVolume = dir + QStringLiteral("/f.001");
+        join.output = dir + QStringLiteral("/joined");
+        const JoinResult result = joinFile(join);
+        QVERIFY(!result.ok());
+        QCOMPARE(result.missingVolumes, missing);
+    }
+
     void joinWithoutCheckFileJustJoins()
     {
         const QString dir = folder(QStringLiteral("nocheck"));
         QVERIFY(writeFile(dir + QStringLiteral("/f.001"), "abc"));
         QVERIFY(writeFile(dir + QStringLiteral("/f.002"), "def"));
-        QVERIFY(writeFile(dir + QStringLiteral("/f.004"), "not joined: .003 is missing"));
         JoinOptions join;
         join.firstVolume = dir + QStringLiteral("/f.001");
         join.output = dir + QStringLiteral("/f");
