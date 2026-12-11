@@ -385,6 +385,30 @@ void Settings::setCreateMethod(const QString &method)
     m_settings->setValue(kCreateMethod, method);
 }
 
+Filters Settings::filters() const
+{
+    Filters filters;
+    m_settings->beginGroup(QStringLiteral("filters"));
+    filters.enabled = m_settings->value(QStringLiteral("enabled"), false).toBool();
+    filters.includeOnly = m_settings->value(QStringLiteral("includeOnly")).toStringList();
+    filters.includeRecursive = m_settings->value(QStringLiteral("includeRecursive"), true).toBool();
+    filters.exclude = m_settings->value(QStringLiteral("exclude")).toStringList();
+    filters.excludeRecursive = m_settings->value(QStringLiteral("excludeRecursive"), true).toBool();
+    m_settings->endGroup();
+    return filters;
+}
+
+void Settings::setFilters(const Filters &filters)
+{
+    m_settings->beginGroup(QStringLiteral("filters"));
+    m_settings->setValue(QStringLiteral("enabled"), filters.enabled);
+    m_settings->setValue(QStringLiteral("includeOnly"), filters.includeOnly);
+    m_settings->setValue(QStringLiteral("includeRecursive"), filters.includeRecursive);
+    m_settings->setValue(QStringLiteral("exclude"), filters.exclude);
+    m_settings->setValue(QStringLiteral("excludeRecursive"), filters.excludeRecursive);
+    m_settings->endGroup();
+}
+
 QList<CreatePreset> Settings::createPresets() const
 {
     QList<CreatePreset> presets;

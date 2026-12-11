@@ -251,6 +251,33 @@ private slots:
         QCOMPARE(settings.createMethod(), QStringLiteral("PPMd"));
     }
 
+    // PeaZip keeps its advanced filters in conf.txt; off, recursive, empty
+    // at first.
+    void filtersRoundTrip()
+    {
+        {
+            Settings settings(m_path);
+            const Filters filters = settings.filters();
+            QVERIFY(!filters.enabled);
+            QVERIFY(filters.includeRecursive && filters.excludeRecursive);
+            QVERIFY(filters.includeOnly.isEmpty() && filters.exclude.isEmpty());
+            Filters changed;
+            changed.enabled = true;
+            changed.includeOnly = {QStringLiteral("*.txt")};
+            changed.includeRecursive = false;
+            changed.exclude = {QStringLiteral("*.log"), QStringLiteral("tmp")};
+            settings.setFilters(changed);
+            settings.sync();
+        }
+        Settings settings(m_path);
+        const Filters filters = settings.filters();
+        QVERIFY(filters.enabled);
+        QCOMPARE(filters.includeOnly, QStringList{QStringLiteral("*.txt")});
+        QVERIFY(!filters.includeRecursive);
+        QCOMPARE(filters.exclude, (QStringList{QStringLiteral("*.log"), QStringLiteral("tmp")}));
+        QVERIFY(filters.excludeRecursive);
+    }
+
     void streamTypesAreRemembered()
     {
         {
