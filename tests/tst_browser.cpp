@@ -7,6 +7,9 @@
 #include "app/InputDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
+#include "app/SelectDialog.h"
+#include "core/Selection.h"
+#include "app/WebSearchDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
@@ -18,6 +21,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -536,6 +540,151 @@ private slots:
         QVERIFY(!action("comment")->isEnabled());
     }
 
+    // Edit > Select... (PeaZip's unitselect): like the current item, adding
+    // to or taking from the selection; select all and invert.
+    void selectLikeTheCurrentItem()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("select"));
+        writeFile(folder + QStringLiteral("/a.txt"), "1");
+        writeFile(folder + QStringLiteral("/b.txt"), "22");
+        writeFile(folder + QStringLiteral("/c.log"), "333");
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/sub")));
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("sub")).isValid() && rowNamed(QStringLiteral("c.log")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("a.txt")));
+        const auto choose = [this](int by, int mode, const char *button = nullptr) {
+            whenShown<app::SelectDialog>([by, mode, button](app::SelectDialog *dialog) {
+                dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->setCurrentIndex(by);
+                dialog->findChild<QComboBox *>(QStringLiteral("selectMode"))->setCurrentIndex(mode);
+                if (button)
+                    dialog->findChild<QAbstractButton *>(QLatin1String(button))->click();
+                else
+                    dialog->accept();
+            });
+            action("select")->trigger();
+        };
+        const auto selected = [this]() {
+            QStringList names = selectedNames();
+            names.sort();
+            return names;
+        };
+        choose(0, 0); // Same type as a.txt.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        choose(24, 1); // Add: within 10% of a.txt's size (1 byte): none more.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        // The current item moves without the selection (as Ctrl+arrows).
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("c.log")), QItemSelectionModel::NoUpdate);
+        choose(0, 1); // Add: the same type as c.log.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log"}));
+        choose(0, 2); // Take out: the same type as c.log.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("a.txt")), QItemSelectionModel::NoUpdate);
+        choose(29, 2); // Take out: larger or the same size as a.txt.
+        QTRY_COMPARE(selected(), QStringList{});
+        choose(3, 0); // Attributes (permissions) like a.txt's: the files.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log"}));
+        choose(1, 0); // First letter, either case.
+        QTRY_COMPARE(selected(), QStringList{"a.txt"});
+        choose(0, 0, "invert");
+        QTRY_COMPARE(selected(), (QStringList{"b.txt", "c.log", "sub"}));
+        choose(0, 0, "all");
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log", "sub"}));
+        // Packed sizes only where there are some: in archives.
+        int count = 0;
+        whenShown<app::SelectDialog>([&count](app::SelectDialog *dialog) {
+            count = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->count();
+            dialog->reject();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(count, 31);
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTRY_VERIFY(rowNamed(QStringLiteral("b.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("b.txt")));
+        count = 0;
+        whenShown<app::SelectDialog>([&count](app::SelectDialog *dialog) {
+            count = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->count();
+            dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->setCurrentIndex(0);
+            dialog->findChild<QComboBox *>(QStringLiteral("selectMode"))->setCurrentIndex(0);
+            dialog->accept();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(count, 43);
+        QTRY_COMPARE(selected(), QStringList{"b.txt"});
+        // Packed size, larger than b.txt's: "dir" is a folder; none.
+        // Smaller or equal: b.txt (its own); packed sizes, not sizes.
+        int by = -1;
+        whenShown<app::SelectDialog>([&by](app::SelectDialog *dialog) {
+            auto *combo = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"));
+            combo->setCurrentIndex(39); // Packed size | smaller or equal.
+            by = int(dialog->by());
+            QCOMPARE(dialog->sizeOf(), core::SizeOf::Packed);
+            dialog->accept();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(by, int(core::SelectBy::SmallerOrSame));
+        QTRY_COMPARE(selected(), QStringList{"b.txt"});
+        // On the disk, without packed sizes, the same choice by size.
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("a.txt")).isValid());
+        int shown = -1;
+        whenShown<app::SelectDialog>([&shown](app::SelectDialog *dialog) {
+            shown = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->currentIndex();
+            dialog->reject();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(shown, 27); // Size | smaller or equal.
+    }
+
+    // Ctrl+A selects every listed item wherever the focus is in the
+    // window, except in a text field, where it selects the text.
+    void selectAllShortcut()
+    {
+        m_window->navigate(diskLocation(m_home));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid());
+        auto *tree = m_window->findChild<QTreeView *>(QStringLiteral("folderTree"));
+        QVERIFY(tree);
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keySequence(m_window.get(), QKeySequence::SelectAll);
+        QTRY_COMPARE(m_view->selectionModel()->selectedRows().size(), m_view->model()->rowCount(m_view->rootIndex()));
+        m_view->clearSelection();
+        m_address->setFocus();
+        QTRY_VERIFY(m_address->hasFocus());
+        QTest::keySequence(m_address, QKeySequence::SelectAll);
+        QCOMPARE(m_address->selectedText(), m_address->text());
+        QVERIFY(m_view->selectionModel()->selectedRows().isEmpty());
+    }
+
+    // Tools > Search the web... (unitweb): for the current item's name.
+    void webSearchForTheCurrentItem()
+    {
+        UrlRecorder web;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &web, "open");
+        m_window->navigate(diskLocation(m_home));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("notes.txt")));
+        QString query;
+        whenShown<app::WebSearchDialog>([&query](app::WebSearchDialog *dialog) {
+            query = dialog->findChild<QLineEdit *>(QStringLiteral("query"))->text();
+            dialog->findChild<QCheckBox *>(QStringLiteral("engine4"))->click();
+            dialog->accept();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(web.urls, QList<QUrl>{QUrl(QStringLiteral("https://duckduckgo.com/?q=notes.txt&ia=web"))});
+        QCOMPARE(query, QStringLiteral("notes.txt"));
+        // The engine chosen last is chosen next time.
+        QList<int> engines;
+        whenShown<app::WebSearchDialog>([&engines](app::WebSearchDialog *dialog) {
+            engines = dialog->engines();
+            dialog->reject();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(engines, QList<int>{4});
+        QCOMPARE(web.urls.size(), 1);
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+    }
+
     // File > Rename... (F2) and New folder... on the disk (pInputQuery
     // and unitinput): never over an existing item; the new name selected.
     void renameAndNewFolder()
@@ -562,7 +711,13 @@ private slots:
             asked = dialog->findChild<QLineEdit *>(QStringLiteral("text"))->text() == QStringLiteral("old.txt");
             dialog->reject();
         });
+        // Shortcuts reach the active window only.
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
         m_view->setFocus();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QCOMPARE(selectedNames(), QStringList{QStringLiteral("old.txt")});
         QTest::keyClick(m_view, Qt::Key_F2);
         QTRY_VERIFY(asked);
         const auto renameTo = [this](const QString &name) {

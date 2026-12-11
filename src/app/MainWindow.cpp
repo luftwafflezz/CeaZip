@@ -14,6 +14,8 @@
 #include "PasswordManagerDialog.h"
 #include "InputDialog.h"
 #include "SecureDeleteDialog.h"
+#include "SelectDialog.h"
+#include "WebSearchDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
@@ -1557,6 +1559,21 @@ void MainWindow::editFilters()
     m_filtersMarker->setVisible(dialog.filters().active());
 }
 
+void MainWindow::webSearch()
+{
+    // websearch_sel(): the current item's name.
+    const QModelIndex current = m_view->currentIndex();
+    const QString name = current.isValid() ? current.siblingAtColumn(0).data().toString() : QString();
+    WebSearchDialog dialog(QFileInfo(name).fileName(), m_webEngines, m_webSeveral, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_webEngines = dialog.engines();
+    m_webSeveral = dialog.several();
+    const QList<QUrl> urls = dialog.urls();
+    for (const QUrl &url : urls)
+        QDesktopServices::openUrl(url);
+}
+
 void MainWindow::secureDelete()
 {
     const QStringList items = selectedDiskItems();
@@ -1624,6 +1641,97 @@ void MainWindow::joinFiles()
                                            core::peaJoinArguments(first, output), folder, QByteArray(), program, true);
     if (runner)
         selectWhenDone(runner, folder, QFileInfo(output).fileName());
+}
+
+QList<core::SelectItem> MainWindow::listedItems() const
+{
+    QList<core::SelectItem> items;
+    const QAbstractItemModel *model = m_view->model();
+    const QModelIndex root = m_view->rootIndex();
+    for (int row = 0; row < model->rowCount(root); ++row) {
+        const QModelIndex index = model->index(row, 0, root);
+        core::SelectItem item;
+        if (model == m_proxy) {
+            const core::ArchiveEntry &entry = m_model->entry(m_proxy->mapToSource(index).row());
+            item.name = entry.name;
+            item.folder = entry.isFolder;
+            item.type = entry.isFolder ? QStringLiteral("/") : entry.extension.toLower();
+            item.size = entry.size;
+            item.packed = entry.packedSize;
+            item.modified = entry.modified.left(19);
+            item.attributes = entry.attributes;
+        } else {
+            const QFileInfo info = m_diskModel->fileInfo(index);
+            item.name = info.fileName();
+            item.folder = info.isDir();
+            item.type = item.folder ? QStringLiteral("/") : QLatin1Char('.') + info.suffix().toLower();
+            if (!item.folder)
+                item.size = quint64(info.size());
+            item.modified = info.lastModified().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+            item.attributes = QString::number(int(info.permissions()), 16) + (info.isSymLink() ? QStringLiteral("l") : QString());
+        }
+        items << item;
+    }
+    return items;
+}
+
+void MainWindow::applySelection(const QList<bool> &selected)
+{
+    const QAbstractItemModel *model = m_view->model();
+    const QModelIndex root = m_view->rootIndex();
+    // One range a run of rows: one a row makes selecting thousands slow.
+    QItemSelection selection;
+    const int rows = model->rowCount(root);
+    const QList<std::pair<int, int>> runs = core::selectionRuns(selected.mid(0, rows));
+    for (const auto &[first, last] : runs)
+        selection.select(model->index(first, 0, root), model->index(last, model->columnCount(root) - 1, root));
+    m_view->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+}
+
+QList<bool> MainWindow::selectedRows() const
+{
+    const QModelIndex root = m_view->rootIndex();
+    QList<bool> selected(m_view->model()->rowCount(root), false);
+    const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+    for (const QModelIndex &index : rows) {
+        if (index.parent() == root && index.row() < selected.size())
+            selected[index.row()] = true;
+    }
+    return selected;
+}
+
+void MainWindow::invertSelection()
+{
+    QList<bool> selected = selectedRows();
+    for (bool &one : selected)
+        one = !one;
+    applySelection(selected);
+}
+
+void MainWindow::selectLike()
+{
+    SelectDialog dialog(m_view->model() == m_proxy, m_selectByIndex, m_selectModeIndex, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_selectByIndex = dialog.byIndex();
+    m_selectModeIndex = dialog.modeIndex();
+    switch (dialog.choice()) {
+    case SelectDialog::Choice::All:
+        m_view->selectAll();
+        return;
+    case SelectDialog::Choice::Invert:
+        invertSelection();
+        return;
+    case SelectDialog::Choice::By:
+        break;
+    }
+    const QModelIndex current = m_view->currentIndex();
+    if (!current.isValid() || current.parent() != m_view->rootIndex()) {
+        statusBar()->showMessage(tr("Select an item first: the others are compared with it."));
+        return;
+    }
+    applySelection(core::selectBy(listedItems(), current.row(), dialog.by(), dialog.mode(), selectedRows(),
+                                  QDateTime::currentDateTime(), dialog.sizeOf()));
 }
 
 QStringList MainWindow::selectedPaths() const
@@ -1720,7 +1828,19 @@ void MainWindow::createActions()
     m_secureDeleteAction->setObjectName(QStringLiteral("secureDelete"));
     connect(m_secureDeleteAction, &QAction::triggered, this, &MainWindow::secureDelete);
 
-    // unitpm.
+    m_selectAllAction = new QAction(tr("Select &all"), this);
+    m_selectAllAction->setObjectName(QStringLiteral("selectAll"));
+    m_selectAllAction->setShortcut(QKeySequence::SelectAll);
+    connect(m_selectAllAction, &QAction::triggered, m_view, &QTreeView::selectAll);
+    m_invertSelectionAction = new QAction(tr("&Invert selection"), this);
+    m_invertSelectionAction->setObjectName(QStringLiteral("invertSelection"));
+    connect(m_invertSelectionAction, &QAction::triggered, this, &MainWindow::invertSelection);
+    // unitselect.
+    m_selectAction = new QAction(tr("&Select..."), this);
+    m_selectAction->setObjectName(QStringLiteral("select"));
+    connect(m_selectAction, &QAction::triggered, this, &MainWindow::selectLike);
+
+        // unitpm.
     m_passwordManagerAction = new QAction(QIcon::fromTheme(QStringLiteral("dialog-password")),
                                           tr("&Password manager..."), this);
     m_passwordManagerAction->setObjectName(QStringLiteral("passwordManager"));
@@ -1772,6 +1892,11 @@ void MainWindow::createActions()
     m_filtersMarker->setToolTip(tr("Advanced filters apply to adding and extracting (Options menu)."));
     statusBar()->addPermanentWidget(m_filtersMarker);
     m_filtersMarker->setVisible(m_settings.filters().active());
+    // unitweb.
+    m_webSearchAction = new QAction(tr("Search the &web..."), this);
+    m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
+    m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
+    connect(m_webSearchAction, &QAction::triggered, this, &MainWindow::webSearch);
 
     // pInputQuery and unitinput, for the disk.
     m_renameAction = new QAction(tr("&Rename..."), this);
@@ -1859,6 +1984,11 @@ void MainWindow::createMenus()
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
 
+    QMenu *editMenu = menuBar()->addMenu(tr("&Edit"));
+    editMenu->addAction(m_selectAllAction);
+    editMenu->addAction(m_invertSelectionAction);
+    editMenu->addAction(m_selectAction);
+
     QMenu *goMenu = menuBar()->addMenu(tr("&Go"));
     goMenu->addAction(m_backAction);
     goMenu->addAction(m_forwardAction);
@@ -1890,6 +2020,8 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_secureDeleteAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_passwordManagerAction);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_webSearchAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);

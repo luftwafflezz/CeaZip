@@ -175,9 +175,10 @@ maps LCL controls to Qt widgets as a starting point.
    (`SANITIZE`), benchmarks and previews: not translated for now.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
    filters, image tools, web search. (Password and keyfile, password manager: done.
-   Comments: done for zip. Filters: done. Input (`unitinput`): renaming
-   and new folders on the disk done; its search and "move to" uses are
-   not translated.)
+   Comments: done for zip. Filters: done. Selection (`unitselect`): done,
+   without PeaZip's "sort by selection". Web search: done. Input
+   (`unitinput`): renaming and new folders on the disk done; its search
+   and "move to" uses are not translated.)
 8. **Themes, layout options, settings screen.**
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
    AppImage. (Windows shell extension and installer, macOS bundle and

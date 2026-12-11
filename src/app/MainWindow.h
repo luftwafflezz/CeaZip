@@ -9,6 +9,7 @@
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
+#include "core/Selection.h"
 #include "core/ZipComment.h"
 #include "core/backends/StreamCommand.h"
 #include "pea/PasswordList.h"
@@ -251,6 +252,14 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // Edit menu: the listed items (in their rows' order), the selection
+    // as one flag a row, and selecting.
+    QList<core::SelectItem> listedItems() const;
+    QList<bool> selectedRows() const;
+    void applySelection(const QList<bool> &selected);
+    void invertSelection();
+    void selectLike();
+    void webSearch();
     // Selects name in the list now, or once the list shows it.
     void selectSoon(const QString &name);
     void renameItem();
@@ -315,6 +324,14 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_selectAllAction = nullptr;
+    QAction *m_invertSelectionAction = nullptr;
+    QAction *m_selectAction = nullptr;
+    int m_selectByIndex = 0; // The Select... choices last used.
+    int m_selectModeIndex = 0;
+    QAction *m_webSearchAction = nullptr;
+    QList<int> m_webEngines; // Web search choices, as last made.
+    bool m_webSeveral = false;
     QAction *m_renameAction = nullptr;
     QAction *m_newFolderAction = nullptr;
     QAction *m_commentAction = nullptr;

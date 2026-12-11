@@ -46,6 +46,10 @@ add_library(ceazip_core STATIC
     Secret.cpp
     ZipComment.h
     ZipComment.cpp
+    Selection.h
+    Selection.cpp
+    WebSearch.h
+    WebSearch.cpp
     NameEdits.h
     NameEdits.cpp
     backends/ArchiveListing.h
