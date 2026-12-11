@@ -395,6 +395,22 @@ private slots:
         QTRY_COMPARE(currentName(), archive);
     }
 
+    // Options > Filters: exclusions leave matching files out, in
+    // subfolders too.
+    void filtersLeaveFilesOut()
+    {
+        core::Filters filters;
+        filters.enabled = true;
+        filters.exclude = {QStringLiteral("b.txt")};
+        m_settings->setFilters(filters);
+        select({QStringLiteral("docs")});
+        createWith([](app::CreateArchiveDialog *) {});
+        const QStringList stored = list(path("docs.7z"), QString());
+        QVERIFY2(stored.contains(QStringLiteral("docs/a.txt")), qPrintable(stored.join(QLatin1Char(','))));
+        QVERIFY(!stored.contains(QStringLiteral("docs/sub/b.txt")));
+        m_settings->setFilters(core::Filters{});
+    }
+
     void encryptsWithPassword()
     {
         select({QStringLiteral("docs")});

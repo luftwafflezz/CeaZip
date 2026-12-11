@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include "core/backends/SevenZipCommand.h"
+
 #include <QByteArray>
 #include <QList>
 #include <QString>
@@ -53,6 +55,8 @@ struct SevenZipAddOptions
     // PEA only: its keyfile, given to ceazip-pea (7z and zip get the
     // keyfile's hash in the password instead, see core::Secret).
     QString keyfile;
+    // Their exclusions (include only applies when extracting).
+    Filters filters;
 };
 
 // A named set of options, kept to be used again; never with a password

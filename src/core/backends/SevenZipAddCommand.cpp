@@ -198,8 +198,13 @@ QStringList sevenZipAddArguments(const QString &archive, const QStringList &inpu
     // Links are stored as links, not followed (PeaZip's default, snl7z):
     // a link to ".." or to a private folder must not pull it in.
     args << QStringLiteral("-snl");
-    // Not in PeaZip: the inputs are real names, not patterns.
-    args << QStringLiteral("-spd");
+    // Not in PeaZip: the inputs are real names, not patterns; with
+    // exclusions, which -spd would turn off, inputs are checked for
+    // wildcards instead (see hasWildcards()).
+    const QStringList excludes = sevenZipFilterSwitches(options.filters, false);
+    args << excludes;
+    if (excludes.isEmpty())
+        args << QStringLiteral("-spd");
     args << QStringLiteral("--") << archive << inputs;
     return args;
 }

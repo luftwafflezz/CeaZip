@@ -163,6 +163,48 @@ private slots:
         QCOMPARE(dialog.problem(), QString());
     }
 
+    // Exclusions from Options > Filters go into the command; inputs with
+    // wildcards cannot be told from patterns then.
+    void filtersExclude()
+    {
+        core::Filters filters;
+        filters.enabled = true;
+        filters.exclude = {QStringLiteral("*.log")};
+        m_settings->setFilters(filters);
+        {
+            app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+            QVERIFY(child<QPlainTextEdit>(dialog, "command")->toPlainText().contains(QStringLiteral("-xr!*.log")));
+            QCOMPARE(dialog.options().filters, filters);
+            QCOMPARE(dialog.problem(), QString());
+        }
+        QFile wild(path("a*b.txt"));
+        QVERIFY(wild.open(QIODevice::WriteOnly));
+        wild.close();
+        {
+            app::CreateArchiveDialog dialog({path("a*b.txt")}, *m_settings);
+            QVERIFY2(dialog.problem().contains(QStringLiteral("a*b.txt")), qPrintable(dialog.problem()));
+        }
+        // Folders above count too: 7-Zip reads the whole path.
+        QVERIFY(QDir().mkpath(path("Q?A")));
+        QFile inner(path("Q?A/notes.txt"));
+        QVERIFY(inner.open(QIODevice::WriteOnly));
+        inner.close();
+        {
+            app::CreateArchiveDialog dialog({path("Q?A/notes.txt")}, *m_settings);
+            QVERIFY2(dialog.problem().contains(QStringLiteral("Q?A")), qPrintable(dialog.problem()));
+        }
+        // Include-only patterns alone (they apply to extracting): names
+        // stay names, nothing refused.
+        filters.exclude.clear();
+        filters.includeOnly = {QStringLiteral("*.txt")};
+        m_settings->setFilters(filters);
+        {
+            app::CreateArchiveDialog dialog({path("a*b.txt")}, *m_settings);
+            QCOMPARE(dialog.problem(), QString());
+        }
+        m_settings->setFilters(core::Filters{});
+    }
+
     void problems()
     {
         app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);

@@ -254,6 +254,7 @@ private:
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
+    void editFilters();
     void openPasswordManager();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
@@ -313,6 +314,8 @@ private:
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.
+    QAction *m_filtersAction = nullptr;
+    QLabel *m_filtersMarker = nullptr;
     QAction *m_passwordManagerAction = nullptr;
 };
 

@@ -16,13 +16,14 @@ class TestSevenZipCommand : public QObject
 private slots:
     void list()
     {
-        const QStringList expected{"l", "-slt", "-bb0", "-bsp0", "--", "-odd name.7z"};
+        // -spd: the archive's name is a name ("q*.7z" is not also qZ.7z).
+        const QStringList expected{"l", "-slt", "-bb0", "-bsp0", "-spd", "--", "-odd name.7z"};
         QCOMPARE(sevenZipListArguments(QStringLiteral("-odd name.7z")), expected);
     }
 
     void test()
     {
-        const QStringList expected{"t", "-bb1", "-bse1", "-bsp2", "--", "/tmp/a.zip"};
+        const QStringList expected{"t", "-bb1", "-bse1", "-bsp2", "-spd", "--", "/tmp/a.zip"};
         QCOMPARE(sevenZipTestArguments(QStringLiteral("/tmp/a.zip")), expected);
     }
 
@@ -30,8 +31,7 @@ private slots:
     {
         SevenZipExtractOptions options;
         options.outputDirectory = QStringLiteral("/home/u/out");
-        const QStringList expected{"x",    "-aos",  "-o/home/u/out", "-bb1",
-                                   "-bse1", "-bsp2", "--",           "a.7z"};
+        const QStringList expected{"x", "-aos", "-o/home/u/out", "-bb1", "-bse1", "-bsp2", "-spd", "--", "a.7z"};
         QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options), expected);
     }
 
@@ -103,6 +103,67 @@ private slots:
         // Names are names: '*' and '?' in them match only themselves.
         QVERIFY(args.indexOf(QStringLiteral("-spd")) >= 0);
         QVERIFY(args.indexOf(QStringLiteral("-spd")) < end);
+    }
+
+    // PeaZip's advanced filters (unitadvf): include only and exclude
+    // wildcards, through the subfolders by default (-ir!, -xr!). 7-Zip
+    // matches no wildcard under -spd, so names are patterns then.
+    void filtersWhenExtracting()
+    {
+        SevenZipExtractOptions options;
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt"), QString()};
+        options.filters.exclude = {QStringLiteral("*.log")};
+        QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        const qsizetype end = args.indexOf(QStringLiteral("--"));
+        QVERIFY(args.indexOf(QStringLiteral("-ir!*.txt")) >= 0 && args.indexOf(QStringLiteral("-ir!*.txt")) < end);
+        QVERIFY(args.indexOf(QStringLiteral("-xr!*.log")) >= 0 && args.indexOf(QStringLiteral("-xr!*.log")) < end);
+        QCOMPARE(args.filter(QStringLiteral("-ir!")).size(), 1); // Empty lines left out.
+        QVERIFY(!args.contains(QStringLiteral("-spd")));
+        options.filters.includeRecursive = false;
+        options.filters.excludeRecursive = false;
+        args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-i!*.txt")));
+        QVERIFY(args.contains(QStringLiteral("-x!*.log")));
+        // Turned off: none.
+        options.filters.enabled = false;
+        args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(!args.contains(QStringLiteral("-i!*.txt")));
+        QVERIFY(!args.contains(QStringLiteral("-x!*.log")));
+    }
+
+    // Selected items: only the exclusions apply (an include would add to
+    // them), and -spd is left out, so items must have no wildcards.
+    void filtersWithSelectedItems()
+    {
+        SevenZipExtractOptions options;
+        options.items = {QStringLiteral("dir")};
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt")};
+        options.filters.exclude = {QStringLiteral("*.log")};
+        const QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-i!dir")));
+        QVERIFY(args.contains(QStringLiteral("-xr!*.log")));
+        QVERIFY(!args.contains(QStringLiteral("-ir!*.txt")));
+        QVERIFY(!args.contains(QStringLiteral("-spd")));
+        QVERIFY(hasWildcards(QStringLiteral("a*b")));
+        QVERIFY(hasWildcards(QStringLiteral("dir/a?")));
+        QVERIFY(!hasWildcards(QStringLiteral("dir/a [b]")));
+    }
+
+    // Include-only patterns are not used with selected items: nothing
+    // needs patterns, so -spd stays.
+    void includeOnlyWithSelectedItemsKeepsNames()
+    {
+        SevenZipExtractOptions options;
+        options.items = {QStringLiteral("a*b")};
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt")};
+        const QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-spd")));
+        QVERIFY(!sevenZipReadsPatterns(args));
+        options.filters.exclude = {QStringLiteral("*.log")};
+        QVERIFY(sevenZipReadsPatterns(sevenZipExtractArguments(QStringLiteral("a.7z"), options)));
     }
 
     void passwordInput()
