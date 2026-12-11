@@ -62,6 +62,10 @@ QStringList peaCheckArguments(const QStringList &paths);
 // Comparing two files byte by byte (pea's COMPARE).
 QStringList peaCompareArguments(const QString &a, const QString &b);
 
+// Deleting paths at level (pea's WIPE: "QUICK", "RECYCLE", "ZERO",
+// "VERY_FAST"... "VERY_SLOW").
+QStringList peaWipeArguments(const QString &level, const QStringList &paths);
+
 // Whether name is the first of raw split volumes (name.001).
 bool isFirstRawVolume(const QString &name);
 

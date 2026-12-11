@@ -19,6 +19,8 @@ add_library(ceazip_pea STATIC
     RawSplit.cpp
     FileTools.h
     FileTools.cpp
+    SecureDelete.h
+    SecureDelete.cpp
     PeaTool.cpp
 )
 add_library(CeaZip::Pea ALIAS ceazip_pea)

@@ -144,7 +144,14 @@ browses folders and archives in one list:
   compares two files byte by byte (`ceazip-pea CHECK` and `COMPARE`;
   `CHECK` takes all 17 of pea's algorithms, and its `CRC32SAVE`,
   `MD5SAVE`, `SHA1SAVE`, `SHA256SAVE` and `BLAKE2BSAVE` write the same
-  hash files as pea, never over an existing one).
+  hash files as pea, never over an existing one). *Secure delete...*
+  lists what it will delete and asks how: to the trash, deleted, or
+  overwritten first (zeros, or one to three passes of random data, with
+  sizes and names masked), as PeaZip's `pea WIPE` levels
+  (`ceazip-pea WIPE`). Links are removed, never followed; files with
+  other hard links are not overwritten. Overwriting happens in place and
+  is flushed to the disk, but on SSDs and on file systems that copy on
+  write (Btrfs, ZFS) old copies of the data may survive.
   Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages

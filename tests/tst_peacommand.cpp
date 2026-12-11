@@ -80,6 +80,12 @@ private slots:
                  (QStringList{"COMPARE", "/d/a", "/d/b"}));
     }
 
+    void wipeArguments()
+    {
+        QCOMPARE(peaWipeArguments(QStringLiteral("VERY_FAST"), {QStringLiteral("/d/a"), QStringLiteral("/d/b")}),
+                 (QStringList{"WIPE", "VERY_FAST", "/d/a", "/d/b"}));
+    }
+
     void firstVolumes()
     {
         QVERIFY(isFirstRawVolume(QStringLiteral("a.iso.001")));

@@ -246,6 +246,7 @@ private:
     QStringList selectedDiskItems() const;
     void checksumFiles();
     void compareFiles();
+    void secureDelete();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
@@ -299,6 +300,7 @@ private:
     QAction *m_joinAction = nullptr;
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
+    QAction *m_secureDeleteAction = nullptr;
 };
 
 } // namespace ceazip::app

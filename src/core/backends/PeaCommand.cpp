@@ -134,6 +134,11 @@ QStringList peaCompareArguments(const QString &a, const QString &b)
     return {QStringLiteral("COMPARE"), a, b};
 }
 
+QStringList peaWipeArguments(const QString &level, const QStringList &paths)
+{
+    return QStringList{QStringLiteral("WIPE"), level} + paths;
+}
+
 bool isFirstRawVolume(const QString &name)
 {
     return name.size() > 4 && name.endsWith(QStringLiteral(".001"));

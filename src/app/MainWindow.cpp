@@ -8,6 +8,7 @@
 #include "ArchiveModel.h"
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
+#include "SecureDeleteDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
@@ -1440,6 +1441,23 @@ void MainWindow::checksumFiles()
             true);
 }
 
+void MainWindow::secureDelete()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.isEmpty())
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    SecureDeleteDialog dialog(items, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const QString title = items.size() == 1 ? tr("Deleting %1").arg(QFileInfo(items.first()).fileName())
+                                            : tr("Deleting %n item(s)", nullptr, int(items.size()));
+    runTask(title, core::peaWipeArguments(dialog.level(), items), QFileInfo(items.first()).absolutePath(),
+            QByteArray(), program, true);
+}
+
 void MainWindow::compareFiles()
 {
     const QStringList items = selectedDiskItems();
@@ -1570,6 +1588,11 @@ void MainWindow::createActions()
     m_compareAction = new QAction(tr("C&ompare files"), this);
     m_compareAction->setObjectName(QStringLiteral("compareFiles"));
     connect(m_compareAction, &QAction::triggered, this, &MainWindow::compareFiles);
+
+    // pea WIPE.
+    m_secureDeleteAction = new QAction(QIcon::fromTheme(QStringLiteral("edit-delete")), tr("Secure &delete..."), this);
+    m_secureDeleteAction->setObjectName(QStringLiteral("secureDelete"));
+    connect(m_secureDeleteAction, &QAction::triggered, this, &MainWindow::secureDelete);
 
     m_extractSelectedAction = new QAction(tr("Extract &selected..."), this);
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
@@ -1706,6 +1729,8 @@ void MainWindow::createMenus()
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_checksumsAction);
     toolsMenu->addAction(m_compareAction);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_secureDeleteAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
@@ -1810,6 +1835,7 @@ void MainWindow::updateActions()
     m_joinAction->setEnabled(core::isFirstRawVolume(file));
     const QStringList items = selectedDiskItems();
     m_checksumsAction->setEnabled(!items.isEmpty());
+    m_secureDeleteAction->setEnabled(!items.isEmpty());
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
 }
