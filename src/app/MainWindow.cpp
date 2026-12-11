@@ -1442,16 +1442,6 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
             });
 }
 
-QString MainWindow::currentDiskItem() const
-{
-    if (location().isInArchive() || m_view->model() != m_diskModel)
-        return QString();
-    const QModelIndex current = m_view->currentIndex();
-    if (!current.isValid() || current.parent() != m_view->rootIndex())
-        return QString();
-    return m_diskModel->filePath(current);
-}
-
 void MainWindow::selectSoon(const QString &name)
 {
     // Selected now, or once the list shows it.
@@ -1462,17 +1452,20 @@ void MainWindow::selectSoon(const QString &name)
 
 void MainWindow::renameItem()
 {
-    const QString item = currentDiskItem();
-    if (item.isEmpty())
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 1)
         return;
+    const QString item = items.first();
     const QFileInfo info(item);
     const QString folder = info.absolutePath();
     InputDialog dialog(tr("Rename"), tr("New name for %1:").arg(info.fileName()), info.fileName(), this);
-    dialog.setRenameTools(folder, info.isDir() && !info.isSymLink());
+    // A link to a folder is named as a folder, as PeaZip's.
+    dialog.setRenameTools(folder, info.isDir());
     if (dialog.exec() != QDialog::Accepted || dialog.text() == info.fileName())
         return;
     const QString target = QDir(folder).filePath(dialog.text());
-    switch (core::renameWithoutReplacing(item, target)) {
+    int error = 0;
+    switch (core::renameWithoutReplacing(item, target, &error)) {
     case core::RenameResult::Done:
         selectSoon(dialog.text());
         return;
@@ -1481,7 +1474,8 @@ void MainWindow::renameItem()
         return;
     case core::RenameResult::Failed:
         QMessageBox::warning(this, tr("Rename"),
-                             tr("%1 could not be renamed: %2").arg(info.fileName(), QString::fromLocal8Bit(std::strerror(errno))));
+                             tr("%1 could not be renamed: %2")
+                                 .arg(info.fileName(), QString::fromLocal8Bit(std::strerror(error))));
         return;
     }
 }
@@ -1861,7 +1855,6 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_newFolderAction);
     fileMenu->addAction(m_renameAction);
     fileMenu->addSeparator();
-    fileMenu->addSeparator();
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
@@ -2003,7 +1996,7 @@ void MainWindow::updateActions()
     const QStringList items = selectedDiskItems();
     m_checksumsAction->setEnabled(!items.isEmpty());
     m_secureDeleteAction->setEnabled(!items.isEmpty());
-    m_renameAction->setEnabled(!currentDiskItem().isEmpty());
+    m_renameAction->setEnabled(items.size() == 1);
     m_newFolderAction->setEnabled(!inArchive && m_view->model() == m_diskModel);
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());

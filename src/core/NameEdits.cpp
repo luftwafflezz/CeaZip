@@ -19,7 +19,9 @@
 
 #include "core/NameEdits.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 
 #include <cerrno>
 #include <cstdio>
@@ -42,6 +44,10 @@ bool isValidFileName(const QString &name)
         if (name.contains(c))
             return false;
     }
+    // Both quotes: no way to quote it for a shell (PeaZip's
+    // correctdelimiter check).
+    if (name.contains(QLatin1Char('\'')) && name.contains(QLatin1Char('"')))
+        return false;
     return !name.contains(QStringLiteral("       "));
 }
 
@@ -119,22 +125,69 @@ QString withFolderName(const QString &text, bool folder, const QString &folderPa
     return base + p.extension;
 }
 
-RenameResult renameWithoutReplacing(const QString &from, const QString &to)
+namespace {
+
+RenameResult failed(int *error)
+{
+    if (error)
+        *error = errno;
+    return RenameResult::Failed;
+}
+
+int renameNoReplace(const QByteArray &from, const QByteArray &to)
+{
+    return ::renameat2(AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE);
+}
+
+} // namespace
+
+RenameResult renameWithoutReplacing(const QString &from, const QString &to, int *error)
 {
     const QByteArray source = QFile::encodeName(from);
     const QByteArray target = QFile::encodeName(to);
-    if (::renameat2(AT_FDCWD, source.constData(), AT_FDCWD, target.constData(), RENAME_NOREPLACE) == 0)
-        return RenameResult::Done;
-    if (errno == EEXIST)
-        return RenameResult::Exists;
+    int result = ::renameat2(AT_FDCWD, source.constData(), AT_FDCWD, target.constData(), RENAME_NOREPLACE);
     // File systems without RENAME_NOREPLACE (some network and FUSE ones):
     // checked first, then renamed.
-    if (errno != EINVAL && errno != ENOSYS)
-        return RenameResult::Failed;
-    struct stat info;
-    if (::lstat(target.constData(), &info) == 0)
+    if (result != 0 && (errno == EINVAL || errno == ENOSYS)) {
+        struct stat info;
+        if (::lstat(target.constData(), &info) == 0)
+            errno = EEXIST;
+        else
+            result = ::rename(source.constData(), target.constData());
+    }
+    if (result == 0)
+        return RenameResult::Done;
+    if (errno != EEXIST)
+        return failed(error);
+    // A change of case on a case-insensitive disk (FAT, exFAT, CIFS,
+    // casefolded folders): the "existing" item is the item itself.
+    struct stat sourceInfo, targetInfo;
+    const QString fromName = QFileInfo(from).fileName(), toName = QFileInfo(to).fileName();
+    if (QFileInfo(from).absolutePath() != QFileInfo(to).absolutePath()
+        || fromName.compare(toName, Qt::CaseInsensitive) != 0 || ::lstat(source.constData(), &sourceInfo) != 0
+        || ::lstat(target.constData(), &targetInfo) != 0 || sourceInfo.st_dev != targetInfo.st_dev
+        || sourceInfo.st_ino != targetInfo.st_ino)
         return RenameResult::Exists;
-    return ::rename(source.constData(), target.constData()) == 0 ? RenameResult::Done : RenameResult::Failed;
+    // rename(2) does nothing between two names of one file (and the
+    // disk sees one name here): through a free temporary name.
+    QByteArray temporary;
+    for (int n = 0;; ++n) {
+        temporary = QFile::encodeName(QFileInfo(from).absolutePath() + QStringLiteral("/.%1.ceazip-rename-%2")
+                                                                           .arg(fromName)
+                                                                           .arg(n));
+        if (renameNoReplace(source, temporary) == 0)
+            break;
+        if (errno != EEXIST || n > 100)
+            return failed(error);
+    }
+    if (renameNoReplace(temporary, target) == 0)
+        return RenameResult::Done;
+    const int saved = errno;
+    // Back as it was. (Two names of one file on a case-sensitive disk, a
+    // hard link: the other name is taken.)
+    ::rename(temporary.constData(), source.constData());
+    errno = saved;
+    return saved == EEXIST ? RenameResult::Exists : failed(error);
 }
 
 } // namespace ceazip::core

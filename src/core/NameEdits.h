@@ -27,8 +27,8 @@
 namespace ceazip::core {
 
 // checkfilename: not empty, "." or "..", without control characters,
-// path separators, * ? < > |, or seven spaces in a row (names that are
-// trouble on other systems or in scripts).
+// path separators, * ? < > |, seven spaces in a row, or both kinds of
+// quotes (names that are trouble on other systems or in scripts).
 bool isValidFileName(const QString &name);
 
 // cutextension: name's base and extension (with its dot), when the
@@ -52,7 +52,8 @@ enum class RenameResult { Done, Exists, Failed };
 
 // Renames from to to, a file or folder, unless to exists: checked and
 // renamed in one step (renameat2 RENAME_NOREPLACE) where the file system
-// allows it.
-RenameResult renameWithoutReplacing(const QString &from, const QString &to);
+// allows it. A change of case alone works on case-insensitive disks too.
+// error: errno, when Failed.
+RenameResult renameWithoutReplacing(const QString &from, const QString &to, int *error = nullptr);
 
 } // namespace ceazip::core

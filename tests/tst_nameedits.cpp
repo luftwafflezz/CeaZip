@@ -11,6 +11,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cerrno>
+#include <unistd.h>
+
 using namespace ceazip::core;
 
 class TestNameEdits : public QObject
@@ -40,6 +43,8 @@ private slots:
         QTest::newRow("newline") << QStringLiteral("a\nb") << false;
         QTest::newRow("seven spaces") << "a       b" << false;
         QTest::newRow("six spaces") << "a      b" << true;
+        QTest::newRow("one quote") << "it's" << true;
+        QTest::newRow("both quotes") << "it's \"x\"" << false; // Cannot be quoted for a shell.
     }
 
     void validNames()
@@ -127,6 +132,21 @@ private slots:
         QVERIFY(!QFile::exists(a));
         QVERIFY(QFile::exists(dir.filePath(QStringLiteral("c"))));
         QCOMPARE(renameWithoutReplacing(a, dir.filePath(QStringLiteral("e"))), RenameResult::Failed);
+        // Another name for the same file (a hard link) is taken too: the
+        // check for a case change on case-insensitive disks must not
+        // mistake it for one (rename(2) would do nothing and succeed).
+        const QString upper = dir.filePath(QStringLiteral("C"));
+        QVERIFY(::link(QFile::encodeName(dir.filePath(QStringLiteral("c"))).constData(),
+                       QFile::encodeName(upper).constData())
+                == 0);
+        QCOMPARE(renameWithoutReplacing(dir.filePath(QStringLiteral("c")), upper), RenameResult::Exists);
+        QVERIFY(QDir(dir.path()).entryList().contains(QStringLiteral("c")));
+        QVERIFY(QDir(dir.path()).entryList().contains(QStringLiteral("C")));
+        // Why a rename failed.
+        int error = 0;
+        QCOMPARE(renameWithoutReplacing(dir.filePath(QStringLiteral("gone")), dir.filePath(QStringLiteral("g")), &error),
+                 RenameResult::Failed);
+        QCOMPARE(error, ENOENT);
         // Folders too.
         QCOMPARE(renameWithoutReplacing(dir.filePath(QStringLiteral("d")), dir.filePath(QStringLiteral("f"))),
                  RenameResult::Done);

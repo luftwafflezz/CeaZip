@@ -547,7 +547,24 @@ private slots:
         QTRY_VERIFY(rowNamed(QStringLiteral("old.txt")).isValid());
         m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
         QVERIFY(action("rename")->isEnabled());
-        QCOMPARE(action("rename")->shortcut(), QKeySequence(Qt::Key_F2));
+        // The selected item, one only: not the current row when it is not
+        // selected.
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->selectAll();
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        // F2 in the list.
+        bool asked = false;
+        whenShown<app::InputDialog>([&asked](app::InputDialog *dialog) {
+            asked = dialog->findChild<QLineEdit *>(QStringLiteral("text"))->text() == QStringLiteral("old.txt");
+            dialog->reject();
+        });
+        m_view->setFocus();
+        QTest::keyClick(m_view, Qt::Key_F2);
+        QTRY_VERIFY(asked);
         const auto renameTo = [this](const QString &name) {
             whenShown<app::InputDialog>([name](app::InputDialog *dialog) {
                 dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(name);

@@ -251,8 +251,6 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
-    // The disk item at the list's current row, if any.
-    QString currentDiskItem() const;
     // Selects name in the list now, or once the list shows it.
     void selectSoon(const QString &name);
     void renameItem();
