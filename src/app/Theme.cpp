@@ -193,9 +193,9 @@ void applyTheme(core::Theme theme)
     // Fusion draws with the palette alone, whatever the desktop's style.
     if (QApplication::style()->name().compare(QStringLiteral("fusion"), Qt::CaseInsensitive) != 0)
         QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
-    const bool dark = theme == core::Theme::Dark;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    QGuiApplication::styleHints()->setColorScheme(theme == core::Theme::Dark ? Qt::ColorScheme::Dark
+                                                                              : Qt::ColorScheme::Light);
 #endif
     applied() = theme;
     guardPalette();
