@@ -45,8 +45,8 @@ using core::CompressionLevel;
 // In the order shown.
 constexpr ArchiveType kTypes[] = {ArchiveType::SevenZip, ArchiveType::Zip,   ArchiveType::Tar,
                                   ArchiveType::Gzip,     ArchiveType::Bzip2, ArchiveType::Xz,
-                                  ArchiveType::Wim,      ArchiveType::Zstd,  ArchiveType::Brotli,
-                                  ArchiveType::Zpaq,     ArchiveType::Upx};
+                                  ArchiveType::Wim,      ArchiveType::Pea,   ArchiveType::Zstd,
+                                  ArchiveType::Brotli,   ArchiveType::Zpaq,  ArchiveType::Upx};
 constexpr CompressionLevel kLevels[] = {CompressionLevel::Store,   CompressionLevel::Fastest,
                                         CompressionLevel::Fast,    CompressionLevel::Normal,
                                         CompressionLevel::Maximum, CompressionLevel::Ultra};
@@ -76,6 +76,8 @@ QString typeName(ArchiveType type)
         return QStringLiteral("zpaq");
     case ArchiveType::Upx:
         return QStringLiteral("upx");
+    case ArchiveType::Pea:
+        return QStringLiteral("pea");
     }
     return QString();
 }
@@ -295,8 +297,8 @@ void CreateArchiveDialog::updateEnabled()
     m_confirmPassword->setEnabled(encrypt || !m_confirmPassword->text().isEmpty());
     m_encryptNames->setEnabled(t == ArchiveType::SevenZip);
     m_zipAes->setEnabled(t == ArchiveType::Zip);
-    // zstd, brotli and zpaq write no volumes.
-    m_split->setEnabled(core::sevenZipWrites(t));
+    // zstd, brotli, zpaq and upx write no volumes.
+    m_split->setEnabled(core::writesVolumes(t));
     const bool custom = m_split->isEnabled() && m_split->currentIndex() == kCustomSplit;
     m_volumeSize->setEnabled(custom);
     m_volumeUnit->setEnabled(custom);
@@ -320,8 +322,8 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.encrypt = core::canEncrypt(options.type) && !m_password->text().isEmpty();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
-    if (!core::sevenZipWrites(options.type))
-        options.volumeSize = 0; // zstd and brotli write no volumes.
+    if (!core::writesVolumes(options.type))
+        options.volumeSize = 0;
     else if (m_split->currentIndex() == kCustomSplit)
         options.volumeSize = m_volumeSize->value() * m_volumeUnit->currentData().toLongLong();
     else if (m_split->currentIndex() > kCustomSplit)

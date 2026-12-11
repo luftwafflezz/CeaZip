@@ -21,6 +21,7 @@
 #include "StreamCommand.h"
 
 #include "core/backends/SevenZipListParser.h"
+#include "core/backends/PeaCommand.h"
 #include "core/backends/UpxCommand.h"
 #include "core/backends/ZpaqCommand.h"
 
@@ -160,6 +161,13 @@ CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archi
         if (program.isEmpty())
             program = QStringLiteral("upx");
         return {program, upxArguments(inputs.value(0), archive, options.level)};
+    }
+    if (options.type == ArchiveType::Pea) {
+        // The window runs its own ceazip-pea (beside it) instead.
+        QString program = QStandardPaths::findExecutable(QStringLiteral("ceazip-pea"));
+        if (program.isEmpty())
+            program = QStringLiteral("ceazip-pea");
+        return {program, peaCreateArguments(archive, inputs, options)};
     }
     if (options.type == ArchiveType::Zpaq) {
         QString program = findZpaq();

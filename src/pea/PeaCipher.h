@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace ceazip::pea {
 
@@ -42,10 +43,15 @@ public:
     // 22 bytes, keyfile) and the subheaders; keepGoing is asked as it goes.
     virtual Opened open(const QByteArray &material, const QByteArray &subheaders,
                         const std::function<bool()> &keepGoing) = 0;
+    // Writing: makes random salts and the keys from the key material;
+    // returns the subheaders to store (nullopt when keepGoing stopped it).
+    virtual std::optional<QByteArray> seal(const QByteArray &material, const std::function<bool()> &keepGoing) = 0;
     // A cascade's 1-128 bytes of padding come before the data.
     virtual bool padded() const = 0;
     // Decrypts in place, in stream order.
     virtual void decrypt(QByteArray *data) = 0;
+    // Encrypts in place, in stream order (after seal).
+    virtual void encrypt(QByteArray *data) = 0;
     virtual int tagSize() const = 0;
     // The stream tag of what was decrypted (call once, at the end).
     virtual QByteArray tag() = 0;

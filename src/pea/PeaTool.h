@@ -29,6 +29,7 @@ namespace ceazip::pea {
 // Exit codes, as 7-Zip's, so CeaZip's task window reads them alike.
 enum PeaToolExit : int {
     PeaToolOk = 0,
+    PeaToolWarning = 1, // Done, but some inputs were skipped.
     PeaToolError = 2, // Not read to the end, or something checked failed.
     PeaToolUsage = 7, // Bad command line.
     PeaToolStopped = 255,

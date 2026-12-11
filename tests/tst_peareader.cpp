@@ -6,7 +6,7 @@
 
 #include "pea/PeaReader.h"
 
-#include "PeaWriter.h"
+#include "HandMadePea.h"
 
 #include <QDir>
 #include <QFile>

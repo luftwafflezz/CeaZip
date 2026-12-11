@@ -253,6 +253,36 @@ private slots:
         QCOMPARE(twice.problem(), QString());
     }
 
+    void peaType()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("pea"));
+        QVERIFY(dialog.archivePath().endsWith(QStringLiteral(".pea")));
+        // Levels, a password and volumes; no method, solid or name hiding
+        // (PEA always hides names when encrypted).
+        QCOMPARE(dialog.problem(), QString());
+        QVERIFY(child<QComboBox>(dialog, "level")->isEnabled());
+        QVERIFY(!child<QComboBox>(dialog, "method")->isEnabled());
+        QVERIFY(child<QLineEdit>(dialog, "password")->isEnabled());
+        QVERIFY(!child<QCheckBox>(dialog, "encryptNames")->isEnabled());
+        QVERIFY(child<QComboBox>(dialog, "split")->isEnabled());
+        QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.section(QLatin1Char(' '), 0, 0).endsWith(QStringLiteral("ceazip-pea")), qPrintable(command));
+        QVERIFY2(command.contains(QStringLiteral(" PEA ")), qPrintable(command));
+        // PeaZip's defaults: SHA3-256 volumes, CRC32 objects, RIPEMD-160
+        // stream; SRIATS (AES, Twofish, Serpent; scrypt) when encrypted.
+        QVERIFY2(command.contains(QStringLiteral(" PCOMPRESS2 SHA3_256 CRC32 RIPEMD160 BATCH FROMCL ")),
+                 qPrintable(command));
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("secret"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("secret"));
+        child<QComboBox>(dialog, "split")->setCurrentText(QStringLiteral("CD 700 MB"));
+        QVERIFY(dialog.options().volumeSize > 0);
+        command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.contains(QStringLiteral(" SRIATS STDIN NOKEYFILE FROMCL ")), qPrintable(command));
+        QVERIFY2(command.contains(QString::number(dialog.options().volumeSize)), qPrintable(command));
+        QVERIFY(!command.contains(QStringLiteral("secret")));
+    }
+
     void upxType()
     {
         app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);

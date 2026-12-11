@@ -13,6 +13,8 @@ add_library(ceazip_pea STATIC
     PeaReader.h
     PeaReader.cpp
     PeaTool.h
+    PeaWriter.h
+    PeaWriter.cpp
     PeaTool.cpp
 )
 add_library(CeaZip::Pea ALIAS ceazip_pea)

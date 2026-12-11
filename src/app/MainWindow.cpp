@@ -22,6 +22,7 @@
 #include "core/backends/SevenZipLocator.h"
 #include "core/backends/AceCommand.h"
 #include "pea/PeaReader.h"
+#include "core/backends/PeaCommand.h"
 #include "core/backends/ZpaqCommand.h"
 #include "core/FolderMerge.h"
 #include "launcher/TaskRunner.h"
@@ -1348,13 +1349,21 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
     const QString archive = dialog.archivePath();
     const core::SevenZipAddOptions options = dialog.options();
     const QString folder = QFileInfo(archive).absolutePath();
+    const bool pea = options.type == core::ArchiveType::Pea;
     // Split archives start with their first volume.
-    const QString created =
-        QFileInfo(archive).fileName() + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
+    const QString created = pea ? QFileInfo(core::peaFirstVolume(archive, options.volumeSize > 0)).fileName()
+                                : QFileInfo(archive).fileName()
+                                      + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
     core::CreateCommand command =
         core::createArchiveCommand(program, archive, dialog.inputs(), options);
     QByteArray input = core::sevenZipAddPasswordInput(dialog.password());
-    if (!core::sevenZipWrites(options.type)) {
+    if (pea) {
+        // ceazip-pea removes what it wrote when it fails or is stopped.
+        command.program = peaProgram();
+        if (command.program.isEmpty())
+            return;
+        input = options.encrypt ? peaPasswordInput(dialog.password()) : QByteArray();
+    } else if (!core::sevenZipWrites(options.type)) {
         const std::optional<core::StreamTool> tool = core::streamToolForType(options.type);
         command.program = tool ? streamProgram(*tool)
                                : externalProgram(options.type == core::ArchiveType::Upx
@@ -1365,10 +1374,10 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
         input.clear();
     }
     launcher::TaskRunner *runner = runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
-                                           command.arguments, folder, input, command.program);
+                                           command.arguments, folder, input, command.program, pea);
     if (!runner)
         return;
-    if (!core::sevenZipWrites(options.type)) {
+    if (!core::sevenZipWrites(options.type) && !pea) {
         // Stopped or failed, zstd and brotli leave a cut-off file that
         // looks whole, zpaq one that is not. The name was free: nothing
         // else is lost.
