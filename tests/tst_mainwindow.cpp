@@ -7,6 +7,7 @@
 #include "AceWriter.h"
 #include "app/ArchiveModel.h"
 #include "app/MainWindow.h"
+#include "app/PasswordDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Location.h"
@@ -18,9 +19,9 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
-#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QItemSelectionModel>
 #include <QPlainTextEdit>
@@ -183,10 +184,10 @@ private slots:
     void asksPasswordForEncryptedHeaders()
     {
         bool asked = false;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             asked = true;
-            QCOMPARE(dialog->textEchoMode(), QLineEdit::Password);
-            dialog->setTextValue(QStringLiteral("pw"));
+            QCOMPARE(dialog->findChild<QLineEdit *>(QStringLiteral("password"))->echoMode(), QLineEdit::Password);
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
@@ -197,18 +198,18 @@ private slots:
     void wrongPasswordAsksAgainUntilCancelled()
     {
         int asked = 0;
-        std::function<void(QInputDialog *)> answer;
-        answer = [this, &asked, &answer](QInputDialog *dialog) {
+        std::function<void(app::PasswordDialog *)> answer;
+        answer = [this, &asked, &answer](app::PasswordDialog *dialog) {
             ++asked;
             if (asked == 1) {
-                dialog->setTextValue(QStringLiteral("wrong"));
+                dialog->setSecret(core::Secret{QStringLiteral("wrong"), {}, {}});
                 dialog->accept();
-                whenShown<QInputDialog>(answer);
+                whenShown<app::PasswordDialog>(answer);
             } else {
                 dialog->reject();
             }
         };
-        whenShown<QInputDialog>(answer);
+        whenShown<app::PasswordDialog>(answer);
         m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
         QTRY_COMPARE(asked, 2);
         QTest::qWait(200);
@@ -683,9 +684,9 @@ private slots:
         // Zip lists without a password; only the contents are encrypted.
         QTRY_COMPARE(m_view->model()->rowCount(), 4);
         bool asked = false;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             asked = true;
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         const QString out = m_tmp.filePath(QStringLiteral("out-locked"));
@@ -707,9 +708,9 @@ private slots:
         m_window->openArchive(archive);
         QTRY_COMPARE(m_view->model()->rowCount(), 4);
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("wrong"));
+            dialog->setSecret(core::Secret{QStringLiteral("wrong"), {}, {}});
             dialog->accept();
         });
         const QString out = m_tmp.filePath(QStringLiteral("out-wrong"));
@@ -724,7 +725,7 @@ private slots:
         QTRY_VERIFY(!m_window->location().isInArchive());
         m_window->goBack();
         QTRY_COMPARE(m_window->archivePath(), archive);
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
             dialog->reject();
         });
@@ -734,7 +735,7 @@ private slots:
         // Opening it again from the Open dialog asks again too.
         m_window->openArchive(archive);
         QTRY_COMPARE(m_window->archivePath(), archive);
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
             dialog->reject();
         });
@@ -745,16 +746,16 @@ private slots:
     void passwordFromOpeningIsReusedForExtracting()
     {
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
         QTRY_COMPARE(m_view->model()->rowCount(), 4);
         QCOMPARE(asked, 1);
         // Any further question would be refused.
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
             dialog->reject();
         });
@@ -799,7 +800,7 @@ private slots:
     {
         m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
         QTRY_COMPARE(m_view->model()->rowCount(), 4);
-        whenShown<QInputDialog>([](QInputDialog *dialog) { dialog->reject(); });
+        whenShown<app::PasswordDialog>([](app::PasswordDialog *dialog) { dialog->reject(); });
         const QString out = m_tmp.filePath(QStringLiteral("out-cancelled"));
         QDir().mkpath(out);
 

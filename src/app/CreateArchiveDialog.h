@@ -9,15 +9,19 @@
 
 #pragma once
 
+#include "core/Secret.h"
 #include "core/backends/SevenZipAddCommand.h"
 
 #include <QDialog>
 #include <QStringList>
 
+#include <optional>
+
 class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QLineEdit;
 class QSpinBox;
 
@@ -43,7 +47,9 @@ public:
     // extension, made unique so an existing archive is never added to.
     QString archivePath() const;
     core::SevenZipAddOptions options() const;
-    QString password() const;
+    // The password and keyfile given (empty when the type cannot encrypt);
+    // nullopt when the keyfile cannot be read.
+    std::optional<core::Secret> secret() const;
     // Why the choices cannot be used, or nothing.
     QString problem() const;
 
@@ -85,6 +91,8 @@ private:
     QCheckBox *m_solid = nullptr;
     QLineEdit *m_password = nullptr;
     QLineEdit *m_confirmPassword = nullptr;
+    QLineEdit *m_keyfile = nullptr;
+    QPushButton *m_keyfileButton = nullptr;
     QCheckBox *m_encryptNames = nullptr;
     QCheckBox *m_zipAes = nullptr;
     QComboBox *m_split = nullptr;

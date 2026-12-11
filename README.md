@@ -101,6 +101,12 @@ browses folders and archives in one list:
   `~/.local/share/CeaZip/Scripts`; a password is asked when the script
   runs, and the script stops if its archive exists already), and keeps
   named presets of its options (never the password).
+- **Keyfiles.** Wherever a password is asked or set, a keyfile can be
+  given too, or instead. As in PeaZip, for 7z, zip and the other formats
+  that take only a password, the keyfile's SHA-256 (of its first 100 MB,
+  in base64) goes before the password, so such archives open in PeaZip
+  with the same password and keyfile; PEA archives take the keyfile
+  itself (and need a password as well).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,
@@ -122,8 +128,7 @@ browses folders and archives in one list:
   archive, as PeaZip does. Encrypted PEA archives (all of PeaZip's
   ciphers, cascades included) ask for their password on opening, as
   their names are encrypted too; CeaZip hands it to `ceazip-pea` over
-  standard input (`STDIN` mode), never on its command line. Keyfiles are
-  taken by `ceazip-pea` but not yet asked for by the window. The *pea*
+  standard input (`STDIN` mode), never on its command line. The *pea*
   type of *Add to archive* creates PEA archives with `ceazip-pea PEA`
   (PeaZip's `pea PEA` arguments), with PeaZip's default checks (SHA3-256
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,

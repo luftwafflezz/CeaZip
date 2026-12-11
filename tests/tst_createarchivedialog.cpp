@@ -5,6 +5,7 @@
 
 #include "app/CreateArchiveDialog.h"
 
+#include "core/Secret.h"
 #include "core/Settings.h"
 
 #include <QCheckBox>
@@ -117,7 +118,48 @@ private slots:
         const core::SevenZipAddOptions options = dialog.options();
         QVERIFY(options.encrypt);
         QVERIFY(options.encryptNames);
-        QCOMPARE(dialog.password(), QStringLiteral("pw"));
+        QCOMPARE(dialog.secret()->password, QStringLiteral("pw"));
+        QCOMPARE(dialog.secret()->combined(), QStringLiteral("pw"));
+    }
+
+    // A keyfile, with or without a password: its hash goes before the
+    // password for 7z and zip (PeaZip's prepend_keyfile); PEA takes the
+    // keyfile itself, with a password.
+    void keyfiles()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        auto *keyfile = child<QLineEdit>(dialog, "keyfile");
+        QVERIFY(keyfile->isEnabled());
+        keyfile->setText(path("b.txt"));
+        QCOMPARE(dialog.problem(), QString());
+        QVERIFY(dialog.options().encrypt);
+        const std::optional<core::Secret> b = core::makeSecret(QString(), path("b.txt"));
+        QVERIFY(b);
+        QCOMPARE(dialog.secret(), b);
+        QCOMPARE(dialog.secret()->combined(), b->keyfileHash);
+
+        keyfile->setText(path("missing"));
+        QVERIFY2(dialog.problem().contains(QStringLiteral("keyfile")), qPrintable(dialog.problem()));
+
+        keyfile->setText(path("b.txt"));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("pea"));
+        QVERIFY2(dialog.problem().contains(QStringLiteral("password")), qPrintable(dialog.problem()));
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
+        QCOMPARE(dialog.problem(), QString());
+        QCOMPARE(dialog.options().keyfile, path("b.txt"));
+        const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QVERIFY2(command.contains(QStringLiteral(" SRIATS STDIN ") + path("b.txt") + QStringLiteral(" FROMCL ")),
+                 qPrintable(command));
+
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("tar"));
+        child<QLineEdit>(dialog, "password")->clear();
+        child<QLineEdit>(dialog, "confirmPassword")->clear();
+        QVERIFY(keyfile->isEnabled()); // Left so it can be cleared.
+        QVERIFY2(dialog.problem().contains(QStringLiteral("keyfile")), qPrintable(dialog.problem()));
+        keyfile->clear();
+        QVERIFY(!keyfile->isEnabled());
+        QCOMPARE(dialog.problem(), QString());
     }
 
     void problems()

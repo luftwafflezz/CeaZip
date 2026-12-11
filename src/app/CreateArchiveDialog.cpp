@@ -146,6 +146,18 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_confirmPassword = new QLineEdit(this);
     m_confirmPassword->setObjectName(QStringLiteral("confirmPassword"));
     m_confirmPassword->setEchoMode(QLineEdit::Password);
+    m_keyfile = new QLineEdit(this);
+    m_keyfile->setObjectName(QStringLiteral("keyfile"));
+    m_keyfile->setPlaceholderText(tr("None"));
+    m_keyfileButton = new QPushButton(tr("Browse..."), this);
+    connect(m_keyfileButton, &QPushButton::clicked, this, [this]() {
+        const QString file = QFileDialog::getOpenFileName(this, tr("Keyfile"), m_keyfile->text());
+        if (!file.isEmpty())
+            m_keyfile->setText(file);
+    });
+    auto *keyfileRow = new QHBoxLayout;
+    keyfileRow->addWidget(m_keyfile, 1);
+    keyfileRow->addWidget(m_keyfileButton);
     m_encryptNames = new QCheckBox(tr("Encrypt also file names (if supported by the format)"), this);
     m_encryptNames->setObjectName(QStringLiteral("encryptNames"));
     m_zipAes = new QCheckBox(tr("AES-256 encryption (else ZipCrypto, weaker but more compatible)"),
@@ -211,6 +223,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     form->addRow(QString(), m_solid);
     form->addRow(tr("Password"), m_password);
     form->addRow(tr("Confirm password"), m_confirmPassword);
+    form->addRow(tr("Keyfile"), keyfileRow);
     form->addRow(QString(), m_encryptNames);
     form->addRow(QString(), m_zipAes);
     form->addRow(tr("Split"), splitRow);
@@ -244,9 +257,10 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     connect(m_type, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::onTypeChanged);
     connect(m_split, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateEnabled);
     connect(m_password, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
+    connect(m_keyfile, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
 
     // The command follows every choice.
-    for (QLineEdit *edit : {m_folder, m_name, m_password})
+    for (QLineEdit *edit : {m_folder, m_name, m_password, m_keyfile})
         connect(edit, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateCommand);
     for (QComboBox *box : {m_type, m_level, m_method, m_split, m_volumeUnit})
         connect(box, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateCommand);
@@ -295,6 +309,8 @@ void CreateArchiveDialog::updateEnabled()
     // cleared.
     m_password->setEnabled(encrypt || !m_password->text().isEmpty());
     m_confirmPassword->setEnabled(encrypt || !m_confirmPassword->text().isEmpty());
+    m_keyfile->setEnabled(encrypt || !m_keyfile->text().isEmpty());
+    m_keyfileButton->setEnabled(encrypt);
     m_encryptNames->setEnabled(t == ArchiveType::SevenZip);
     m_zipAes->setEnabled(t == ArchiveType::Zip);
     // zstd, brotli, zpaq and upx write no volumes.
@@ -319,7 +335,10 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.level = kLevels[qBound(0, m_level->currentIndex(), 5)];
     options.method = m_method->currentText();
     options.solid = m_solid->isChecked();
-    options.encrypt = core::canEncrypt(options.type) && !m_password->text().isEmpty();
+    options.encrypt =
+        core::canEncrypt(options.type) && !(m_password->text().isEmpty() && m_keyfile->text().isEmpty());
+    if (options.encrypt && options.type == ArchiveType::Pea)
+        options.keyfile = m_keyfile->text();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
     if (!core::writesVolumes(options.type))
@@ -331,9 +350,11 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     return options;
 }
 
-QString CreateArchiveDialog::password() const
+std::optional<core::Secret> CreateArchiveDialog::secret() const
 {
-    return core::canEncrypt(type()) ? m_password->text() : QString();
+    if (!core::canEncrypt(type()))
+        return core::Secret{};
+    return core::makeSecret(m_password->text(), m_keyfile->text());
 }
 
 QString CreateArchiveDialog::problem() const
@@ -354,10 +375,20 @@ QString CreateArchiveDialog::problem() const
     if (!core::canEncrypt(type()) && !m_password->text().isEmpty())
         return tr("The %1 type cannot keep a password: choose 7z or zip, or clear the password.")
             .arg(typeName(type()));
-    if (password() != (core::canEncrypt(type()) ? m_confirmPassword->text() : QString()))
+    if (!core::canEncrypt(type()) && !m_keyfile->text().isEmpty())
+        return tr("The %1 type cannot use a keyfile: choose 7z, zip or pea, or clear the keyfile.")
+            .arg(typeName(type()));
+    const QString password = core::canEncrypt(type()) ? m_password->text() : QString();
+    if (password != (core::canEncrypt(type()) ? m_confirmPassword->text() : QString()))
         return tr("The passwords do not match.");
-    if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password().isEmpty())
-        return tr("Enter a password to encrypt the file names.");
+    const QFileInfo keyfile(m_keyfile->text());
+    if (!m_keyfile->text().isEmpty() && (!keyfile.isFile() || !keyfile.isReadable()))
+        return tr("The keyfile %1 cannot be read.").arg(m_keyfile->text());
+    if (type() == ArchiveType::Pea && !m_keyfile->text().isEmpty() && password.isEmpty())
+        return tr("PEA archives need a password as well as the keyfile.");
+    if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password.isEmpty()
+        && m_keyfile->text().isEmpty())
+        return tr("Enter a password or a keyfile to encrypt the file names.");
     if (type() == ArchiveType::Zpaq) {
         const QStringList repeated = core::zpaqRepeatedInputs(m_inputs);
         if (!repeated.isEmpty())

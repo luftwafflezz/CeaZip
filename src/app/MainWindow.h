@@ -8,6 +8,7 @@
 #include "core/Bookmarks.h"
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
+#include "core/Secret.h"
 #include "core/backends/StreamCommand.h"
 
 #include <QDateTime>
@@ -116,7 +117,7 @@ private:
         core::Location target;
         Move move = Move::Visit;
         QString select;
-        QString password;
+        core::Secret secret;
         std::optional<bool> flat;
         // Set to stop a listing read in another thread (PEA).
         std::shared_ptr<std::atomic<bool>> stop;
@@ -129,7 +130,7 @@ private:
         QString path;
         QDateTime modified;
         qint64 size = -1;
-        QString password;
+        core::Secret secret;
     };
 
     void createActions();
@@ -197,7 +198,7 @@ private:
     void showListingStatus(const core::ArchiveListing &listing);
 
     // Asks for a password; false when the user cancels.
-    bool askPassword(const QString &prompt, QString *password);
+    bool askPassword(const QString &prompt, core::Secret *secret);
     // Asks for the password before working on encrypted contents, unless
     // one is already known. False when the user cancels.
     bool ensureContentsPassword();
@@ -274,7 +275,7 @@ private:
     std::optional<PendingListing> m_pending;
     int m_generation = 0;
     ListedArchive m_listed;
-    QString m_password; // Of the archive shown, once known.
+    core::Secret m_secret; // Of the archive shown, once known.
     // Files opened from archives are extracted here, each to a folder of
     // its own; removed with the window.
     std::unique_ptr<QTemporaryDir> m_openedFiles;

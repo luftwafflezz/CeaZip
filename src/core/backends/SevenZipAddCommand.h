@@ -50,6 +50,9 @@ struct SevenZipAddOptions
     bool encryptNames = false; // 7z only (-mhe=on).
     bool zipAes = true;      // zip: AES-256, else ZipCrypto.
     qint64 volumeSize = 0;   // Bytes per volume; 0 for a single file.
+    // PEA only: its keyfile, given to ceazip-pea (7z and zip get the
+    // keyfile's hash in the password instead, see core::Secret).
+    QString keyfile;
 };
 
 // A named set of options, kept to be used again; never with a password
