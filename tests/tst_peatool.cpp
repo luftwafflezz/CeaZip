@@ -315,6 +315,85 @@ private slots:
         QVERIFY(QFileInfo(dir.filePath(QStringLiteral("w.pea"))).isFile());
     }
 
+    void splitsAndJoins()
+    {
+        QTemporaryDir dir;
+        QByteArray data;
+        for (int i = 0; i < 3000; ++i)
+            data += char(i * 7);
+        writeTo(dir.filePath(QStringLiteral("in.bin")), data);
+        Run split = run({QStringLiteral("RFS"), QStringLiteral("AUTONAME"), QStringLiteral("1000"),
+                         QStringLiteral("SHA256"), QStringLiteral("BATCH"), dir.filePath(QStringLiteral("in.bin"))});
+        QCOMPARE(split.exit, int(PeaToolOk));
+        QVERIFY2(split.out.contains(QStringLiteral("Volumes: 3")), qPrintable(split.out));
+        QVERIFY(split.out.contains(QStringLiteral("Everything is OK")));
+        QCOMPARE(readFile(dir.filePath(QStringLiteral("in.bin.003"))), data.mid(2000));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("in.bin.check"))));
+
+        Run join = run({QStringLiteral("RFJ"), dir.filePath(QStringLiteral("in.bin.001")), QStringLiteral("BATCH"),
+                        QStringLiteral("AUTONAME")});
+        QCOMPARE(join.exit, int(PeaToolOk));
+        // in.bin is there: the joined file takes a free name.
+        QCOMPARE(readFile(dir.filePath(QStringLiteral("in - 1.bin"))), data);
+        QVERIFY2(join.out.contains(dir.filePath(QStringLiteral("in - 1.bin"))), qPrintable(join.out));
+        QVERIFY(join.out.contains(QStringLiteral("Everything is OK")));
+
+        // A damaged volume: joined anyway, reported, exit 2.
+        QFile third(dir.filePath(QStringLiteral("in.bin.003")));
+        QVERIFY(third.open(QIODevice::ReadWrite));
+        third.write("x");
+        third.close();
+        join = run({QStringLiteral("RFJ"), dir.filePath(QStringLiteral("in.bin.001")), QStringLiteral("BATCH"),
+                    dir.filePath(QStringLiteral("again.bin"))});
+        QCOMPARE(join.exit, int(PeaToolError));
+        QVERIFY2(join.out.contains(QStringLiteral("Volume 3: wrong tag")), qPrintable(join.out));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("again.bin"))));
+    }
+
+    void splitAndJoinBadCommandLines_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        const QString input = QStringLiteral(CEAZIP_TEST_DATA_DIR "/pea/keyfile.key");
+        const QString output = QDir::tempPath() + QStringLiteral("/ceazip-tst-peatool-never");
+        const QStringList good{QStringLiteral("RFS"), output, QStringLiteral("100"), QStringLiteral("CRC32"),
+                               QStringLiteral("BATCH"), input};
+        QStringList bad = good;
+        bad[2] = QStringLiteral("ASK"); // Asks in pea's window; there is none.
+        QTest::newRow("volume size") << bad;
+        bad = good;
+        bad[3] = QStringLiteral("EAX");
+        QTest::newRow("check algorithm") << bad;
+        bad = good;
+        bad[4] = QStringLiteral("INTERACTIVE");
+        QTest::newRow("mode") << bad;
+        QTest::newRow("no input") << good.mid(0, 5);
+        QTest::newRow("join, too few") << QStringList{QStringLiteral("RFJ"), input};
+        QTest::newRow("join, mode") << QStringList{QStringLiteral("RFJ"), input, QStringLiteral("LOUD"), output};
+    }
+
+    void splitAndJoinBadCommandLines()
+    {
+        QFETCH(QStringList, arguments);
+        const Run result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolUsage));
+        QVERIFY(!result.out.isEmpty());
+        QVERIFY(!QFileInfo::exists(QDir::tempPath() + QStringLiteral("/ceazip-tst-peatool-never.001")));
+    }
+
+    void splitAndJoinFailures()
+    {
+        QTemporaryDir dir;
+        // Missing input, and a join from a volume that is not the first.
+        Run result = run({QStringLiteral("RFS"), QStringLiteral("AUTONAME"), QStringLiteral("10"),
+                          QStringLiteral("CRC32"), QStringLiteral("BATCH"), dir.filePath(QStringLiteral("none"))});
+        QCOMPARE(result.exit, int(PeaToolError));
+        writeTo(dir.filePath(QStringLiteral("f.002")), "x");
+        result = run({QStringLiteral("RFJ"), dir.filePath(QStringLiteral("f.002")), QStringLiteral("BATCH"),
+                      QStringLiteral("AUTONAME")});
+        QCOMPARE(result.exit, int(PeaToolError));
+        QVERIFY(result.out.contains(QStringLiteral(".001")));
+    }
+
     void peaBadCommandLines_data()
     {
         QTest::addColumn<QStringList>("arguments");

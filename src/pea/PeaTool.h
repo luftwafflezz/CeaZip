@@ -54,6 +54,9 @@ struct PeaToolIo
 // is NOKEYFILE for none.
 // output is the folder to make (its name gets " - 1"... if taken), or
 // AUTONAME for the archive's name beside it.
+//   RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file
+//   RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME
+// split and join files as pea's (see RawSplit.h).
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io);
 
 } // namespace ceazip::pea

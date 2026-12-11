@@ -238,6 +238,12 @@ private:
     void createArchive();
     // The Add to archive dialog for inputs (absolute paths), then the task.
     void createArchiveFrom(const QStringList &inputs);
+    // The one file selected in a folder on disk; empty otherwise.
+    QString selectedDiskFile() const;
+    void splitFile();
+    void joinFiles();
+    // Selects name once a task writing it in folder succeeds.
+    void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
     void bookmarkPaths(const QStringList &paths);
     QStringList selectedPaths() const;
@@ -285,6 +291,8 @@ private:
     QAction *m_removeBookmarkAction = nullptr;
     QAction *m_clearHistoryAction = nullptr;
     QAction *m_saveHistoryAction = nullptr;
+    QAction *m_splitAction = nullptr;
+    QAction *m_joinAction = nullptr;
 };
 
 } // namespace ceazip::app

@@ -24,6 +24,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace ceazip::core {
 
 // ceazip-pea's arguments creating archive (ending ".pea") from inputs, with
@@ -35,5 +37,25 @@ QStringList peaCreateArguments(const QString &archive, const QStringList &inputs
 // The first file written for archive ("name.pea"): itself, or
 // "name.000001.pea" when split.
 QString peaFirstVolume(const QString &archive, bool split);
+
+// ceazip-pea's arguments splitting file into base.001, base.002... of
+// volumeSize bytes, with check (PeaZip's name, "NOALGO" for none) tags in
+// base.check (pea's RFS).
+QStringList peaSplitArguments(const QString &file, const QString &base, qint64 volumeSize,
+                              const QString &check);
+
+// Joining firstVolume (name.001) and those after it into output (pea's RFJ).
+QStringList peaJoinArguments(const QString &firstVolume, const QString &output);
+
+// The base for splitting file into count volumes: file itself, or
+// "name - 1.ext"... where none of base.001... and base.check exists.
+QString freeSplitBase(const QString &file, qint64 count, const std::function<bool(const QString &)> &exists);
+
+// Where joining firstVolume goes: its name without ".001", or
+// "name - 1.ext"... if that exists.
+QString joinOutput(const QString &firstVolume, const std::function<bool(const QString &)> &exists);
+
+// Whether name is the first of raw split volumes (name.001).
+bool isFirstRawVolume(const QString &name);
 
 } // namespace ceazip::core

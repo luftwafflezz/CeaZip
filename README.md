@@ -129,6 +129,15 @@ browses folders and archives in one list:
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
   SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
   into volumes, and PeaZip reads them.
+- **File tools** (menu *Tools*). *Split file...* cuts the selected file
+  into volumes (`name.001`, `name.002`...) of a size chosen from the
+  same presets as archive volumes, with an optional check of each volume
+  stored in `name.check`; *Join files* (on a selected `.001` file) puts
+  them back together beside them, checking each volume when there is a
+  `.check` file. Both run `ceazip-pea RFS` and `RFJ`, which take PeaZip's
+  `pea` arguments and write the same files, so PeaZip joins what CeaZip
+  splits and the other way round. Existing files are never overwritten:
+  the volumes or the joined file take a free name (`name - 1.ext`).
   Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages
