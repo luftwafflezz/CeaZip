@@ -55,6 +55,13 @@ QString freeSplitBase(const QString &file, qint64 count, const std::function<boo
 // "name - 1.ext"... if that exists.
 QString joinOutput(const QString &firstVolume, const std::function<bool(const QString &)> &exists);
 
+// ceazip-pea's arguments hashing files and folders with PeaZip's common
+// algorithms (pea's CHECK, shown as hexadecimal).
+QStringList peaCheckArguments(const QStringList &paths);
+
+// Comparing two files byte by byte (pea's COMPARE).
+QStringList peaCompareArguments(const QString &a, const QString &b);
+
 // Whether name is the first of raw split volumes (name.001).
 bool isFirstRawVolume(const QString &name);
 

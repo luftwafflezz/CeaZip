@@ -1404,19 +1404,53 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
             });
 }
 
-QString MainWindow::selectedDiskFile() const
+QStringList MainWindow::selectedDiskItems() const
 {
+    QStringList items;
     if (location().isInArchive() || m_view->model() != m_diskModel || !m_view->selectionModel())
-        return QString();
-    QStringList files;
+        return items;
     const QModelIndexList rows = m_view->selectionModel()->selectedRows();
     for (const QModelIndex &row : rows) {
         if (row.parent() == m_view->rootIndex())
-            files << m_diskModel->filePath(row);
+            items << m_diskModel->filePath(row);
     }
-    if (files.size() != 1 || !QFileInfo(files.first()).isFile())
+    items.sort();
+    return items;
+}
+
+QString MainWindow::selectedDiskFile() const
+{
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 1 || !QFileInfo(items.first()).isFile())
         return QString();
-    return files.first();
+    return items.first();
+}
+
+void MainWindow::checksumFiles()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.isEmpty())
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    const QString title = items.size() == 1 ? tr("Checksums of %1").arg(QFileInfo(items.first()).fileName())
+                                            : tr("Checksums of %n item(s)", nullptr, int(items.size()));
+    runTask(title, core::peaCheckArguments(items), QFileInfo(items.first()).absolutePath(), QByteArray(), program,
+            true);
+}
+
+void MainWindow::compareFiles()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 2)
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    runTask(tr("Comparing %1 and %2").arg(QFileInfo(items.at(0)).fileName(), QFileInfo(items.at(1)).fileName()),
+            core::peaCompareArguments(items.at(0), items.at(1)), QFileInfo(items.at(0)).absolutePath(), QByteArray(),
+            program, true);
 }
 
 void MainWindow::splitFile()
@@ -1528,6 +1562,14 @@ void MainWindow::createActions()
     m_joinAction = new QAction(tr("&Join files"), this);
     m_joinAction->setObjectName(QStringLiteral("joinFiles"));
     connect(m_joinAction, &QAction::triggered, this, &MainWindow::joinFiles);
+
+    // pea CHECK and COMPARE.
+    m_checksumsAction = new QAction(tr("&Checksums and hashes"), this);
+    m_checksumsAction->setObjectName(QStringLiteral("checksums"));
+    connect(m_checksumsAction, &QAction::triggered, this, &MainWindow::checksumFiles);
+    m_compareAction = new QAction(tr("C&ompare files"), this);
+    m_compareAction->setObjectName(QStringLiteral("compareFiles"));
+    connect(m_compareAction, &QAction::triggered, this, &MainWindow::compareFiles);
 
     m_extractSelectedAction = new QAction(tr("Extract &selected..."), this);
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
@@ -1661,6 +1703,9 @@ void MainWindow::createMenus()
     QMenu *toolsMenu = menuBar()->addMenu(tr("&Tools"));
     toolsMenu->addAction(m_splitAction);
     toolsMenu->addAction(m_joinAction);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_checksumsAction);
+    toolsMenu->addAction(m_compareAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
@@ -1763,6 +1808,10 @@ void MainWindow::updateActions()
     const QString file = selectedDiskFile();
     m_splitAction->setEnabled(!file.isEmpty());
     m_joinAction->setEnabled(core::isFirstRawVolume(file));
+    const QStringList items = selectedDiskItems();
+    m_checksumsAction->setEnabled(!items.isEmpty());
+    m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
+                                && QFileInfo(items.at(1)).isFile());
 }
 
 void MainWindow::showAbout()

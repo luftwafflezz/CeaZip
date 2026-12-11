@@ -66,6 +66,20 @@ private slots:
                  output);
     }
 
+    void checkArguments()
+    {
+        // PeaZip's "common algorithms".
+        QCOMPARE(peaCheckArguments({QStringLiteral("/d/a"), QStringLiteral("/d/b")}),
+                 (QStringList{"CHECK", "HEX", "CRC32", "CRC64", "MD5", "RIPEMD160", "SHA1", "BLAKE2S", "SHA256",
+                              "SHA3_256", "ON", "/d/a", "/d/b"}));
+    }
+
+    void compareArguments()
+    {
+        QCOMPARE(peaCompareArguments(QStringLiteral("/d/a"), QStringLiteral("/d/b")),
+                 (QStringList{"COMPARE", "/d/a", "/d/b"}));
+    }
+
     void firstVolumes()
     {
         QVERIFY(isFirstRawVolume(QStringLiteral("a.iso.001")));
