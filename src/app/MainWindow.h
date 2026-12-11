@@ -9,6 +9,7 @@
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
+#include "core/Selection.h"
 #include "core/ZipComment.h"
 #include "core/backends/StreamCommand.h"
 #include "pea/PasswordList.h"
@@ -251,6 +252,13 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // Edit menu: the listed items (in their rows' order), the selection
+    // as one flag a row, and selecting.
+    QList<core::SelectItem> listedItems() const;
+    QList<bool> selectedRows() const;
+    void applySelection(const QList<bool> &selected);
+    void invertSelection();
+    void selectLike();
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
@@ -310,6 +318,11 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_selectAllAction = nullptr;
+    QAction *m_invertSelectionAction = nullptr;
+    QAction *m_selectAction = nullptr;
+    int m_selectByIndex = 0; // The Select... choices last used.
+    int m_selectModeIndex = 0;
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.

@@ -6,6 +6,7 @@
 #include "app/CommentDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
+#include "app/SelectDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
@@ -533,6 +534,70 @@ private slots:
         QTRY_COMPARE(m_window->location(), archiveLocation(apk));
         QTRY_VERIFY(!m_window->isReading());
         QVERIFY(!action("comment")->isEnabled());
+    }
+
+    // Edit > Select... (PeaZip's unitselect): like the current item, adding
+    // to or taking from the selection; select all and invert.
+    void selectLikeTheCurrentItem()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("select"));
+        writeFile(folder + QStringLiteral("/a.txt"), "1");
+        writeFile(folder + QStringLiteral("/b.txt"), "22");
+        writeFile(folder + QStringLiteral("/c.log"), "333");
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/sub")));
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("sub")).isValid() && rowNamed(QStringLiteral("c.log")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("a.txt")));
+        const auto choose = [this](int by, int mode, const char *button = nullptr) {
+            whenShown<app::SelectDialog>([by, mode, button](app::SelectDialog *dialog) {
+                dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->setCurrentIndex(by);
+                dialog->findChild<QComboBox *>(QStringLiteral("selectMode"))->setCurrentIndex(mode);
+                if (button)
+                    dialog->findChild<QAbstractButton *>(QLatin1String(button))->click();
+                else
+                    dialog->accept();
+            });
+            action("select")->trigger();
+        };
+        const auto selected = [this]() {
+            QStringList names = selectedNames();
+            names.sort();
+            return names;
+        };
+        choose(0, 0); // Same type as a.txt.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        choose(24, 1); // Add: within 10% of a.txt's size (1 byte): none more.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        choose(29, 2); // Take out: larger or the same size as a.txt.
+        QTRY_COMPARE(selected(), QStringList{});
+        choose(1, 0); // First letter, either case.
+        QTRY_COMPARE(selected(), QStringList{"a.txt"});
+        choose(0, 0, "invert");
+        QTRY_COMPARE(selected(), (QStringList{"b.txt", "c.log", "sub"}));
+        choose(0, 0, "all");
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log", "sub"}));
+        // Packed sizes only where there are some: in archives.
+        int count = 0;
+        whenShown<app::SelectDialog>([&count](app::SelectDialog *dialog) {
+            count = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->count();
+            dialog->reject();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(count, 31);
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTRY_VERIFY(rowNamed(QStringLiteral("b.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("b.txt")));
+        count = 0;
+        whenShown<app::SelectDialog>([&count](app::SelectDialog *dialog) {
+            count = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->count();
+            dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->setCurrentIndex(0);
+            dialog->findChild<QComboBox *>(QStringLiteral("selectMode"))->setCurrentIndex(0);
+            dialog->accept();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(count, 43);
+        QTRY_COMPARE(selected(), QStringList{"b.txt"});
     }
 
     void archiveInsideArchiveIsBrowsed()
