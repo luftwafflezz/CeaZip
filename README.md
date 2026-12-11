@@ -174,6 +174,12 @@ browses folders and archives in one list:
   (`name - 1.png`); converting always writes a new file, never over
   another. JPEG orientation tags are applied (they are not written
   back), and other metadata is not kept.
+- **Image viewer** (*Tools > Images > View...*): the folder's images, in
+  the list's order, from the current one. Right and Left (or Page Down
+  and Page Up, Space and Backspace, the wheel) move between them, Home
+  and End go to the first and last; + and − zoom by steps, 1 to 5 to
+  100%–500%, 0 fits; Enter or F11 goes full screen; Delete moves the
+  image to the trash, after asking. More in its right-click menu.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the

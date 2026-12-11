@@ -25,6 +25,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <optional>
+
 class QLabel;
 class QMenu;
 class QScrollArea;

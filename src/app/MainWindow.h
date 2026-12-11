@@ -255,6 +255,9 @@ private:
     void secureDelete();
     // Tools > Images, on the selected images on the disk.
     QStringList selectedImages() const;
+    // Tools > Images > View: PeaZip's image viewer.
+    QString firstImageToView() const;
+    void viewImages();
     void resizeImages();
     void cropImages();
     void transformImages(const QString &what, ImageJob job);
@@ -337,6 +340,7 @@ private:
     QAction *m_mirrorAction = nullptr;
     QAction *m_resizeImagesAction = nullptr;
     QAction *m_cropImagesAction = nullptr;
+    QAction *m_viewImagesAction = nullptr;
     ImageJob m_lastResize; // The image tools' last choices.
     Crop m_lastCrop;
     bool m_lastCropPercent = false;
