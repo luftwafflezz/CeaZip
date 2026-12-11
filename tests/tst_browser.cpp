@@ -5,6 +5,8 @@
 
 #include "app/CommentDialog.h"
 #include "app/InputDialog.h"
+#include "app/ImageCropDialog.h"
+#include "app/ImageResizeDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
@@ -21,6 +23,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QImage>
+#include <QSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -755,6 +759,78 @@ private slots:
         QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
         QVERIFY(!action("rename")->isEnabled());
         QVERIFY(!action("newFolder")->isEnabled());
+    }
+
+    // Tools > Images (PeaZip's image tools): on the selected images,
+    // replacing them or beside them, as asked; other files left alone.
+    void imageTools()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("images"));
+        QVERIFY(QDir().mkpath(folder));
+        QImage image(40, 20, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(folder + QStringLiteral("/a.png")));
+        QVERIFY(image.save(folder + QStringLiteral("/b.jpg")));
+        writeFile(folder + QStringLiteral("/notes.txt"), "text");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid() && rowNamed(QStringLiteral("b.jpg")).isValid());
+        m_view->selectAll();
+        QVERIFY(action("rotateLeft")->isEnabled());
+        // "Replace the originals?" No: new files beside them.
+        const auto answer = [this](QMessageBox::StandardButton button) {
+            whenShown<QMessageBox>([button](QMessageBox *box) { box->button(button)->click(); });
+        };
+        answer(QMessageBox::No);
+        action("rotateLeft")->trigger();
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/a - 1.png")));
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/b - 1.jpg")));
+        QCOMPARE(QImage(folder + QStringLiteral("/a - 1.png")).size(), QSize(20, 40));
+        QCOMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(40, 20));
+        QCOMPARE(testsupport::readFile(folder + QStringLiteral("/notes.txt")), QByteArray("text"));
+        // Cancel: nothing.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("a.png")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        bool asked = false;
+        whenShown<QMessageBox>([&asked](QMessageBox *box) {
+            asked = true;
+            box->button(QMessageBox::Cancel)->click();
+        });
+        action("rotateRight")->trigger();
+        QTRY_VERIFY(asked);
+        QVERIFY(!QFile::exists(folder + QStringLiteral("/a - 2.png")));
+        QCOMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(40, 20));
+
+        // Resize, replacing: Yes.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("a.png")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        whenShown<app::ImageResizeDialog>([this](app::ImageResizeDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("action"))->setCurrentIndex(1);
+            dialog->findChild<QCheckBox *>(QStringLiteral("percent"))->setChecked(true);
+            dialog->findChild<QSpinBox *>(QStringLiteral("width"))->setValue(50);
+            whenShown<QMessageBox>([](QMessageBox *box) { box->button(QMessageBox::Yes)->click(); });
+            dialog->accept();
+        });
+        action("resizeImages")->trigger();
+        QTRY_COMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(20, 10));
+
+        // Crop, replacing.
+        whenShown<app::ImageCropDialog>([this](app::ImageCropDialog *dialog) {
+            dialog->findChild<QSpinBox *>(QStringLiteral("top"))->setValue(2);
+            dialog->findChild<QSpinBox *>(QStringLiteral("left"))->setValue(5);
+            dialog->findChild<QCheckBox *>(QStringLiteral("percent"))->setChecked(false);
+            whenShown<QMessageBox>([](QMessageBox *box) { box->button(QMessageBox::Yes)->click(); });
+            dialog->accept();
+        });
+        action("cropImages")->trigger();
+        QTRY_COMPARE(QImage(folder + QStringLiteral("/a.png")).size(), QSize(15, 8));
+
+        // Not on text files, or in archives.
+        m_view->clearSelection();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("notes.txt")),
+                                         QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        QVERIFY(!action("rotateLeft")->isEnabled());
     }
 
     void archiveInsideArchiveIsBrowsed()

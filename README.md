@@ -181,6 +181,15 @@ browses folders and archives in one list:
   and *New folder...* (Ctrl+Shift+N). Names PeaZip refuses (`/ \ * ? <
   > |`, control characters) are refused, and an existing file or folder
   is never replaced, even one made meanwhile.
+- **Image tools** (*Tools > Images*, on the selected images on the disk:
+  BMP, PNG, TIFF and JPEG files, as PeaZip's): rotate left, right or
+  180°, flip, mirror, resize (to a size or a percentage, or fit inside a
+  box) and convert (BMP, ICO, JPEG with its quality, PNG, TIFF, PPM,
+  XPM), and crop (pixels or percentages from each side). Each asks
+  whether to replace the originals or write new files beside them
+  (`name - 1.png`); converting always writes a new file, never over
+  another. JPEG orientation tags are applied (they are not written
+  back), and other metadata is not kept.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
