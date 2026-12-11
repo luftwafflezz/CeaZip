@@ -149,6 +149,12 @@ browses folders and archives in one list:
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
   SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
   into volumes, and PeaZip reads them.
+- **Selecting** (menu *Edit*): *Select all*, *Invert selection*, and
+  *Select...*, as PeaZip's: items like the current one, by type, first
+  letter, attributes, date (this year... this hour, the same year... hour
+  as the current item, newer or older) or size (fixed ranges, within 10%
+  or 50%, smaller or larger; packed size too in archives), selected,
+  added to the selection or taken from it.
 - **Web search** (*Tools > Search the web...*), as PeaZip's: the
   current item's name, or any text, searched with one or several of
   PeaZip's 18 engines (Google first) in the desktop's browser. Nothing is
