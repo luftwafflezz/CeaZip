@@ -17,6 +17,7 @@
 #include "ImageCropDialog.h"
 #include "ImageResizeDialog.h"
 #include "ImageTools.h"
+#include "ImageViewer.h"
 #include "SecureDeleteDialog.h"
 #include "SelectDialog.h"
 #include "WebSearchDialog.h"
@@ -1610,6 +1611,39 @@ QStringList MainWindow::selectedImages() const
     return images;
 }
 
+QString MainWindow::firstImageToView() const
+{
+    // The current item when it is one, else the first selected image.
+    if (location().isInArchive() || m_view->model() != m_diskModel)
+        return QString();
+    const QModelIndex current = m_view->currentIndex();
+    if (current.isValid() && current.parent() == m_view->rootIndex()) {
+        const QString path = m_diskModel->filePath(current.siblingAtColumn(0));
+        if (isEditableImage(path) && QFileInfo(path).isFile())
+            return path;
+    }
+    const QStringList images = selectedImages();
+    return images.isEmpty() ? QString() : images.first();
+}
+
+void MainWindow::viewImages()
+{
+    const QString first = firstImageToView();
+    if (first.isEmpty())
+        return;
+    // The folder's images, in the list's order.
+    QStringList images;
+    const QModelIndex root = m_view->rootIndex();
+    for (int row = 0; row < m_diskModel->rowCount(root); ++row) {
+        const QString path = m_diskModel->filePath(m_diskModel->index(row, 0, root));
+        if (isEditableImage(path) && QFileInfo(path).isFile())
+            images << path;
+    }
+    auto *viewer = new ImageViewer(images, std::max<int>(0, int(images.indexOf(first))), this);
+    viewer->setAttribute(Qt::WA_DeleteOnClose);
+    viewer->show();
+}
+
 void MainWindow::resizeImages()
 {
     const QStringList images = selectedImages();
@@ -2032,6 +2066,7 @@ void MainWindow::createActions()
     m_mirrorAction = imageAction(tr("&Mirror (left to right)"), "mirror");
     m_resizeImagesAction = imageAction(tr("Resize and &convert..."), "resizeImages");
     m_cropImagesAction = imageAction(tr("&Crop..."), "cropImages");
+    m_viewImagesAction = imageAction(tr("&View..."), "viewImages");
     const QList<std::pair<QAction *, Turn>> turns = {{m_rotateLeftAction, Turn::Left},
                                                      {m_rotateRightAction, Turn::Right},
                                                      {m_rotateHalfAction, Turn::Half},
@@ -2048,6 +2083,7 @@ void MainWindow::createActions()
     }
     connect(m_resizeImagesAction, &QAction::triggered, this, &MainWindow::resizeImages);
     connect(m_cropImagesAction, &QAction::triggered, this, &MainWindow::cropImages);
+    connect(m_viewImagesAction, &QAction::triggered, this, &MainWindow::viewImages);
 
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
@@ -2169,6 +2205,8 @@ void MainWindow::createMenus()
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_webSearchAction);
     QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));
+    imagesMenu->addAction(m_viewImagesAction);
+    imagesMenu->addSeparator();
     imagesMenu->addAction(m_rotateLeftAction);
     imagesMenu->addAction(m_rotateRightAction);
     imagesMenu->addAction(m_rotateHalfAction);
@@ -2371,6 +2409,7 @@ void MainWindow::updateActions()
     for (QAction *imageAction : {m_rotateLeftAction, m_rotateRightAction, m_rotateHalfAction, m_flipAction,
                                  m_mirrorAction, m_resizeImagesAction, m_cropImagesAction})
         imageAction->setEnabled(images);
+    m_viewImagesAction->setEnabled(!firstImageToView().isEmpty());
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
     const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();
