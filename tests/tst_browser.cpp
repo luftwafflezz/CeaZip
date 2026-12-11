@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/CommentDialog.h"
+#include "app/InputDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/TaskDialog.h"
@@ -533,6 +534,55 @@ private slots:
         QTRY_COMPARE(m_window->location(), archiveLocation(apk));
         QTRY_VERIFY(!m_window->isReading());
         QVERIFY(!action("comment")->isEnabled());
+    }
+
+    // File > Rename... (F2) and New folder... on the disk (pInputQuery
+    // and unitinput): never over an existing item; the new name selected.
+    void renameAndNewFolder()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("rename"));
+        writeFile(folder + QStringLiteral("/old.txt"), "old");
+        writeFile(folder + QStringLiteral("/taken.txt"), "taken");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("old.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        QCOMPARE(action("rename")->shortcut(), QKeySequence(Qt::Key_F2));
+        const auto renameTo = [this](const QString &name) {
+            whenShown<app::InputDialog>([name](app::InputDialog *dialog) {
+                dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(name);
+                dialog->accept();
+            });
+            action("rename")->trigger();
+        };
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        renameTo(QStringLiteral("taken.txt"));
+        QTRY_VERIFY(warned.contains(QStringLiteral("taken.txt")));
+        QCOMPARE(testsupport::readFile(folder + QStringLiteral("/taken.txt")), QByteArray("taken"));
+        QVERIFY(QFile::exists(folder + QStringLiteral("/old.txt")));
+
+        renameTo(QStringLiteral("new name.txt"));
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/new name.txt")));
+        QVERIFY(!QFile::exists(folder + QStringLiteral("/old.txt")));
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("new name.txt")});
+
+        whenShown<app::InputDialog>([](app::InputDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(QStringLiteral("made"));
+            dialog->accept();
+        });
+        action("newFolder")->trigger();
+        QTRY_VERIFY(QFileInfo(folder + QStringLiteral("/made")).isDir());
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("made")});
+
+        // Not inside archives (yet).
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!action("rename")->isEnabled());
+        QVERIFY(!action("newFolder")->isEnabled());
     }
 
     void archiveInsideArchiveIsBrowsed()
