@@ -9,6 +9,7 @@
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
+#include "core/ZipComment.h"
 #include "core/backends/StreamCommand.h"
 
 #include <QDateTime>
@@ -23,6 +24,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QLabel;
 class QComboBox;
 class QFileSystemModel;
 class QFileSystemWatcher;
@@ -248,6 +250,9 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // The zip comment of the archive just listed, and editing it.
+    void readComment(const core::ArchiveListing &listing);
+    void editComment();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
@@ -302,6 +307,9 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_commentAction = nullptr;
+    QLabel *m_commentMarker = nullptr;
+    std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.
 };
 
 } // namespace ceazip::app

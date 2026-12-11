@@ -134,6 +134,11 @@ browses folders and archives in one list:
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
   SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
   into volumes, and PeaZip reads them.
+- **Comments.** A zip archive's comment is marked in the status bar
+  (its text as the tip) and edited with *Archive > Comment...*: loaded
+  from or saved to a text file, and written into the archive in place, as
+  PeaZip does, unless the archive changed since it was opened. RAR
+  comments, which PeaZip edits with the non-free `rar`, are not.
 - **File tools** (menu *Tools*). *Split file...* cuts the selected file
   into volumes (`name.001`, `name.002`...) of a size chosen from the
   same presets as archive volumes, with an optional check of each volume

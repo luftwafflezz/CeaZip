@@ -8,6 +8,7 @@
 #include "ArchiveModel.h"
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
+#include "CommentDialog.h"
 #include "PasswordDialog.h"
 #include "SecureDeleteDialog.h"
 #include "SplitFileDialog.h"
@@ -49,6 +50,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QLabel>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -727,6 +729,7 @@ void MainWindow::showListing(const core::ArchiveListing &listing, const QString 
     const QFileInfo info(done.target.archive);
     m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.secret};
     m_secret = done.secret;
+    readComment(listing);
     showArchiveFolder(done.target, done.select, done.flat);
     commit(done.target, done.move);
 }
@@ -1564,6 +1567,16 @@ void MainWindow::createActions()
     m_openAction->setShortcut(QKeySequence::Open);
     connect(m_openAction, &QAction::triggered, this, &MainWindow::chooseArchive);
 
+    // setcomment, for zip archives (PeaZip's rar comments need rar).
+    m_commentAction = new QAction(tr("&Comment..."), this);
+    m_commentAction->setObjectName(QStringLiteral("comment"));
+    connect(m_commentAction, &QAction::triggered, this, &MainWindow::editComment);
+    // readcomment's LabelComment.
+    m_commentMarker = new QLabel(tr("Comment"), this);
+    m_commentMarker->setObjectName(QStringLiteral("commentMarker"));
+    m_commentMarker->setVisible(false);
+    statusBar()->addPermanentWidget(m_commentMarker);
+
     m_testAction = new QAction(QIcon::fromTheme(QStringLiteral("dialog-ok-apply")), tr("&Test"),
                                this);
     m_testAction->setObjectName(QStringLiteral("test"));
@@ -1732,6 +1745,8 @@ void MainWindow::createMenus()
     archiveMenu->addAction(m_testAction);
     archiveMenu->addAction(m_extractAction);
     archiveMenu->addAction(m_extractSelectedAction);
+    archiveMenu->addSeparator();
+    archiveMenu->addAction(m_commentAction);
 
     QMenu *toolsMenu = menuBar()->addMenu(tr("&Tools"));
     toolsMenu->addAction(m_splitAction);
@@ -1848,6 +1863,52 @@ void MainWindow::updateActions()
     m_secureDeleteAction->setEnabled(!items.isEmpty());
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
+    const bool comment = inArchive && m_zipComment && m_listed.path == location().archive;
+    m_commentAction->setEnabled(comment);
+    m_commentMarker->setVisible(comment && !m_zipComment->bytes.isEmpty());
+    m_commentMarker->setToolTip(comment ? m_zipComment->text() : QString());
+}
+
+void MainWindow::readComment(const core::ArchiveListing &listing)
+{
+    m_zipComment.reset();
+    const QString archive = m_listed.path;
+    // A zip archive on the disk: not one opened from inside another (a
+    // temporary copy), nor split into volumes.
+    const bool copy = m_openedFiles && archive.startsWith(m_openedFiles->path() + QLatin1Char('/'));
+    if (listing.type.compare(QStringLiteral("zip"), Qt::CaseInsensitive) == 0 && !copy)
+        m_zipComment = core::readZipComment(archive);
+    updateActions();
+}
+
+void MainWindow::editComment()
+{
+    if (!m_zipComment || m_listed.path != archivePath())
+        return;
+    const QString archive = m_listed.path;
+    CommentDialog dialog(QFileInfo(archive).fileName(), m_zipComment->text(), this);
+    if (dialog.exec() != QDialog::Accepted || !dialog.changed())
+        return;
+    switch (core::writeZipComment(archive, *m_zipComment, core::zipCommentBytes(dialog.comment()))) {
+    case core::CommentWrite::Written:
+    case core::CommentWrite::Unchanged:
+        break;
+    case core::CommentWrite::Changed:
+        QMessageBox::warning(this, tr("Comment"),
+                             tr("%1 changed since it was opened: open it again to edit its comment.")
+                                 .arg(QFileInfo(archive).fileName()));
+        return;
+    case core::CommentWrite::Failed:
+        QMessageBox::warning(this, tr("Comment"),
+                             tr("The comment could not be written into %1.").arg(QFileInfo(archive).fileName()));
+        return;
+    }
+    // Only the comment changed: the listing stands for the file as it is now.
+    const QFileInfo info(archive);
+    m_listed.modified = info.lastModified();
+    m_listed.size = info.size();
+    m_zipComment = core::readZipComment(archive);
+    updateActions();
 }
 
 void MainWindow::showAbout()
