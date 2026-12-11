@@ -29,23 +29,74 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
 namespace ceazip::app {
 
+namespace {
+
+// The image at the zoom, drawing only the part that shows: zoomed far in,
+// a copy at that size would take gigabytes. Zoomed out, a smaller copy is
+// kept, drawn smoothly once.
+class Canvas : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+    void show(const QImage *image, double zoom)
+    {
+        m_image = image;
+        const QSize size(std::max(1, int(image->width() * zoom / 100 + 0.5)),
+                         std::max(1, int(image->height() * zoom / 100 + 0.5)));
+        m_small = zoom < 100 ? image->scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation) : QImage();
+        setFixedSize(size);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (!m_image || m_image->isNull())
+            return;
+        QPainter painter(this);
+        const QRect exposed = event->rect();
+        if (!m_small.isNull()) {
+            painter.drawImage(exposed.topLeft(), m_small, exposed);
+            return;
+        }
+        const double sx = double(m_image->width()) / width();
+        const double sy = double(m_image->height()) / height();
+        const QRectF source(exposed.x() * sx, exposed.y() * sy, exposed.width() * sx, exposed.height() * sy);
+        painter.drawImage(QRectF(exposed), *m_image, source);
+    }
+
+private:
+    const QImage *m_image = nullptr;
+    QImage m_small;
+};
+
+} // namespace
+
 ImageViewer::ImageViewer(const QStringList &images, int current, QWidget *parent)
     : QWidget(parent, Qt::Window)
     , m_images(images)
 {
     setAttribute(Qt::WA_DeleteOnClose, false);
-    m_picture = new QLabel(this);
+    m_picture = new Canvas(this);
     m_picture->setObjectName(QStringLiteral("picture"));
-    m_picture->setAlignment(Qt::AlignCenter);
+    m_message = new QLabel(this);
+    m_message->setObjectName(QStringLiteral("message"));
+    m_message->setAlignment(Qt::AlignCenter);
+    m_message->setWordWrap(true);
+    m_message->hide();
     m_scroll = new QScrollArea(this);
     m_scroll->setWidget(m_picture);
-    m_scroll->setWidgetResizable(true);
+    m_scroll->setWidgetResizable(false);
     m_scroll->setAlignment(Qt::AlignCenter);
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setFocusPolicy(Qt::NoFocus);
@@ -54,6 +105,7 @@ ImageViewer::ImageViewer(const QStringList &images, int current, QWidget *parent
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(m_scroll);
+    layout->addWidget(m_message);
     setFocusPolicy(Qt::StrongFocus);
     resize(900, 700);
     buildMenu();
@@ -101,6 +153,8 @@ void ImageViewer::showImage(int index)
     if (m_current >= 0) {
         QImageReader reader(m_images.at(m_current));
         reader.setAutoTransform(true);
+        // Photos over Qt's usual 256 MB (some 64 megapixels) still open.
+        reader.setAllocationLimit(2048);
         m_image = reader.read();
         if (m_image.isNull())
             m_error = tr("%1 cannot be shown: %2").arg(QFileInfo(m_images.at(m_current)).fileName(), reader.errorString());
@@ -135,14 +189,13 @@ void ImageViewer::fit(Fit how)
 void ImageViewer::render()
 {
     if (m_image.isNull()) {
-        m_picture->setPixmap(QPixmap());
-        m_picture->setText(m_error);
+        m_scroll->hide();
+        m_message->setText(m_error);
+        m_message->show();
     } else {
-        m_picture->setText(QString());
-        const QSize size(std::max(1, int(m_image.width() * m_zoom / 100 + 0.5)),
-                         std::max(1, int(m_image.height() * m_zoom / 100 + 0.5)));
-        m_picture->setPixmap(QPixmap::fromImage(
-            m_image.scaled(size, Qt::IgnoreAspectRatio, m_zoom < 100 ? Qt::SmoothTransformation : Qt::FastTransformation)));
+        m_message->hide();
+        m_scroll->show();
+        static_cast<Canvas *>(m_picture)->show(&m_image, m_zoom);
     }
     updateTitle();
 }
@@ -167,7 +220,8 @@ void ImageViewer::toggleFullScreen()
 {
     // setimmersiveviewer: and fitted again, as the room changed.
     setWindowState(windowState() ^ Qt::WindowFullScreen);
-    fit(Fit::Open);
+    // A fitted image is fitted again (the viewport's resize does it); a
+    // zoom the user chose stays.
 }
 
 void ImageViewer::trashCurrent()
@@ -250,18 +304,36 @@ void ImageViewer::keyPressEvent(QKeyEvent *event)
 
 void ImageViewer::wheelEvent(QWheelEvent *event)
 {
-    // Ctrl and the wheel zoom; the wheel alone scrolls, or moves between
-    // images when the whole image is shown.
-    const int delta = event->angleDelta().y();
-    if (delta == 0) {
+    if (!wheel(event))
         QWidget::wheelEvent(event);
-        return;
+}
+
+bool ImageViewer::wheel(QWheelEvent *event)
+{
+    // Ctrl and the wheel zoom; the wheel alone scrolls an image larger than
+    // the window, or else moves between images. A notch (120) a step, for
+    // touchpads that send it in pieces.
+    const int delta = event->angleDelta().y();
+    if (delta == 0)
+        return false;
+    const bool zoom = event->modifiers() & Qt::ControlModifier;
+    const bool scrolls = m_scroll->isVisible()
+                         && (m_scroll->verticalScrollBar()->maximum() > 0 || m_scroll->horizontalScrollBar()->maximum() > 0);
+    if (!zoom && scrolls) {
+        m_wheel = 0;
+        return false;
     }
-    if (event->modifiers() & Qt::ControlModifier)
-        setZoom(delta > 0 ? zoomedIn(m_zoom) : zoomedOut(m_zoom));
-    else
-        move(delta > 0 ? Step::Previous : Step::Next);
+    m_wheel += delta;
+    while (std::abs(m_wheel) >= 120) {
+        const bool up = m_wheel > 0;
+        m_wheel -= up ? 120 : -120;
+        if (zoom)
+            setZoom(up ? zoomedIn(m_zoom) : zoomedOut(m_zoom));
+        else
+            move(up ? Step::Previous : Step::Next);
+    }
     event->accept();
+    return true;
 }
 
 void ImageViewer::mouseDoubleClickEvent(QMouseEvent *)
@@ -271,6 +343,9 @@ void ImageViewer::mouseDoubleClickEvent(QMouseEvent *)
 
 bool ImageViewer::eventFilter(QObject *watched, QEvent *event)
 {
+    // Before the scroll area, which takes Ctrl and the wheel as paging.
+    if (watched == m_scroll->viewport() && event->type() == QEvent::Wheel)
+        return wheel(static_cast<QWheelEvent *>(event));
     if (watched == m_scroll->viewport() && event->type() == QEvent::Resize && m_fit) {
         const double zoom = fitZoom(m_image.size(), m_scroll->viewport()->size(), *m_fit);
         if (zoom != m_zoom) {

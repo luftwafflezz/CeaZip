@@ -60,6 +60,7 @@ private:
     void setZoom(double zoom);
     void fit(Fit how);
     void render();
+    bool wheel(QWheelEvent *event);
     void updateTitle();
     void toggleFullScreen();
     void trashCurrent();
@@ -73,7 +74,10 @@ private:
     // Fitted (and fitted again when the window changes size), or not.
     std::optional<Fit> m_fit;
     QScrollArea *m_scroll = nullptr;
-    QLabel *m_picture = nullptr;
+    QWidget *m_picture = nullptr;
+    QLabel *m_message = nullptr;
+    // Wheel turns not yet a whole notch.
+    int m_wheel = 0;
     QMenu *m_menu = nullptr;
 };
 
