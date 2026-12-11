@@ -12,6 +12,7 @@
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
 #include "SecureDeleteDialog.h"
+#include "WebSearchDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
@@ -1467,6 +1468,21 @@ void MainWindow::openPasswordManager()
         m_savedPasswords = *entries;
 }
 
+void MainWindow::webSearch()
+{
+    // websearch_sel(): the current item's name.
+    const QModelIndex current = m_view->currentIndex();
+    const QString name = current.isValid() ? current.siblingAtColumn(0).data().toString() : QString();
+    WebSearchDialog dialog(QFileInfo(name).fileName(), m_webEngines, m_webSeveral, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_webEngines = dialog.engines();
+    m_webSeveral = dialog.several();
+    const QList<QUrl> urls = dialog.urls();
+    for (const QUrl &url : urls)
+        QDesktopServices::openUrl(url);
+}
+
 void MainWindow::secureDelete()
 {
     const QStringList items = selectedDiskItems();
@@ -1673,6 +1689,12 @@ void MainWindow::createActions()
     m_refreshAction->setShortcut(QKeySequence::Refresh);
     connect(m_refreshAction, &QAction::triggered, this, &MainWindow::refresh);
 
+    // unitweb.
+    m_webSearchAction = new QAction(tr("Search the &web..."), this);
+    m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
+    m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
+    connect(m_webSearchAction, &QAction::triggered, this, &MainWindow::webSearch);
+
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
     m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
@@ -1777,6 +1799,8 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_secureDeleteAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_passwordManagerAction);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_webSearchAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);

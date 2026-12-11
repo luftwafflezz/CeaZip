@@ -251,6 +251,7 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    void webSearch();
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
@@ -310,6 +311,9 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_webSearchAction = nullptr;
+    QList<int> m_webEngines; // Web search choices, as last made.
+    bool m_webSeveral = false;
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.

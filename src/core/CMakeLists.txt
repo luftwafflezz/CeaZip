@@ -46,6 +46,8 @@ add_library(ceazip_core STATIC
     Secret.cpp
     ZipComment.h
     ZipComment.cpp
+    WebSearch.h
+    WebSearch.cpp
     backends/ArchiveListing.h
     backends/SevenZipCommand.h
     backends/SevenZipCommand.cpp

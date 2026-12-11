@@ -6,6 +6,7 @@
 #include "app/CommentDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
+#include "app/WebSearchDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
@@ -17,6 +18,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -533,6 +535,35 @@ private slots:
         QTRY_COMPARE(m_window->location(), archiveLocation(apk));
         QTRY_VERIFY(!m_window->isReading());
         QVERIFY(!action("comment")->isEnabled());
+    }
+
+    // Tools > Search the web... (unitweb): for the current item's name.
+    void webSearchForTheCurrentItem()
+    {
+        UrlRecorder web;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &web, "open");
+        m_window->navigate(diskLocation(m_home));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("notes.txt")));
+        QString query;
+        whenShown<app::WebSearchDialog>([&query](app::WebSearchDialog *dialog) {
+            query = dialog->findChild<QLineEdit *>(QStringLiteral("query"))->text();
+            dialog->findChild<QCheckBox *>(QStringLiteral("engine4"))->click();
+            dialog->accept();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(web.urls, QList<QUrl>{QUrl(QStringLiteral("https://duckduckgo.com/?q=notes.txt&ia=web"))});
+        QCOMPARE(query, QStringLiteral("notes.txt"));
+        // The engine chosen last is chosen next time.
+        QList<int> engines;
+        whenShown<app::WebSearchDialog>([&engines](app::WebSearchDialog *dialog) {
+            engines = dialog->engines();
+            dialog->reject();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(engines, QList<int>{4});
+        QCOMPARE(web.urls.size(), 1);
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
     }
 
     void archiveInsideArchiveIsBrowsed()

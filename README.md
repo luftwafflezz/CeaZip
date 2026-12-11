@@ -140,6 +140,10 @@ browses folders and archives in one list:
   volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
   SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
   into volumes, and PeaZip reads them.
+- **Web search** (*Tools > Search the web...*), as PeaZip's: the
+  current item's name, or any text, searched with one or several of
+  PeaZip's 18 engines (Google first) in the desktop's browser. Nothing is
+  sent until you press OK.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
