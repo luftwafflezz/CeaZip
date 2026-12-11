@@ -28,6 +28,8 @@ add_library(ceazip_app STATIC
     ImageResizeDialog.cpp
     ImageTools.h
     ImageTools.cpp
+    Theme.h
+    Theme.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h

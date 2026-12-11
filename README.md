@@ -180,6 +180,11 @@ browses folders and archives in one list:
   and End go to the first and last; + and − zoom by steps, 1 to 5 to
   100%–500%, 0 fits; Enter or F11 goes full screen; Delete moves the
   image to the trash, after asking. More in its right-click menu.
+- **Appearance.** *Options > Theme* follows the desktop's colours, or
+  uses CeaZip's own light or dark ones whatever the desktop's (drawn with
+  Qt's Fusion style). The menu *View* shows or hides the toolbar, the
+  address bar, the side panel (F9) and the status bar. The window opens
+  again where and as large as it was closed.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
