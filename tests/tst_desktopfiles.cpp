@@ -8,7 +8,10 @@
 
 #include <QApplication>
 #include <QFile>
+#include <QDir>
 #include <QIcon>
+#include <QMimeDatabase>
+#include <QTemporaryDir>
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
@@ -46,6 +49,17 @@ class TestDesktopFiles : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase()
+    {
+        // CeaZip's MIME file installed as in a data folder, before the
+        // system's.
+        QVERIFY(m_xdg.isValid());
+        QVERIFY(QDir().mkpath(m_xdg.filePath(QStringLiteral("mime/packages"))));
+        QVERIFY(QFile::copy(kData + QStringLiteral("ceazip-mime.xml"),
+                            m_xdg.filePath(QStringLiteral("mime/packages/ceazip.xml"))));
+        qputenv("XDG_DATA_DIRS", QFile::encodeName(m_xdg.path()) + ":/usr/local/share:/usr/share");
+    }
+
     void desktopEntry()
     {
         QFile file(dataFile(QStringLiteral(".desktop")));
@@ -57,7 +71,48 @@ private slots:
         for (const char *type : {"application/zip", "application/x-7z-compressed", "application/x-compressed-tar",
                                  "application/vnd.rar", "application/x-pea"})
             QVERIFY2(text.contains(QLatin1String(type) + QLatin1Char(';')), type);
+        // Not a file manager: folders keep opening in the desktop's own.
+        QVERIFY(!text.contains(QStringLiteral("inode/directory")));
         validate(QStringLiteral("desktop-file-validate"), {file.fileName()});
+    }
+
+    // Every type listed is one shared-mime-info (or CeaZip's file) knows:
+    // an unknown name associates nothing.
+    void knownMimeTypes()
+    {
+        QFile file(dataFile(QStringLiteral(".desktop")));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(file.readAll());
+        const qsizetype start = text.indexOf(QStringLiteral("\nMimeType=")) + 10;
+        const QStringList types =
+            text.mid(start, text.indexOf(QLatin1Char('\n'), start) - start).split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        QVERIFY(types.size() > 30);
+        QFile known(QStringLiteral("/usr/share/mime/types"));
+        if (!known.open(QIODevice::ReadOnly))
+            QSKIP("shared-mime-info is not installed");
+        QStringList all = QString::fromUtf8(known.readAll()).split(QLatin1Char('\n'));
+        QFile aliases(QStringLiteral("/usr/share/mime/aliases"));
+        if (aliases.open(QIODevice::ReadOnly)) {
+            const QStringList lines = QString::fromUtf8(aliases.readAll()).split(QLatin1Char('\n'));
+            for (const QString &line : lines)
+                all << line.section(QLatin1Char(' '), 0, 0);
+        }
+        all << QStringLiteral("application/x-pea");
+        for (const QString &type : types)
+            QVERIFY2(all.contains(type), qPrintable(type));
+        // The formats CeaZip opens that were missing.
+        for (const char *type : {"application/x-ms-wim", "application/x-zpaq", "application/vnd.squashfs",
+                                 "application/x-lz4", "application/x-brotli"})
+            QVERIFY2(types.contains(QLatin1String(type)), type);
+    }
+
+    // The metainfo's release is CMake's version.
+    void metainfoVersion()
+    {
+        QFile file(dataFile(QStringLiteral(".metainfo.xml")));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(QString::fromUtf8(file.readAll())
+                    .contains(QStringLiteral("<release version=\"%1\"").arg(core::versionString())));
     }
 
     void metainfo()
@@ -73,14 +128,19 @@ private slots:
                                                    QStringLiteral("--pedantic"), path});
     }
 
-    // The .pea type, which shared-mime-info does not know.
+    // The .pea type, which shared-mime-info does not know: by name, and by
+    // content only when it is a PEA header.
     void peaMimeType()
     {
-        QFile file(kData + QStringLiteral("ceazip-mime.xml"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const QString text = QString::fromUtf8(file.readAll());
-        QVERIFY(text.contains(QStringLiteral("<mime-type type=\"application/x-pea\">")));
-        QVERIFY(text.contains(QStringLiteral("<glob pattern=\"*.pea\"/>")));
+        // initTestCase put the data folder first: Qt reads its XML.
+        const QMimeDatabase db;
+        QCOMPARE(db.mimeTypeForFile(QStringLiteral("a.pea"), QMimeDatabase::MatchExtension).name(),
+                 QStringLiteral("application/x-pea"));
+        QByteArray header("\xea\x01\x05\x02\x00\x01\x30\x01\x01\x00\x00\x00POD\x00", 16);
+        QCOMPARE(db.mimeTypeForData(header).name(), QStringLiteral("application/x-pea"));
+        // Two bytes that happen to fit are not enough.
+        header.replace(12, 3, "xyz");
+        QVERIFY(db.mimeTypeForData(header).name() != QStringLiteral("application/x-pea"));
     }
 
     // The icon: in every size the theme folders get, and the window's.
@@ -99,6 +159,9 @@ private slots:
         QVERIFY(!icon.isNull());
         QCOMPARE(icon.pixmap(QSize(48, 48)).size(), QSize(48, 48));
     }
+
+private:
+    QTemporaryDir m_xdg;
 };
 
 QTEST_MAIN(TestDesktopFiles)

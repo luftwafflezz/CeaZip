@@ -20,7 +20,7 @@ optdepends=('zstd: Zstandard files'
             'upx: UPX-packed programs'
             'zpaq: ZPAQ archives (AUR)'
             'qt6-imageformats: the image tools on TIFF images')
-provides=("$_pkgname")
+provides=("$_pkgname=$pkgver")
 conflicts=("$_pkgname")
 source=("$_pkgname::git+$url.git")
 sha256sums=('SKIP')
@@ -28,7 +28,8 @@ sha256sums=('SKIP')
 pkgver() {
   cd "$_pkgname"
   local version
-  version=$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -n1)
+  version=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9.]\+\)[[:space:]]*$/\1/p' CMakeLists.txt | head -n1)
+  [[ $version ]] || return 1
   printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
 }
 

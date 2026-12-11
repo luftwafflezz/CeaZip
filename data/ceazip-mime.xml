@@ -5,11 +5,14 @@
   <mime-type type="application/x-pea">
     <comment>PEA archive</comment>
     <generic-icon name="package-x-generic"/>
-    <!-- pea_archive_hdr: 0xEA, then the format version and revision, the
-         volume check algorithm and a zero byte. -->
+    <!-- pea_archive_hdr: 0xEA, the format version and revision, the
+         volume check algorithm and a zero byte; then, in the stream
+         header, "POD". -->
     <magic priority="40">
       <match type="byte" value="0xea" offset="0">
-        <match type="byte" value="0x00" offset="4"/>
+        <match type="byte" value="0x00" offset="4">
+          <match type="string" value="POD" offset="12"/>
+        </match>
       </match>
     </magic>
     <glob pattern="*.pea"/>
