@@ -24,6 +24,7 @@
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
+#include <QTimer>
 
 #include <optional>
 
@@ -44,9 +45,57 @@ std::optional<Original> &original()
     return saved;
 }
 
+// The theme applied, and its palette.
+std::optional<core::Theme> &applied()
+{
+    static std::optional<core::Theme> theme;
+    return theme;
+}
+
+QPalette paletteFor(core::Theme theme);
+
+// Some desktops set their own palette again later (Plasma, when its colour
+// scheme changes): the chosen theme's is put back.
+class PaletteGuard : public QObject
+{
+public:
+    using QObject::QObject;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange && applied()
+            && !m_pending) {
+            m_pending = true;
+            QTimer::singleShot(0, this, [this]() {
+                m_pending = false;
+                if (applied()) {
+                    const QPalette ours = paletteFor(*applied());
+                    if (QApplication::palette() != ours)
+                        QApplication::setPalette(ours);
+                }
+            });
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    bool m_pending = false;
+};
+
+void guardPalette()
+{
+    static PaletteGuard *guard = nullptr;
+    if (!guard) {
+        guard = new PaletteGuard(qApp);
+        qApp->installEventFilter(guard);
+    }
+}
+
 QPalette darkPalette()
 {
-    QPalette p;
+    // Every role set: nothing comes over from the palette before.
+    QPalette p(Qt::black);
     const QColor window(45, 45, 48);
     const QColor base(30, 30, 32);
     const QColor text(230, 230, 230);
@@ -67,8 +116,12 @@ QPalette darkPalette()
     p.setColor(QPalette::Mid, QColor(38, 38, 40));
     p.setColor(QPalette::Dark, QColor(20, 20, 22));
     p.setColor(QPalette::Shadow, Qt::black);
-    p.setColor(QPalette::Highlight, QColor(42, 130, 218));
+    // White on it: 5:1.
+    p.setColor(QPalette::Highlight, QColor(38, 110, 190));
     p.setColor(QPalette::HighlightedText, Qt::white);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    p.setColor(QPalette::Accent, QColor(38, 110, 190));
+#endif
     p.setColor(QPalette::Link, QColor(100, 170, 255));
     p.setColor(QPalette::LinkVisited, QColor(170, 130, 255));
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
@@ -79,7 +132,7 @@ QPalette darkPalette()
 
 QPalette lightPalette()
 {
-    QPalette p;
+    QPalette p(Qt::black);
     const QColor window(239, 239, 239);
     const QColor text(20, 20, 20);
     const QColor disabled(150, 150, 150);
@@ -99,13 +152,21 @@ QPalette lightPalette()
     p.setColor(QPalette::Mid, QColor(160, 160, 160));
     p.setColor(QPalette::Dark, QColor(120, 120, 120));
     p.setColor(QPalette::Shadow, QColor(60, 60, 60));
-    p.setColor(QPalette::Highlight, QColor(48, 140, 198));
+    p.setColor(QPalette::Highlight, QColor(30, 110, 170));
     p.setColor(QPalette::HighlightedText, Qt::white);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    p.setColor(QPalette::Accent, QColor(30, 110, 170));
+#endif
     p.setColor(QPalette::Link, QColor(0, 90, 200));
     p.setColor(QPalette::LinkVisited, QColor(110, 50, 170));
     for (QPalette::ColorRole role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(QPalette::Disabled, role, disabled);
     return p;
+}
+
+QPalette paletteFor(core::Theme theme)
+{
+    return theme == core::Theme::Dark ? darkPalette() : lightPalette();
 }
 
 } // namespace
@@ -115,6 +176,7 @@ void applyTheme(core::Theme theme)
     if (theme == core::Theme::System) {
         // Back to what the application had when a theme was first applied;
         // nothing to undo when none was.
+        applied().reset();
         if (original()) {
             if (QApplication::style()->name() != original()->style)
                 QApplication::setStyle(QStyleFactory::create(original()->style));
@@ -135,7 +197,9 @@ void applyTheme(core::Theme theme)
 #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
     QGuiApplication::styleHints()->setColorScheme(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 #endif
-    QApplication::setPalette(dark ? darkPalette() : lightPalette());
+    applied() = theme;
+    guardPalette();
+    QApplication::setPalette(paletteFor(theme));
 }
 
 } // namespace ceazip::app

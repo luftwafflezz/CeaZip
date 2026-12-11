@@ -148,6 +148,8 @@ private:
     void createViewMenu(QMenu *menu);
     void createThemeMenu(QMenu *menu);
     void applyLayout();
+    // A message in the status bar that shows it while there, hidden or not.
+    void warn(const QString &message);
     QWidget *createNavigationBar();
     // The side panel: a selector (bookmarks and history join it later) over
     // a folder tree of the disk.
@@ -298,6 +300,7 @@ private:
     QAction *m_showNavigationBarAction = nullptr;
     QAction *m_showSidePanelAction = nullptr;
     QAction *m_showStatusBarAction = nullptr;
+    QString m_warning;
     QStackedWidget *m_sidePages = nullptr;
     QTreeWidget *m_bookmarkList = nullptr;
     QTreeWidget *m_historyList = nullptr;

@@ -6,11 +6,13 @@
 #include "app/MainWindow.h"
 #include "app/Theme.h"
 #include "core/Settings.h"
+#include "core/backends/SevenZipCommand.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QLineEdit>
 #include <QPalette>
 #include <QSplitter>
 #include <QStatusBar>
@@ -64,9 +66,11 @@ private slots:
             }
             window.findChild<QAction *>(QStringLiteral("showToolBar"))->trigger();
             window.findChild<QAction *>(QStringLiteral("showSidePanel"))->trigger();
+            window.findChild<QAction *>(QStringLiteral("showStatusBar"))->trigger();
             QVERIFY(!toolBar->isVisible());
             QVERIFY(!side->isVisible());
             QVERIFY(navigation->isVisible());
+            QVERIFY(!window.statusBar()->isVisible());
             QVERIFY(!m_settings->layout().toolBar);
             QVERIFY(!m_settings->layout().sidePanel);
         }
@@ -76,7 +80,91 @@ private slots:
         QVERIFY(!window.findChild<QToolBar *>(QStringLiteral("archiveToolBar"))->isVisible());
         QVERIFY(!window.findChild<QWidget *>(QStringLiteral("sidePanel"))->isVisible());
         QVERIFY(!window.findChild<QAction *>(QStringLiteral("showSidePanel"))->isChecked());
-        QVERIFY(window.statusBar()->isVisible());
+        QVERIFY(!window.statusBar()->isVisible());
+        QVERIFY(window.findChild<QWidget *>(QStringLiteral("navigationBar"))->isVisible());
+        // And the address bar, hidden and back.
+        window.findChild<QAction *>(QStringLiteral("showNavigationBar"))->trigger();
+        QVERIFY(!window.findChild<QWidget *>(QStringLiteral("navigationBar"))->isVisible());
+        QVERIFY(!m_settings->layout().navigationBar);
+    }
+
+    // A hidden status bar still shows what must not go unseen: an error,
+    // and that filters are on.
+    void hiddenStatusBarStillWarns()
+    {
+        core::Layout layout;
+        layout.statusBar = false;
+        m_settings->setLayout(layout);
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(!window.statusBar()->isVisible());
+        auto *address = window.findChild<QLineEdit *>(QStringLiteral("addressBar"));
+        address->setText(m_home.filePath(QStringLiteral("missing")));
+        emit address->returnPressed();
+        QTRY_VERIFY(window.statusBar()->isVisible());
+        QVERIFY(!window.statusBar()->currentMessage().isEmpty());
+        // Gone with the message.
+        window.statusBar()->showMessage(QStringLiteral("something else"));
+        QTRY_VERIFY(!window.statusBar()->isVisible());
+
+        core::Filters filters;
+        filters.enabled = true;
+        filters.exclude = {QStringLiteral("*.tmp")};
+        m_settings->setFilters(filters);
+        app::MainWindow filtered(*m_settings);
+        filtered.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&filtered));
+        QVERIFY(filtered.statusBar()->isVisible());
+    }
+
+    // Ctrl+L with the address bar hidden shows it.
+    void addressKeyShowsTheBar()
+    {
+        core::Layout layout;
+        layout.navigationBar = false;
+        m_settings->setLayout(layout);
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClick(&window, Qt::Key_L, Qt::ControlModifier);
+        QVERIFY(window.findChild<QWidget *>(QStringLiteral("navigationBar"))->isVisible());
+        QVERIFY(window.findChild<QWidget *>(QStringLiteral("addressBar"))->hasFocus());
+        QVERIFY(m_settings->layout().navigationBar);
+    }
+
+    // A desktop that sets its own palette later (Plasma, on a colour
+    // scheme change) does not undo the chosen theme.
+    void themeSurvivesThePlatform()
+    {
+        app::applyTheme(core::Theme::Dark);
+        QPalette desktop;
+        desktop.setColor(QPalette::Window, QColor(250, 250, 250));
+        QApplication::setPalette(desktop);
+        QTRY_VERIFY(qApp->palette().color(QPalette::Window).lightness() < 100);
+        // Once put back, it stays: no palette changes after.
+        struct Counter : QObject
+        {
+            int changes = 0;
+            bool eventFilter(QObject *, QEvent *event) override
+            {
+                if (event->type() == QEvent::ApplicationPaletteChange)
+                    ++changes;
+                return false;
+            }
+        } counter;
+        QTest::qWait(50);
+        qApp->installEventFilter(&counter);
+        QTest::qWait(200);
+        qApp->removeEventFilter(&counter);
+        QCOMPARE(counter.changes, 0);
+        app::applyTheme(core::Theme::System);
+        // Back to System, the desktop's own palette goes through.
+        QApplication::setPalette(desktop);
+        QCoreApplication::processEvents();
+        QCOMPARE(qApp->palette().color(QPalette::Window), QColor(250, 250, 250));
     }
 
     // Options > Theme: dark or light whatever the desktop's, and kept.
@@ -93,6 +181,7 @@ private slots:
             QVERIFY(qApp->palette().color(QPalette::Window).lightness() < 100);
             QVERIFY(qApp->palette().color(QPalette::WindowText).lightness() > 155);
             QCOMPARE(m_settings->theme(), core::Theme::Dark);
+            QCOMPARE(qApp->style()->name(), QStringLiteral("fusion"));
             light->trigger();
             QVERIFY(qApp->palette().color(QPalette::Window).lightness() > 155);
             QCOMPARE(m_settings->theme(), core::Theme::Light);

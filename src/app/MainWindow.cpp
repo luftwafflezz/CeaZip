@@ -214,6 +214,12 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({220, 740});
     setCentralWidget(splitter);
+    connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString &message) {
+        if (!m_warning.isEmpty() && message != m_warning) {
+            m_warning.clear();
+            applyLayout();
+        }
+    });
     applyLayout();
     if (m_settings.theme() != core::Theme::System)
         applyTheme(m_settings.theme());
@@ -234,6 +240,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
     auto *addressKey = new QShortcut(QKeySequence(tr("Ctrl+L")), this);
     connect(addressKey, &QShortcut::activated, this, [this]() {
+        // Shown first when hidden, as typing into it blind is no use.
+        if (!m_showNavigationBarAction->isChecked())
+            m_showNavigationBarAction->setChecked(true);
         m_address->setFocus();
         m_address->selectAll();
     });
@@ -436,7 +445,7 @@ void MainWindow::refuse(const QString &message, Move move, bool dropTarget)
         m_history.dropBackTarget();
     else if (dropTarget && move == Move::Forward)
         m_history.dropForwardTarget();
-    statusBar()->showMessage(message);
+    warn(message);
     // A click in the folder tree may have moved its highlight.
     syncTree();
     m_address->setText(core::addressText(location()));
@@ -777,7 +786,10 @@ void MainWindow::showListingStatus(const core::ArchiveListing &listing)
     const QStringList problems = listing.errors + listing.warnings;
     if (!problems.isEmpty())
         status += QStringLiteral(" (") + problems.join(QStringLiteral("; ")) + QLatin1Char(')');
-    statusBar()->showMessage(status);
+    if (problems.isEmpty())
+        statusBar()->showMessage(status);
+    else
+        warn(status);
 }
 
 void MainWindow::testArchive()
@@ -1564,6 +1576,7 @@ void MainWindow::editFilters()
     m_settings.setFilters(dialog.filters());
     m_settings.sync();
     m_filtersMarker->setVisible(dialog.filters().active());
+    applyLayout();
 }
 
 void MainWindow::webSearch()
@@ -2076,6 +2089,13 @@ void MainWindow::createViewMenu(QMenu *menu)
     m_showStatusBarAction = add(tr("Status &bar"), "showStatusBar", layout.statusBar);
 }
 
+void MainWindow::warn(const QString &message)
+{
+    m_warning = message;
+    statusBar()->showMessage(message);
+    applyLayout();
+}
+
 void MainWindow::applyLayout()
 {
     if (m_toolBar)
@@ -2084,7 +2104,10 @@ void MainWindow::applyLayout()
         m_navigationBar->setVisible(m_showNavigationBarAction->isChecked());
     if (m_sidePanel)
         m_sidePanel->setVisible(m_showSidePanelAction->isChecked());
-    statusBar()->setVisible(m_showStatusBarAction->isChecked());
+    // Hidden, the status bar still shows an error, or that filters are on,
+    // while there is one.
+    statusBar()->setVisible(m_showStatusBarAction->isChecked() || !m_warning.isEmpty()
+                            || m_settings.filters().active());
 }
 
 void MainWindow::createThemeMenu(QMenu *menu)
