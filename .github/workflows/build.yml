@@ -19,7 +19,7 @@ env:
   # uses. Both are in the cache key, so changing either rebuilds it.
   BOTAN_COMMIT: 01af88c039fcfaedc418b1af4d6d3a139674e591
   # Space-separated: cache keys cannot hold commas.
-  BOTAN_MODULES: md4 md5 rmd160 crc24 sha1 sha2_32 sha2_64 sha3 whirlpool blake2 blake2s aes twofish serpent ctr cmac hmac pbkdf2 scrypt
+  BOTAN_MODULES: md4 md5 rmd160 crc24 sha1 sha2_32 sha2_64 sha3 whirlpool blake2 blake2s aes twofish serpent ctr cmac hmac pbkdf2 scrypt eax
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
