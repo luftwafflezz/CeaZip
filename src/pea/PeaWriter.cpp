@@ -29,6 +29,7 @@
 #include <QSysInfo>
 #include <QtEndian>
 
+#include <dirent.h>
 #include <zlib.h>
 
 #include <memory>
@@ -299,7 +300,7 @@ private:
         for (const QString &given : m_options.inputs) {
             const QFileInfo info(given);
             const QString path = QDir::cleanPath(info.absoluteFilePath());
-            if (info.isDir() && !info.isSymLink())
+            if (info.isDir() && !info.isSymLink() && listable(info))
                 addFolder(path, &inputs);
             else if (info.isFile() && info.isReadable())
                 inputs << Input{path, false, info.size()};
@@ -309,16 +310,38 @@ private:
         return inputs;
     }
 
+    // A folder that cannot be listed would be stored empty, as if that
+    // were all it held: it is skipped instead.
+    static bool listable(const QFileInfo &folder) { return folder.isReadable() && folder.isExecutable(); }
+
+    // Names in folder that Qt cannot give back as they are (not UTF-8):
+    // Qt's listing leaves them out, so they are found here to be reported.
+    static QStringList undecodableNames(const QString &folder)
+    {
+        QStringList names;
+        DIR *dir = ::opendir(QFile::encodeName(folder).constData());
+        if (!dir)
+            return names;
+        while (const dirent *entry = ::readdir(dir)) {
+            const QByteArray raw(entry->d_name);
+            if (raw != "." && raw != ".." && QFile::encodeName(QFile::decodeName(raw)) != raw)
+                names << folder + QLatin1Char('/') + QFile::decodeName(raw);
+        }
+        ::closedir(dir);
+        return names;
+    }
+
     void addFolder(const QString &path, QList<Input> *inputs)
     {
         inputs->append(Input{path + QLatin1Char('/'), true, 0});
+        m_result->skipped << undecodableNames(path);
         const QFileInfoList entries =
             QDir(path).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
                                      QDir::Name);
         for (const QFileInfo &entry : entries) {
             // Links to folders are not followed (they may loop); devices,
             // pipes and sockets are not files to store.
-            if (entry.isDir() && !entry.isSymLink())
+            if (entry.isDir() && !entry.isSymLink() && listable(entry))
                 addFolder(entry.absoluteFilePath(), inputs);
             else if (entry.isFile() && entry.isReadable())
                 inputs->append(Input{entry.absoluteFilePath(), false, entry.size()});

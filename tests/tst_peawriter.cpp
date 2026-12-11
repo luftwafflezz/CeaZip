@@ -16,6 +16,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 using namespace ceazip::pea;
 
 namespace {
@@ -303,6 +306,54 @@ private slots:
         QVERIFY(!none.ok());
         QVERIFY(none.volumes.isEmpty());
         QVERIFY(!QFileInfo::exists(write.archive + QStringLiteral(".pea")));
+    }
+
+    void unreadableFolderIsSkipped()
+    {
+        // Not stored as an empty folder as if that were all it held.
+        const QString root = path(QStringLiteral("locked-in"));
+        writeFile(root + QStringLiteral("/locked/secret.txt"), "s\n");
+        writeFile(root + QStringLiteral("/open.txt"), "o\n");
+        QVERIFY(QFile::setPermissions(root + QStringLiteral("/locked"), QFileDevice::Permissions()));
+        const bool readable = QDir(root + QStringLiteral("/locked")).entryList(QDir::Files).size() == 1;
+        if (readable) {
+            QFile::setPermissions(root + QStringLiteral("/locked"), QFileDevice::Permissions(0x7700));
+            QSKIP("running as a user who reads anything");
+        }
+        PeaWriteOptions write = options(QStringLiteral("locked"));
+        write.inputs = {root};
+        const PeaWriteResult result = writePea(write);
+        QFile::setPermissions(root + QStringLiteral("/locked"), QFileDevice::Permissions(0x7700));
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.skipped, QStringList{QDir::cleanPath(root + QStringLiteral("/locked"))});
+        PeaOptions list;
+        const PeaResult read = readPea(result.volumes.first(), list);
+        QStringList stored;
+        for (const PeaEntry &entry : read.entries)
+            stored << entry.path;
+        QCOMPARE(stored, (QStringList{"locked-in", "locked-in/open.txt"}));
+    }
+
+    void undecodableNamesAreSkipped()
+    {
+        // Names that are not UTF-8 cannot be stored by name: reported,
+        // not silently left out.
+        const QString root = path(QStringLiteral("odd-names"));
+        writeFile(root + QStringLiteral("/good.txt"), "g\n");
+        const QByteArray bad = QFile::encodeName(root) + "/bad\xff.txt";
+        const int fd = ::open(bad.constData(), O_CREAT | O_WRONLY, 0644);
+        if (fd < 0)
+            QSKIP("the file system takes only UTF-8 names");
+        ::close(fd);
+        PeaWriteOptions write = options(QStringLiteral("odd"));
+        write.inputs = {root};
+        const PeaWriteResult result = writePea(write);
+        ::unlink(bad.constData());
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.skipped.size(), 1);
+        QVERIFY2(result.skipped.first().startsWith(QDir::cleanPath(root) + QStringLiteral("/bad")),
+                 qPrintable(result.skipped.first()));
+        QCOMPARE(result.objects, 2);
     }
 
     void stopLeavesNothing()
