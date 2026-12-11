@@ -13,6 +13,9 @@
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
 #include "InputDialog.h"
+#include "ImageCropDialog.h"
+#include "ImageResizeDialog.h"
+#include "ImageTools.h"
 #include "SecureDeleteDialog.h"
 #include "SelectDialog.h"
 #include "WebSearchDialog.h"
@@ -54,6 +57,8 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QLabel>
+#include <QProgressDialog>
+#include <QImageReader>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -1574,6 +1579,92 @@ void MainWindow::webSearch()
         QDesktopServices::openUrl(url);
 }
 
+QStringList MainWindow::selectedImages() const
+{
+    QStringList images;
+    const QStringList items = selectedDiskItems();
+    for (const QString &item : items) {
+        if (isEditableImage(item) && QFileInfo(item).isFile())
+            images << item;
+    }
+    return images;
+}
+
+void MainWindow::resizeImages()
+{
+    const QStringList images = selectedImages();
+    if (images.isEmpty())
+        return;
+    // do_resize: the first image's size, for the aspect ratio.
+    ImageResizeDialog dialog(imageSize(images.first()), m_lastResize, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_lastResize = dialog.job();
+    transformImages(tr("Resize and convert"), m_lastResize);
+}
+
+void MainWindow::cropImages()
+{
+    if (selectedImages().isEmpty())
+        return;
+    ImageCropDialog dialog(m_lastCrop, m_lastCropPercent, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_lastCrop = dialog.crop();
+    m_lastCropPercent = dialog.percent();
+    ImageJob job;
+    job.crop = m_lastCrop;
+    job.cropPercent = m_lastCropPercent;
+    transformImages(tr("Crop"), job);
+}
+
+void MainWindow::transformImages(const QString &what, ImageJob job)
+{
+    const QStringList images = selectedImages();
+    if (images.isEmpty())
+        return;
+    QStringList names;
+    for (const QString &image : images)
+        names << QFileInfo(image).fileName();
+    const QString shown = names.size() > 5 ? names.mid(0, 5).join(QLatin1Char('\n')) + QStringLiteral("\n...")
+                                           : names.join(QLatin1Char('\n'));
+    // As PeaZip: replace the originals (Yes), or write new files beside
+    // them (No). Converting always writes new files.
+    if (job.format == ImageFormat::Keep) {
+        const auto answer = QMessageBox::question(
+            this, what,
+            tr("%1: %n image(s). Replace the originals? (No writes new files beside them.) Their metadata (EXIF: "
+               "date taken, place, camera) is not kept, and JPEG images lose a little quality.\n\n%2",
+               nullptr, int(images.size()))
+                .arg(what, shown),
+            QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
+        if (answer == QMessageBox::Cancel)
+            return;
+        job.replace = answer == QMessageBox::Yes;
+    }
+    QProgressDialog progress(what, tr("Stop"), 0, int(images.size()), this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(500);
+    QStringList errors;
+    for (int i = 0; i < images.size(); ++i) {
+        if (progress.wasCanceled())
+            break;
+        progress.setLabelText(tr("%1 (%2 of %3): %4").arg(what).arg(i + 1).arg(images.size()).arg(names.at(i)));
+        progress.setValue(i);
+        QString error;
+        if (runImageJob(images.at(i), job, &error).isEmpty())
+            errors << error;
+    }
+    progress.setValue(int(images.size()));
+    if (!errors.isEmpty()) {
+        // The first ten, and how many more.
+        QStringList shownErrors = errors.mid(0, 10);
+        if (errors.size() > 10)
+            shownErrors << tr("... and %n more.", nullptr, int(errors.size() - 10));
+        QMessageBox::warning(this, what, shownErrors.join(QLatin1Char('\n')));
+    }
+}
+
 void MainWindow::secureDelete()
 {
     const QStringList items = selectedDiskItems();
@@ -1908,6 +1999,36 @@ void MainWindow::createActions()
     m_newFolderAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     connect(m_newFolderAction, &QAction::triggered, this, &MainWindow::newFolder);
 
+    // PeaZip's image tools (frombrowser_imgrotate, do_resize, crop).
+    const auto imageAction = [this](const QString &text, const char *name) {
+        auto *created = new QAction(text, this);
+        created->setObjectName(QLatin1String(name));
+        return created;
+    };
+    m_rotateLeftAction = imageAction(tr("Rotate &left"), "rotateLeft");
+    m_rotateRightAction = imageAction(tr("Rotate &right"), "rotateRight");
+    m_rotateHalfAction = imageAction(tr("Rotate &180°"), "rotateHalf");
+    m_flipAction = imageAction(tr("&Flip (upside down)"), "flip");
+    m_mirrorAction = imageAction(tr("&Mirror (left to right)"), "mirror");
+    m_resizeImagesAction = imageAction(tr("Resize and &convert..."), "resizeImages");
+    m_cropImagesAction = imageAction(tr("&Crop..."), "cropImages");
+    const QList<std::pair<QAction *, Turn>> turns = {{m_rotateLeftAction, Turn::Left},
+                                                     {m_rotateRightAction, Turn::Right},
+                                                     {m_rotateHalfAction, Turn::Half},
+                                                     {m_flipAction, Turn::Flip},
+                                                     {m_mirrorAction, Turn::Mirror}};
+    for (const auto &entry : turns) {
+        QAction *turnAction = entry.first;
+        const Turn turn = entry.second;
+        connect(turnAction, &QAction::triggered, this, [this, turn, turnAction]() {
+            ImageJob job;
+            job.turn = turn;
+            transformImages(turnAction->text().remove(QLatin1Char('&')), job);
+        });
+    }
+    connect(m_resizeImagesAction, &QAction::triggered, this, &MainWindow::resizeImages);
+    connect(m_cropImagesAction, &QAction::triggered, this, &MainWindow::cropImages);
+
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
     m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
@@ -2022,6 +2143,15 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_passwordManagerAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_webSearchAction);
+    QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));
+    imagesMenu->addAction(m_rotateLeftAction);
+    imagesMenu->addAction(m_rotateRightAction);
+    imagesMenu->addAction(m_rotateHalfAction);
+    imagesMenu->addAction(m_flipAction);
+    imagesMenu->addAction(m_mirrorAction);
+    imagesMenu->addSeparator();
+    imagesMenu->addAction(m_resizeImagesAction);
+    imagesMenu->addAction(m_cropImagesAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
@@ -2130,6 +2260,12 @@ void MainWindow::updateActions()
     m_secureDeleteAction->setEnabled(!items.isEmpty());
     m_renameAction->setEnabled(items.size() == 1);
     m_newFolderAction->setEnabled(!inArchive && m_view->model() == m_diskModel);
+    const bool images = std::any_of(items.cbegin(), items.cend(), [](const QString &item) {
+        return isEditableImage(item) && QFileInfo(item).isFile();
+    });
+    for (QAction *imageAction : {m_rotateLeftAction, m_rotateRightAction, m_rotateHalfAction, m_flipAction,
+                                 m_mirrorAction, m_resizeImagesAction, m_cropImagesAction})
+        imageAction->setEnabled(images);
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
     const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();

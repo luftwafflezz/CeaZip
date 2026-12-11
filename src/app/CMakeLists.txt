@@ -18,6 +18,12 @@ add_library(ceazip_app STATIC
     WebSearchDialog.cpp
     InputDialog.h
     InputDialog.cpp
+    ImageCropDialog.h
+    ImageCropDialog.cpp
+    ImageResizeDialog.h
+    ImageResizeDialog.cpp
+    ImageTools.h
+    ImageTools.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h
