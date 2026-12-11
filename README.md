@@ -106,7 +106,7 @@ browses folders and archives in one list:
   that take only a password, the keyfile's SHA-256 (of its first 100 MB,
   in base64) goes before the password, so such archives open in PeaZip
   with the same password and keyfile; PEA archives take the keyfile
-  itself (and need a password as well).
+  itself (with a keyfile only, the password is `default`, as in PeaZip).
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,

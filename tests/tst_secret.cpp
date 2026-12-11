@@ -6,6 +6,7 @@
 #include "core/Secret.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -79,6 +80,30 @@ private slots:
         QCOMPARE(secret->combined(), QStringLiteral("pw"));
         QVERIFY(makeSecret(QString(), QString())->isEmpty());
         QVERIFY(!makeSecret(QString(), write(QStringLiteral("key"), "abc"))->isEmpty());
+    }
+
+    // PeaZip sends "default" as the password of a PEA archive made with
+    // a keyfile only (peach.pas, pea.pas).
+    void peaPasswordWithAKeyfileOnly()
+    {
+        const QString key = write(QStringLiteral("key"), "abc");
+        QCOMPARE(makeSecret(QString(), key)->peaPassword(), QStringLiteral("default"));
+        QCOMPARE(makeSecret(QStringLiteral("pw"), key)->peaPassword(), QStringLiteral("pw"));
+        QCOMPARE(makeSecret(QStringLiteral("pw"), QString())->peaPassword(), QStringLiteral("pw"));
+        QCOMPARE(makeSecret(QString(), QString())->peaPassword(), QString());
+    }
+
+    // Kept absolute: a relative one would depend on the folder a task
+    // runs in, and "nokeyfile" would read as no keyfile to ceazip-pea.
+    void keyfilePathsAreAbsolute()
+    {
+        write(QStringLiteral("nokeyfile"), "abc");
+        const QString previous = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(m_dir.path()));
+        const std::optional<Secret> secret = makeSecret(QStringLiteral("pw"), QStringLiteral("nokeyfile"));
+        QDir::setCurrent(previous);
+        QVERIFY(secret);
+        QCOMPARE(secret->keyfile, m_dir.filePath(QStringLiteral("nokeyfile")));
     }
 
     void unreadableKeyfilesMakeNoSecret()

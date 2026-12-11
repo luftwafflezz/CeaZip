@@ -337,8 +337,8 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.solid = m_solid->isChecked();
     options.encrypt =
         core::canEncrypt(options.type) && !(m_password->text().isEmpty() && m_keyfile->text().isEmpty());
-    if (options.encrypt && options.type == ArchiveType::Pea)
-        options.keyfile = m_keyfile->text();
+    if (options.encrypt && options.type == ArchiveType::Pea && !m_keyfile->text().isEmpty())
+        options.keyfile = QFileInfo(m_keyfile->text()).absoluteFilePath();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
     if (!core::writesVolumes(options.type))
@@ -373,7 +373,7 @@ QString CreateArchiveDialog::problem() const
         return tr("The %1 type compresses a single file; choose 7z, zip or tar for several items.")
             .arg(typeName(type()));
     if (!core::canEncrypt(type()) && !m_password->text().isEmpty())
-        return tr("The %1 type cannot keep a password: choose 7z or zip, or clear the password.")
+        return tr("The %1 type cannot keep a password: choose 7z, zip or pea, or clear the password.")
             .arg(typeName(type()));
     if (!core::canEncrypt(type()) && !m_keyfile->text().isEmpty())
         return tr("The %1 type cannot use a keyfile: choose 7z, zip or pea, or clear the keyfile.")
@@ -384,8 +384,6 @@ QString CreateArchiveDialog::problem() const
     const QFileInfo keyfile(m_keyfile->text());
     if (!m_keyfile->text().isEmpty() && (!keyfile.isFile() || !keyfile.isReadable()))
         return tr("The keyfile %1 cannot be read.").arg(m_keyfile->text());
-    if (type() == ArchiveType::Pea && !m_keyfile->text().isEmpty() && password.isEmpty())
-        return tr("PEA archives need a password as well as the keyfile.");
     if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password.isEmpty()
         && m_keyfile->text().isEmpty())
         return tr("Enter a password or a keyfile to encrypt the file names.");

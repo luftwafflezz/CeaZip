@@ -92,7 +92,7 @@ core::ArchiveListing peaListing(const QString &archive, const core::Secret &secr
                                 const std::shared_ptr<std::atomic<bool>> &stop)
 {
     pea::PeaOptions options;
-    options.password = secret.password.toUtf8();
+    options.password = secret.peaPassword().toUtf8();
     options.keyfile = secret.keyfile;
     options.progress = [stop](qint64, qint64) { return !stop->load(); };
     const pea::PeaResult result = pea::readPea(archive, options);
@@ -772,7 +772,7 @@ void MainWindow::testArchive()
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
                     peaArguments(archive, QStringLiteral("AUTONAME"), QStringLiteral("EXTRACT2TESTB"), m_secret),
-                    QString(), peaPasswordInput(m_secret.password), program, true);
+                    QString(), peaPasswordInput(m_secret.peaPassword()), program, true);
         return;
     }
     if (core::backendFor(archive) == core::Backend::Ace) {
@@ -1031,7 +1031,7 @@ void MainWindow::extractPea(const QString &archive, const QString &parentFolder,
         folder = QDir(parentFolder).filePath(name + QStringLiteral(" - %1").arg(n));
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
             peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR"), m_secret), folder,
-            peaPasswordInput(m_secret.password), program, true);
+            peaPasswordInput(m_secret.peaPassword()), program, true);
 }
 
 void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
@@ -1376,7 +1376,7 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
         command.program = peaProgram();
         if (command.program.isEmpty())
             return;
-        input = options.encrypt ? peaPasswordInput(secret->password) : QByteArray();
+        input = options.encrypt ? peaPasswordInput(secret->peaPassword()) : QByteArray();
     } else if (!core::sevenZipWrites(options.type)) {
         const std::optional<core::StreamTool> tool = core::streamToolForType(options.type);
         command.program = tool ? streamProgram(*tool)
