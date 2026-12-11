@@ -165,6 +165,11 @@ browses folders and archives in one list:
   and *New folder...* (Ctrl+Shift+N). Names PeaZip refuses (`/ \ * ? <
   > |`, control characters) are refused, and an existing file or folder
   is never replaced, even one made meanwhile.
+- **Appearance.** *Options > Theme* follows the desktop's colours, or
+  uses CeaZip's own light or dark ones whatever the desktop's (drawn with
+  Qt's Fusion style). The menu *View* shows or hides the toolbar, the
+  address bar, the side panel (F9) and the status bar. The window opens
+  again where and as large as it was closed.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
