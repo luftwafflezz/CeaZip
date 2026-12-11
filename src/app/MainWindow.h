@@ -9,8 +9,9 @@
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
-#include "pea/PasswordList.h"
+#include "core/ZipComment.h"
 #include "core/backends/StreamCommand.h"
+#include "pea/PasswordList.h"
 
 #include <QDateTime>
 #include <QMainWindow>
@@ -250,6 +251,9 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // The zip comment of the archive just listed, and editing it.
+    void readComment(const core::ArchiveListing &listing);
+    void editComment();
     void editFilters();
     void openPasswordManager();
     // Selects name once a task writing it in folder succeeds.
@@ -307,6 +311,9 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_commentAction = nullptr;
+    QLabel *m_commentMarker = nullptr;
+    std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.
     QAction *m_filtersAction = nullptr;
     QLabel *m_filtersMarker = nullptr;
     QAction *m_passwordManagerAction = nullptr;
