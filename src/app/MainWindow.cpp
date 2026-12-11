@@ -12,15 +12,18 @@
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
+#include "InputDialog.h"
 #include "ImageCropDialog.h"
 #include "ImageResizeDialog.h"
 #include "ImageTools.h"
 #include "SecureDeleteDialog.h"
 #include "SelectDialog.h"
+#include "WebSearchDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
+#include "core/NameEdits.h"
 #include "core/ArchiveTree.h"
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
@@ -79,6 +82,9 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <sys/stat.h>
 
 namespace ceazip::app {
 
@@ -1443,6 +1449,65 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
             });
 }
 
+void MainWindow::selectSoon(const QString &name)
+{
+    // Selected now, or once the list shows it.
+    m_pendingSelect = name;
+    if (selectByName(name))
+        m_pendingSelect.clear();
+}
+
+void MainWindow::renameItem()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 1)
+        return;
+    const QString item = items.first();
+    const QFileInfo info(item);
+    const QString folder = info.absolutePath();
+    InputDialog dialog(tr("Rename"), tr("New name for %1:").arg(info.fileName()), info.fileName(), this);
+    // A link to a folder is named as a folder, as PeaZip's.
+    dialog.setRenameTools(folder, info.isDir());
+    if (dialog.exec() != QDialog::Accepted || dialog.text() == info.fileName())
+        return;
+    const QString target = QDir(folder).filePath(dialog.text());
+    int error = 0;
+    switch (core::renameWithoutReplacing(item, target, &error)) {
+    case core::RenameResult::Done:
+        selectSoon(dialog.text());
+        return;
+    case core::RenameResult::Exists:
+        QMessageBox::warning(this, tr("Rename"), tr("%1 exists already: choose another name.").arg(dialog.text()));
+        return;
+    case core::RenameResult::Failed:
+        QMessageBox::warning(this, tr("Rename"),
+                             tr("%1 could not be renamed: %2")
+                                 .arg(info.fileName(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+}
+
+void MainWindow::newFolder()
+{
+    const core::Location here = location();
+    if (here.isInArchive() || m_view->model() != m_diskModel)
+        return;
+    InputDialog dialog(tr("New folder"), tr("Name of the new folder:"), tr("New folder"), this);
+    if (dialog.exec() != QDialog::Accepted || location() != here)
+        return;
+    const QString path = QDir(here.folder).filePath(dialog.text());
+    // mkdir(2) fails on any existing name: nothing is replaced.
+    if (::mkdir(QFile::encodeName(path).constData(), 0777) != 0) {
+        const int error = errno;
+        QMessageBox::warning(this, tr("New folder"),
+                             error == EEXIST ? tr("%1 exists already: choose another name.").arg(dialog.text())
+                                             : tr("%1 could not be made: %2")
+                                                   .arg(dialog.text(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+    selectSoon(dialog.text());
+}
+
 QStringList MainWindow::selectedDiskItems() const
 {
     QStringList items;
@@ -1497,6 +1562,21 @@ void MainWindow::editFilters()
     m_settings.setFilters(dialog.filters());
     m_settings.sync();
     m_filtersMarker->setVisible(dialog.filters().active());
+}
+
+void MainWindow::webSearch()
+{
+    // websearch_sel(): the current item's name.
+    const QModelIndex current = m_view->currentIndex();
+    const QString name = current.isValid() ? current.siblingAtColumn(0).data().toString() : QString();
+    WebSearchDialog dialog(QFileInfo(name).fileName(), m_webEngines, m_webSeveral, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_webEngines = dialog.engines();
+    m_webSeveral = dialog.several();
+    const QList<QUrl> urls = dialog.urls();
+    for (const QUrl &url : urls)
+        QDesktopServices::openUrl(url);
 }
 
 QStringList MainWindow::selectedImages() const
@@ -1903,6 +1983,21 @@ void MainWindow::createActions()
     m_filtersMarker->setToolTip(tr("Advanced filters apply to adding and extracting (Options menu)."));
     statusBar()->addPermanentWidget(m_filtersMarker);
     m_filtersMarker->setVisible(m_settings.filters().active());
+    // unitweb.
+    m_webSearchAction = new QAction(tr("Search the &web..."), this);
+    m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
+    m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
+    connect(m_webSearchAction, &QAction::triggered, this, &MainWindow::webSearch);
+
+    // pInputQuery and unitinput, for the disk.
+    m_renameAction = new QAction(tr("&Rename..."), this);
+    m_renameAction->setObjectName(QStringLiteral("rename"));
+    m_renameAction->setShortcut(Qt::Key_F2);
+    connect(m_renameAction, &QAction::triggered, this, &MainWindow::renameItem);
+    m_newFolderAction = new QAction(tr("&New folder..."), this);
+    m_newFolderAction->setObjectName(QStringLiteral("newFolder"));
+    m_newFolderAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    connect(m_newFolderAction, &QAction::triggered, this, &MainWindow::newFolder);
 
     // PeaZip's image tools (frombrowser_imgrotate, do_resize, crop).
     const auto imageAction = [this](const QString &text, const char *name) {
@@ -2001,6 +2096,9 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_openAction);
     fileMenu->addAction(m_addAction);
     fileMenu->addSeparator();
+    fileMenu->addAction(m_newFolderAction);
+    fileMenu->addAction(m_renameAction);
+    fileMenu->addSeparator();
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
@@ -2042,6 +2140,7 @@ void MainWindow::createMenus()
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_passwordManagerAction);
     toolsMenu->addSeparator();
+    toolsMenu->addAction(m_webSearchAction);
     QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));
     imagesMenu->addAction(m_rotateLeftAction);
     imagesMenu->addAction(m_rotateRightAction);
@@ -2157,6 +2256,8 @@ void MainWindow::updateActions()
     const QStringList items = selectedDiskItems();
     m_checksumsAction->setEnabled(!items.isEmpty());
     m_secureDeleteAction->setEnabled(!items.isEmpty());
+    m_renameAction->setEnabled(items.size() == 1);
+    m_newFolderAction->setEnabled(!inArchive && m_view->model() == m_diskModel);
     const bool images = std::any_of(items.cbegin(), items.cend(), [](const QString &item) {
         return isEditableImage(item) && QFileInfo(item).isFile();
     });

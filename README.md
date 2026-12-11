@@ -155,6 +155,16 @@ browses folders and archives in one list:
   as the current item, newer or older) or size (fixed ranges, within 10%
   or 50%, smaller or larger; packed size too in archives), selected,
   added to the selection or taken from it.
+- **Web search** (*Tools > Search the web...*), as PeaZip's: the
+  current item's name, or any text, searched with one or several of
+  PeaZip's 18 engines (Google first) in the desktop's browser. Nothing is
+  sent until you press OK.
+- **Rename and new folder** (menu *File*, on the disk): *Rename...*
+  (F2) with PeaZip's helpers (lower or upper case, a timestamp in four
+  styles, the folder's name before or after, back to the name as it was)
+  and *New folder...* (Ctrl+Shift+N). Names PeaZip refuses (`/ \ * ? <
+  > |`, control characters) are refused, and an existing file or folder
+  is never replaced, even one made meanwhile.
 - **Image tools** (*Tools > Images*, on the selected images on the disk:
   BMP, PNG, TIFF and JPEG files, as PeaZip's): rotate left, right or
   180°, flip, mirror, resize (to a size or a percentage, or fit inside a
