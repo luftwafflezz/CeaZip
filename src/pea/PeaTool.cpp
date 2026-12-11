@@ -31,6 +31,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 
+#include <functional>
 #include <optional>
 
 #include <sys/stat.h>
@@ -591,18 +592,39 @@ int check(const QStringList &arguments, const PeaToolIo &io)
         return PeaToolUsage;
     }
 
-    // Files below folders too, in name order; links to folders are not
-    // followed, as they can loop.
+    // Regular files, below folders too, in name order. Links inside folders
+    // are not followed (they can loop), and pipes and devices are not read
+    // (they can wait forever); folders that cannot be listed are reported.
     QStringList files;
     QStringList unreadable;
+    std::function<void(const QString &, QStringList *)> walk = [&](const QString &folder, QStringList *found) {
+        const QFileInfo here(folder);
+        if (!here.isReadable() || !here.isExecutable()) {
+            unreadable << folder;
+            io.out(tr("%1: cannot be read\n").arg(folder));
+            return;
+        }
+        const QFileInfoList entries =
+            QDir(folder).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+        for (const QFileInfo &entry : entries) {
+            if (entry.isSymLink()) {
+                if (entry.isDir())
+                    io.out(tr("%1: a link to a folder, not followed\n").arg(entry.absoluteFilePath()));
+                else if (entry.isFile())
+                    *found << entry.absoluteFilePath();
+            } else if (entry.isDir()) {
+                walk(entry.absoluteFilePath(), found);
+            } else if (entry.isFile()) {
+                *found << entry.absoluteFilePath();
+            }
+        }
+    };
     for (const QString &input : arguments.mid(at + 1)) {
         const QFileInfo info(input);
-        if (info.isDir() && !info.isSymLink()) {
+        if (info.isDir()) {
+            // A folder given, or a link to one, is read.
             QStringList found;
-            QDirIterator it(info.absoluteFilePath(), QDir::Files | QDir::Hidden | QDir::System,
-                            QDirIterator::Subdirectories);
-            while (it.hasNext())
-                found << it.next();
+            walk(info.absoluteFilePath(), &found);
             found.sort();
             files << found;
         } else if (info.isFile()) {
@@ -657,13 +679,22 @@ int check(const QStringList &arguments, const PeaToolIo &io)
     io.err(QStringLiteral("\n"));
     if (save && hashed > 0) {
         // pea writes SHA256.txt...; one there is kept: "SHA256 - 1.txt".
+        // A dangling link counts as taken: it is someone's.
+        auto taken = [](const QString &candidate) {
+            const QFileInfo info(candidate);
+            return info.exists() || info.isSymLink();
+        };
         QString path = QDir(folder).filePath(hashName(*save) + QStringLiteral(".txt"));
-        for (int n = 1; QFileInfo::exists(path); ++n)
+        for (int n = 1; taken(path); ++n)
             path = QDir(folder).filePath(hashName(*save) + QStringLiteral(" - %1.txt").arg(n));
         QFile out(path);
-        if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly) || out.write(saved) != saved.size()) {
+        if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
             io.out(tr("Error: cannot write %1: %2\n").arg(path, out.errorString()));
-            out.remove();
+            return PeaToolError;
+        }
+        if (out.write(saved) != saved.size() || !out.flush()) {
+            io.out(tr("Error: cannot write %1: %2\n").arg(path, out.errorString()));
+            out.remove(); // Made here: only this one is removed.
             return PeaToolError;
         }
         io.out(tr("Saved: %1\n").arg(path));

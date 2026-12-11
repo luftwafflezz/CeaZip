@@ -13,6 +13,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 using namespace ceazip::pea;
 
 namespace {
@@ -414,6 +417,53 @@ private slots:
         QCOMPARE(result.out.count(crc), 2);
         QCOMPARE(result.out.count(sha), 2);
         QVERIFY(result.out.contains(QStringLiteral("Files: 2")));
+    }
+
+    void checkReportsWhatItCannotRead()
+    {
+        // Not "Everything is OK" while a folder was left out.
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("g/locked")));
+        writeTo(dir.filePath(QStringLiteral("g/one")), "1");
+        writeTo(dir.filePath(QStringLiteral("g/locked/two")), "2");
+        QVERIFY(QFile::setPermissions(dir.filePath(QStringLiteral("g/locked")), QFileDevice::Permissions()));
+        const Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"),
+                                QStringLiteral("ON"), dir.filePath(QStringLiteral("g"))});
+        QFile::setPermissions(dir.filePath(QStringLiteral("g/locked")), QFileDevice::Permissions(0x7700));
+        if (::geteuid() == 0)
+            QSKIP("running as root: nothing is locked");
+        QCOMPARE(result.exit, int(PeaToolWarning));
+        QVERIFY2(result.out.contains(dir.filePath(QStringLiteral("g/locked"))), qPrintable(result.out));
+        QVERIFY(!result.out.contains(QStringLiteral("Everything is OK")));
+    }
+
+    void checkFollowsLinkedInputsOnly()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("real")));
+        writeTo(dir.filePath(QStringLiteral("real/a.txt")), "123456789");
+        QVERIFY(QFile::link(dir.filePath(QStringLiteral("real")), dir.filePath(QStringLiteral("linked"))));
+        // A pipe in the folder is not read: it would wait for a writer.
+        QCOMPARE(::mkfifo(QFile::encodeName(dir.filePath(QStringLiteral("real/pipe"))).constData(), 0600), 0);
+        const Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"),
+                                QStringLiteral("ON"), dir.filePath(QStringLiteral("linked"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY2(result.out.contains(QStringLiteral("CRC32: cbf43926")), qPrintable(result.out));
+        QVERIFY(result.out.contains(QStringLiteral("Files: 1")));
+    }
+
+    void checkNeverRemovesWhatIsThere()
+    {
+        // A dangling link named SHA256.txt is the user's: kept, and the
+        // hash file goes beside it.
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("q")), "123456789");
+        QVERIFY(QFile::link(dir.filePath(QStringLiteral("gone")), dir.filePath(QStringLiteral("SHA256.txt"))));
+        const Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("SHA256SAVE"),
+                                QStringLiteral("ON"), dir.filePath(QStringLiteral("q"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("SHA256.txt"))).isSymLink());
+        QVERIFY(readFile(dir.filePath(QStringLiteral("SHA256 - 1.txt"))).endsWith("  q\n"));
     }
 
     void checkSavesHashFiles_data()
