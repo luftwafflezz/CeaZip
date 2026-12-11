@@ -10,6 +10,8 @@ add_library(ceazip_app STATIC
     MainWindowPlaces.cpp
     CreateArchiveDialog.h
     CreateArchiveDialog.cpp
+    SplitFileDialog.h
+    SplitFileDialog.cpp
     ArchiveModel.h
     ArchiveModel.cpp
     FoldersFirstProxy.h

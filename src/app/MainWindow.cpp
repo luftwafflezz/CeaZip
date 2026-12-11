@@ -8,6 +8,7 @@
 #include "ArchiveModel.h"
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
+#include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
@@ -1387,15 +1388,74 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
                         QFile::remove(archive);
                 });
     }
+    selectWhenDone(runner, folder, created);
+}
+
+void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name)
+{
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, folder, created](const launcher::TaskResult &result) {
+            [this, folder, name](const launcher::TaskResult &result) {
                 if (!result.succeeded() || location() != core::diskLocation(folder))
                     return;
                 // Selected now, or once the list shows it.
-                m_pendingSelect = created;
-                if (selectByName(created))
+                m_pendingSelect = name;
+                if (selectByName(name))
                     m_pendingSelect.clear();
             });
+}
+
+QString MainWindow::selectedDiskFile() const
+{
+    if (location().isInArchive() || m_view->model() != m_diskModel || !m_view->selectionModel())
+        return QString();
+    QStringList files;
+    const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+    for (const QModelIndex &row : rows) {
+        if (row.parent() == m_view->rootIndex())
+            files << m_diskModel->filePath(row);
+    }
+    if (files.size() != 1 || !QFileInfo(files.first()).isFile())
+        return QString();
+    return files.first();
+}
+
+void MainWindow::splitFile()
+{
+    const QString file = selectedDiskFile();
+    if (file.isEmpty())
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    const qint64 size = QFileInfo(file).size();
+    SplitFileDialog dialog(file, size, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const qint64 volumeSize = dialog.volumeSize();
+    const qint64 count = volumeSize > 0 ? std::max<qint64>(1, (size + volumeSize - 1) / volumeSize) : 1;
+    const QString base = core::freeSplitBase(file, count, [](const QString &path) { return QFileInfo::exists(path); });
+    const QString folder = QFileInfo(file).absolutePath();
+    launcher::TaskRunner *runner =
+        runTask(tr("Splitting %1").arg(QFileInfo(file).fileName()),
+                core::peaSplitArguments(file, base, volumeSize, dialog.check()), folder, QByteArray(), program, true);
+    if (runner)
+        selectWhenDone(runner, folder, QFileInfo(base).fileName() + QStringLiteral(".001"));
+}
+
+void MainWindow::joinFiles()
+{
+    const QString first = selectedDiskFile();
+    if (!core::isFirstRawVolume(first))
+        return;
+    const QString program = peaProgram();
+    if (program.isEmpty())
+        return;
+    const QString output = core::joinOutput(first, [](const QString &path) { return QFileInfo::exists(path); });
+    const QString folder = QFileInfo(output).absolutePath();
+    launcher::TaskRunner *runner = runTask(tr("Joining %1").arg(QFileInfo(output).fileName()),
+                                           core::peaJoinArguments(first, output), folder, QByteArray(), program, true);
+    if (runner)
+        selectWhenDone(runner, folder, QFileInfo(output).fileName());
 }
 
 QStringList MainWindow::selectedPaths() const
@@ -1460,6 +1520,14 @@ void MainWindow::createActions()
     m_addAction->setObjectName(QStringLiteral("addToArchive"));
     m_addAction->setShortcut(QKeySequence::New);
     connect(m_addAction, &QAction::triggered, this, &MainWindow::createArchive);
+
+    // PeaZip's file tools: pea RFS and RFJ.
+    m_splitAction = new QAction(tr("&Split file..."), this);
+    m_splitAction->setObjectName(QStringLiteral("splitFile"));
+    connect(m_splitAction, &QAction::triggered, this, &MainWindow::splitFile);
+    m_joinAction = new QAction(tr("&Join files"), this);
+    m_joinAction->setObjectName(QStringLiteral("joinFiles"));
+    connect(m_joinAction, &QAction::triggered, this, &MainWindow::joinFiles);
 
     m_extractSelectedAction = new QAction(tr("Extract &selected..."), this);
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
@@ -1590,6 +1658,10 @@ void MainWindow::createMenus()
     archiveMenu->addAction(m_extractAction);
     archiveMenu->addAction(m_extractSelectedAction);
 
+    QMenu *toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    toolsMenu->addAction(m_splitAction);
+    toolsMenu->addAction(m_joinAction);
+
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
     optionsMenu->addAction(m_saveHistoryAction);
@@ -1688,6 +1760,9 @@ void MainWindow::updateActions()
     m_forwardAction->setEnabled(m_history.forwardTarget().has_value());
     m_upAction->setEnabled(core::parent(location()) != location());
     m_flatAction->setEnabled(inArchive);
+    const QString file = selectedDiskFile();
+    m_splitAction->setEnabled(!file.isEmpty());
+    m_joinAction->setEnabled(core::isFirstRawVolume(file));
 }
 
 void MainWindow::showAbout()

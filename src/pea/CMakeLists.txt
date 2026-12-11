@@ -15,6 +15,8 @@ add_library(ceazip_pea STATIC
     PeaTool.h
     PeaWriter.h
     PeaWriter.cpp
+    RawSplit.h
+    RawSplit.cpp
     PeaTool.cpp
 )
 add_library(CeaZip::Pea ALIAS ceazip_pea)

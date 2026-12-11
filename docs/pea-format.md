@@ -137,3 +137,16 @@ or contain `..`, are refused. A file whose name is taken gets
 A file whose folder is not in the archive (a file given after a folder
 from elsewhere) keeps its path below the top in CeaZip; PeaZip puts it at
 the top, as its `setcurrentdir` into the missing folder fails.
+
+## Raw split files
+
+PeaZip's *split* (`pea RFS`, `rfs_procedure` in `pea.pas`) cuts a file
+into `name.001`, `name.002`... (three digits, then `name.1000`...); every
+volume but the last has the chosen size, and an exact multiple makes no
+empty last volume. Unless the check is `NOALGO`, `name.check` holds
+`rfs`, the algorithm's code (the volume check codes above) and each
+volume's tag in order, as the volume tags of PEA archives are stored
+(`rfs_utils.pas`). *Join* (`pea RFJ`) takes `name.001` and every volume
+numbered after it without a gap, checks each against `name.check` when it
+is there, and writes the joined file; a wrong tag is reported, and the
+file joined is kept.

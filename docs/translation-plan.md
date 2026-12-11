@@ -169,7 +169,8 @@ maps LCL controls to Qt widgets as a starting point.
    archives, `ceazip-pea UNPEA`, encrypted ones included: done; the key
    schedules are translated under the zlib license in `src/pea/PeaKdf.*`.
    Writing them, `ceazip-pea PEA` and the *pea* type of *Add to archive*:
-   done.)
+   done. Split and join, `ceazip-pea RFS` and `RFJ` and the *Tools*
+   menu: done.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
    filters, image tools, web search.
 8. **Themes, layout options, settings screen.**

@@ -19,6 +19,8 @@
 
 #include "core/backends/PeaCommand.h"
 
+#include <QFileInfo>
+
 namespace ceazip::core {
 
 namespace {
@@ -65,6 +67,61 @@ QStringList peaCreateArguments(const QString &archive, const QStringList &inputs
 QString peaFirstVolume(const QString &archive, bool split)
 {
     return split ? withoutPeaExtension(archive) + QStringLiteral(".000001.pea") : archive;
+}
+
+QStringList peaSplitArguments(const QString &file, const QString &base, qint64 volumeSize,
+                              const QString &check)
+{
+    return {QStringLiteral("RFS"), base, QString::number(volumeSize), check, QStringLiteral("BATCH"), file};
+}
+
+QStringList peaJoinArguments(const QString &firstVolume, const QString &output)
+{
+    return {QStringLiteral("RFJ"), firstVolume, QStringLiteral("BATCH"), output};
+}
+
+namespace {
+
+// path, then "name - 1.ext", "name - 2.ext"... until free(candidate).
+QString numberedName(const QString &path, const std::function<bool(const QString &)> &free)
+{
+    if (free(path))
+        return path;
+    const QFileInfo info(path);
+    const QString folder = path.left(path.size() - info.fileName().size());
+    const QString suffix = info.suffix().isEmpty() ? QString() : QLatin1Char('.') + info.suffix();
+    const QString stem = info.fileName().chopped(suffix.size());
+    for (int n = 1;; ++n) {
+        const QString candidate = folder + stem + QStringLiteral(" - %1").arg(n) + suffix;
+        if (free(candidate))
+            return candidate;
+    }
+}
+
+} // namespace
+
+QString freeSplitBase(const QString &file, qint64 count, const std::function<bool(const QString &)> &exists)
+{
+    return numberedName(file, [&](const QString &base) {
+        if (exists(base + QStringLiteral(".check")))
+            return false;
+        // update_rfs_filename: .001 ... .999, then .1000...
+        for (qint64 n = 1; n <= count; ++n) {
+            if (exists(base + QLatin1Char('.') + QStringLiteral("%1").arg(n, 3, 10, QLatin1Char('0'))))
+                return false;
+        }
+        return true;
+    });
+}
+
+QString joinOutput(const QString &firstVolume, const std::function<bool(const QString &)> &exists)
+{
+    return numberedName(firstVolume.chopped(4), [&](const QString &path) { return !exists(path); });
+}
+
+bool isFirstRawVolume(const QString &name)
+{
+    return name.size() > 4 && name.endsWith(QStringLiteral(".001"));
 }
 
 } // namespace ceazip::core

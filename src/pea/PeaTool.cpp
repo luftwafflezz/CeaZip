@@ -20,6 +20,7 @@
 
 #include "pea/PeaReader.h"
 #include "pea/PeaWriter.h"
+#include "pea/RawSplit.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -46,7 +47,9 @@ QString usage()
               "EXTRACT2DIR|EXTRACT2TEST|EXTRACT2TESTB "
               "INTERACTIVE[_REPORT] | BATCH[_REPORT]|HIDDEN[_REPORT] password keyfile | STDIN keyfile\n"
               "       ceazip-pea PEA output|AUTONAME volume-size PCOMPRESS0-3 volume-check object-check "
-              "stream-check|encryption mode [password keyfile | keyfile] FROMCL inputs... | FROMFILE list\n");
+              "stream-check|encryption mode [password keyfile | keyfile] FROMCL inputs... | FROMFILE list\n"
+              "       ceazip-pea RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file\n"
+              "       ceazip-pea RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME\n");
 }
 
 // A check algorithm by PeaZip's name ("CRC32", "NOALGO"...).
@@ -420,6 +423,118 @@ int pea(const QStringList &arguments, const PeaToolIo &io)
     return PeaToolOk;
 }
 
+// pea's modes for RFS and RFJ: there is no window to be interactive in.
+bool batchMode(const QString &mode)
+{
+    static const QStringList modes{QStringLiteral("BATCH"), QStringLiteral("HIDDEN"), QStringLiteral("BATCH_REPORT"),
+                                   QStringLiteral("HIDDEN_REPORT")};
+    return modes.contains(mode.toUpper());
+}
+
+RawProgress rawProgress(const PeaToolIo &io)
+{
+    return [&io, last = -1](qint64 done, qint64 total) mutable {
+        const int percent = total > 0 ? int(done * 100 / total) : 100;
+        if (percent != last) {
+            last = percent;
+            io.err(QStringLiteral("\r%1%").arg(percent, 3));
+        }
+        return !io.stopRequested();
+    };
+}
+
+// rfs: RFS output|AUTONAME volume-size check mode file
+int rfs(const QStringList &arguments, const PeaToolIo &io)
+{
+    if (arguments.size() < 6) {
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    bool number = false;
+    const qint64 volumeSize = arguments.at(2).toLongLong(&number);
+    if (!number || volumeSize < 0) {
+        io.out(tr("\"%1\" is not a volume size: bytes, 0 for one volume.\n").arg(arguments.at(2)));
+        return PeaToolUsage;
+    }
+    const std::optional<Algorithm> algorithm = algorithmNamed(arguments.at(3));
+    if (!algorithm) {
+        io.out(tr("\"%1\" is not a check algorithm for volumes.\n").arg(arguments.at(3)));
+        return PeaToolUsage;
+    }
+    if (!batchMode(arguments.at(4))) {
+        io.out(tr("\"%1\" is not BATCH or HIDDEN (with or without _REPORT).\n").arg(arguments.at(4)));
+        return PeaToolUsage;
+    }
+    SplitOptions options;
+    options.input = QFileInfo(arguments.at(5)).absoluteFilePath();
+    // evaluate_output: AUTONAME is the input's own name, beside it.
+    options.output = arguments.at(1).compare(QStringLiteral("AUTONAME"), Qt::CaseInsensitive) == 0
+        ? options.input
+        : QFileInfo(arguments.at(1)).absoluteFilePath();
+    options.volumeSize = volumeSize;
+    options.algorithm = *algorithm;
+    options.progress = rawProgress(io);
+    const SplitResult result = splitFile(options);
+    if (result.stopped) {
+        io.out(tr("Stopped.\n"));
+        return PeaToolStopped;
+    }
+    if (!result.ok()) {
+        io.out(tr("Error: %1\n").arg(result.error));
+        return PeaToolError;
+    }
+    io.err(QStringLiteral("\n"));
+    io.out(tr("Split: %1\n").arg(options.input));
+    io.out(tr("Volumes: %1, %2.*\n").arg(result.volumes.size()).arg(options.output));
+    if (!result.checkFile.isEmpty())
+        io.out(tr("Checks (%1): %2\n").arg(algorithmName(*algorithm), result.checkFile));
+    io.out(tr("Everything is OK.\n"));
+    return PeaToolOk;
+}
+
+// rfj: RFJ first-volume mode output|AUTONAME
+int rfj(const QStringList &arguments, const PeaToolIo &io)
+{
+    if (arguments.size() < 3 || !batchMode(arguments.at(2))) {
+        if (arguments.size() >= 3)
+            io.out(tr("\"%1\" is not BATCH or HIDDEN (with or without _REPORT).\n").arg(arguments.at(2)));
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    JoinOptions options;
+    options.firstVolume = QFileInfo(arguments.at(1)).absoluteFilePath();
+    const QString output = arguments.value(3);
+    if (!output.isEmpty() && output.compare(QStringLiteral("AUTONAME"), Qt::CaseInsensitive) != 0)
+        options.output = QFileInfo(output).absoluteFilePath();
+    options.progress = rawProgress(io);
+    const JoinResult result = joinFile(options);
+    if (result.stopped) {
+        io.out(tr("Stopped.\n"));
+        return PeaToolStopped;
+    }
+    if (!result.error.isEmpty()) {
+        io.out(tr("Error: %1\n").arg(result.error));
+        return PeaToolError;
+    }
+    io.err(QStringLiteral("\n"));
+    io.out(tr("Joined: %1\n").arg(result.output));
+    for (int volume : result.badVolumes)
+        io.out(tr("Volume %1: wrong tag\n").arg(volume));
+    for (int volume : result.missingVolumes)
+        io.out(tr("Volume %1: missing\n").arg(volume));
+    if (!result.missingVolumes.isEmpty())
+        io.out(tr("The joined file is incomplete: only the volumes before the first missing one are in it.\n"));
+    io.out(tr("Volumes: %1, %2\n")
+               .arg(result.volumes)
+               .arg(result.algorithm == Algorithm::None ? tr("not checked (no .check file)")
+                    : result.badVolumes.isEmpty()       ? tr("joined ones OK (%1)").arg(algorithmName(result.algorithm))
+                                                        : tr("%1 wrong").arg(result.badVolumes.size())));
+    if (!result.ok())
+        return PeaToolError;
+    io.out(tr("Everything is OK.\n"));
+    return PeaToolOk;
+}
+
 } // namespace
 
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
@@ -428,6 +543,10 @@ int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
         return unpea(arguments, io);
     if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("PEA"))
         return pea(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("RFS"))
+        return rfs(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("RFJ"))
+        return rfj(arguments, io);
     io.out(usage());
     return PeaToolUsage;
 }
