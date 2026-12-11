@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=CeaZip
+GenericName=Archive Manager
+Comment=Open, extract and create archives
+Icon=io.github.luftwafflezz.CeaZip
+Exec=ceazip %f
+Terminal=false
+Categories=Qt;Utility;Archiving;Compression;
+Keywords=zip;7z;rar;tar;archive;compress;extract;pea;
+StartupWMClass=ceazip
+MimeType=inode/directory;application/zip;application/x-zip-compressed;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/x-tar;application/x-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/x-lzma-compressed-tar;application/x-lzip-compressed-tar;application/gzip;application/x-bzip2;application/x-xz;application/zstd;application/x-lzma;application/x-lzip;application/x-cpio;application/x-rpm;application/vnd.debian.binary-package;application/x-iso9660-image;application/x-cd-image;application/x-arj;application/x-lzh-compressed;application/vnd.ms-cab-compressed;application/x-ace;application/x-wim;application/x-xar;application/x-archive;application/java-archive;application/x-java-archive;application/vnd.android.package-archive;application/x-apple-diskimage;application/x-pea;

@@ -18,6 +18,8 @@ add_library(ceazip_app STATIC
     WebSearchDialog.cpp
     InputDialog.h
     InputDialog.cpp
+    AppIcon.h
+    AppIcon.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h
@@ -50,6 +52,15 @@ target_link_libraries(ceazip_app
         Qt6::Concurrent
     PRIVATE ceazip_options
 )
+
+# The icon, built in for a CeaZip that is not installed.
+set(_icons "")
+foreach(_size 16 32 48 64 128 256)
+    set(_png "${PROJECT_SOURCE_DIR}/data/icons/hicolor/${_size}x${_size}/apps/io.github.luftwafflezz.CeaZip.png")
+    set_source_files_properties("${_png}" PROPERTIES QT_RESOURCE_ALIAS "${_size}.png")
+    list(APPEND _icons "${_png}")
+endforeach()
+qt_add_resources(ceazip_app ceazip_icons PREFIX "/icons" FILES ${_icons})
 
 qt_add_executable(ceazip main.cpp)
 
