@@ -143,8 +143,8 @@ bool CommentDialog::load(const QString &path)
 bool CommentDialog::save(const QString &path) const
 {
     QSaveFile file(path);
-    const QByteArray data = comment().toUtf8();
-    return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+    const QByteArray bytes = comment().toUtf8();
+    return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
 }
 
 } // namespace ceazip::app
