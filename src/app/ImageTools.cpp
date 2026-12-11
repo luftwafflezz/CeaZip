@@ -152,10 +152,18 @@ QImage turned(const QImage &image, Turn turn)
         return image.transformed(QTransform().rotate(90));
     case Turn::Half:
         return image.transformed(QTransform().rotate(180));
+    // flipped() came in Qt 6.9; mirrored() is deprecated from then.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
     case Turn::Flip:
         return image.flipped(Qt::Vertical);
     case Turn::Mirror:
         return image.flipped(Qt::Horizontal);
+#else
+    case Turn::Flip:
+        return image.mirrored(false, true);
+    case Turn::Mirror:
+        return image.mirrored(true, false);
+#endif
     }
     return image;
 }

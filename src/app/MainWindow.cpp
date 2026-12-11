@@ -2017,8 +2017,10 @@ void MainWindow::createActions()
                                                      {m_rotateHalfAction, Turn::Half},
                                                      {m_flipAction, Turn::Flip},
                                                      {m_mirrorAction, Turn::Mirror}};
-    for (const auto &[turnAction, turn] : turns) {
-        connect(turnAction, &QAction::triggered, this, [this, turn = turn, turnAction = turnAction]() {
+    for (const auto &entry : turns) {
+        QAction *turnAction = entry.first;
+        const Turn turn = entry.second;
+        connect(turnAction, &QAction::triggered, this, [this, turn, turnAction]() {
             ImageJob job;
             job.turn = turn;
             transformImages(turnAction->text().remove(QLatin1Char('&')), job);
