@@ -181,7 +181,9 @@ maps LCL controls to Qt widgets as a starting point.
    and "move to" uses are not translated.)
 8. **Themes, layout options, settings screen.**
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
-   AppImage. (Windows shell extension and installer, macOS bundle and
+   AppImage. (Done: the .desktop entry, AppStream metainfo, a MIME type
+   for PEA, CeaZip's own icon, and an Arch `packaging/arch/PKGBUILD`.
+   Flatpak and AppImage: not yet.) (Windows shell extension and installer, macOS bundle and
    services: deferred, see "Platform scope".)
 
 ## Do not translate, or check first

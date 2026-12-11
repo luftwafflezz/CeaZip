@@ -35,6 +35,22 @@ ctest --test-dir build --output-on-failure
 
 The program is `build/src/app/ceazip`.
 
+Installing (`sudo cmake --install build`, to `/usr/local` unless
+`-DCMAKE_INSTALL_PREFIX` says otherwise) puts in the programs, PeaZip's
+language files, a menu entry, the icon, a software centre description,
+and a file type for PEA archives.
+
+### Arch Linux
+
+[`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) builds the
+`ceazip-git` package from this repository, runs the tests, and installs
+it:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
 Build options:
 
 | Option | Default | Effect |

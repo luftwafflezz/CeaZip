@@ -10,7 +10,8 @@ arch=('x86_64' 'aarch64')
 url='https://github.com/luftwafflezz/CeaZip'
 # CeaZip: LGPL-3.0-or-later. The PEA key derivation it translated: Zlib.
 license=('LGPL-3.0-or-later' 'Zlib')
-depends=('qt6-base' 'botan' 'zlib' '7zip' 'gcc-libs' 'glibc')
+# 7zip: run, not linked.
+depends=('qt6-base' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
 makedepends=('git' 'cmake' 'ninja')
 checkdepends=('desktop-file-utils' 'appstream')
 optdepends=('zstd: Zstandard files'
