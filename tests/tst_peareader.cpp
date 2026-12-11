@@ -375,6 +375,28 @@ private slots:
         QVERIFY2(result.error.contains(QStringLiteral("no-such.key")), qPrintable(result.error));
     }
 
+    void keyDerivationReportsAndStops()
+    {
+        // triats1.pea: 125,000-175,000 iterations per cipher. Progress is
+        // asked as the keys are made, so Stop does not wait for them.
+        int calls = 0;
+        PeaOptions options;
+        options.mode = PeaMode::Test;
+        options.password = "pw";
+        options.progress = [&calls](qint64, qint64) { return ++calls > 0; };
+        PeaResult result = readPea(fixture(QStringLiteral("triats1.pea")), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QVERIFY2(calls > 20, qPrintable(QString::number(calls)));
+
+        calls = 0;
+        options.progress = [&calls](qint64, qint64) { return ++calls < 6; };
+        result = readPea(fixture(QStringLiteral("triats1.pea")), options);
+        QVERIFY(result.stopped);
+        QVERIFY(!result.wrongPassword);
+        QVERIFY(result.entries.isEmpty());
+        QCOMPARE(calls, 6);
+    }
+
     void encryptedVolumes()
     {
         QTemporaryDir out;

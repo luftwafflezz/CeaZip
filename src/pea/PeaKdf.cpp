@@ -37,10 +37,14 @@
 
 #include "pea/PeaKdf.h"
 
+#include <botan/mac.h>
+#include <botan/mem_ops.h>
 #include <botan/pwdhash.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace ceazip::pea {
 
@@ -52,20 +56,50 @@ DerivedKey split(const QByteArray &bytes, int keySize)
     return {bytes.left(keySize), bytes.mid(keySize, keySize), bytes.mid(2 * keySize, 2)};
 }
 
+// PBKDF2-HMAC (RFC 8018), written out rather than Botan's so it can stop
+// between iterations; empty when keepGoing says to stop.
 QByteArray pbkdf2(const std::string &hash, size_t iterations, const QByteArray &material, const QByteArray &salt,
-                  int size)
+                  int size, const std::function<bool()> &keepGoing)
 {
-    QByteArray out(size, Qt::Uninitialized);
-    Botan::PasswordHashFamily::create_or_throw("PBKDF2(HMAC(" + hash + "))")
-        ->from_params(iterations)
-        ->derive_key(reinterpret_cast<uint8_t *>(out.data()), size_t(out.size()), material.constData(),
-                     size_t(material.size()), reinterpret_cast<const uint8_t *>(salt.constData()),
-                     size_t(salt.size()));
+    constexpr size_t kAskEvery = 4096;
+    const auto mac = Botan::MessageAuthenticationCode::create_or_throw("HMAC(" + hash + ")");
+    mac->set_key(reinterpret_cast<const uint8_t *>(material.constData()), size_t(material.size()));
+    const size_t length = mac->output_length();
+    std::vector<uint8_t> u(length);
+    std::vector<uint8_t> t(length);
+    QByteArray out;
+    for (uint32_t block = 1; out.size() < size; ++block) {
+        mac->update(reinterpret_cast<const uint8_t *>(salt.constData()), size_t(salt.size()));
+        const uint8_t index[4] = {uint8_t(block >> 24), uint8_t(block >> 16), uint8_t(block >> 8), uint8_t(block)};
+        mac->update(index, 4);
+        mac->final(u.data());
+        t = u;
+        for (size_t i = 1; i < iterations; ++i) {
+            if (i % kAskEvery == 0 && keepGoing && !keepGoing()) {
+                Botan::secure_scrub_memory(u.data(), u.size());
+                Botan::secure_scrub_memory(t.data(), t.size());
+                out.fill(0);
+                return {};
+            }
+            mac->update(u.data(), u.size());
+            mac->final(u.data());
+            for (size_t k = 0; k < length; ++k)
+                t[k] ^= u[k];
+        }
+        out.append(reinterpret_cast<const char *>(t.data()),
+                   qsizetype(std::min(length, size_t(size - out.size()))));
+    }
+    Botan::secure_scrub_memory(u.data(), u.size());
+    Botan::secure_scrub_memory(t.data(), t.size());
     return out;
 }
 
-QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, const QByteArray &salt, int size)
+// Botan's scrypt does not stop midway; it takes seconds at most (1 GiB).
+QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, const QByteArray &salt, int size,
+                  const std::function<bool()> &keepGoing)
 {
+    if (keepGoing && !keepGoing())
+        return {};
     QByteArray out(size, Qt::Uninitialized);
     Botan::PasswordHashFamily::create_or_throw("Scrypt")
         ->from_params(n, r, p)
@@ -75,17 +109,30 @@ QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, cons
     return out;
 }
 
+std::optional<DerivedKey> finish(QByteArray *bytes, int keySize)
+{
+    if (bytes->isEmpty())
+        return std::nullopt; // Stopped.
+    DerivedKey key = split(*bytes, keySize);
+    bytes->fill(0);
+    return key;
+}
+
 } // namespace
 
-DerivedKey deriveKey(Cipher cipher, KeySchedule schedule, int multiplier, const QByteArray &material,
-                     const QByteArray &salt)
+std::optional<DerivedKey> deriveKey(Cipher cipher, KeySchedule schedule, int multiplier,
+                                    const QByteArray &material, const QByteArray &salt,
+                                    const std::function<bool()> &keepGoing)
 {
     constexpr int kSize256 = 32 + 32 + 2;
+    QByteArray bytes;
     switch (schedule) {
     case KeySchedule::Fcrypt128: // KeyIterations = 1000, SHA1.
-        return split(pbkdf2("SHA-1", 1000, material, salt, 16 + 16 + 2), 16);
+        bytes = pbkdf2("SHA-1", 1000, material, salt, 16 + 16 + 2, keepGoing);
+        return finish(&bytes, 16);
     case KeySchedule::Fcrypt256: // KeyIterations = 1000, Whirlpool.
-        return split(pbkdf2("Whirlpool", 1000, material, salt, kSize256), 32);
+        bytes = pbkdf2("Whirlpool", 1000, material, salt, kSize256, keepGoing);
+        return finish(&bytes, 32);
     case KeySchedule::Pbkdf2:
     case KeySchedule::Scrypt:
     case KeySchedule::Hybrid:
@@ -108,20 +155,19 @@ DerivedKey deriveKey(Cipher cipher, KeySchedule schedule, int multiplier, const 
     case 7: parallel = 8; break;
     default: break;
     }
-    QByteArray bytes;
     switch (cipher) {
     case Cipher::Aes: // fcaes256
         bytes = schedule == KeySchedule::Pbkdf2
-                    ? pbkdf2("Whirlpool", m * 100000 + 25000, material, salt, kSize256)
-                    : scrypt(memory, 8, parallel, material, salt, kSize256);
+                    ? pbkdf2("Whirlpool", m * 100000 + 25000, material, salt, kSize256, keepGoing)
+                    : scrypt(memory, 8, parallel, material, salt, kSize256, keepGoing);
         break;
     case Cipher::Twofish: // fctf256
         if (schedule == KeySchedule::Pbkdf2)
-            bytes = pbkdf2("SHA-512", m * 100000 + 50000, material, salt, kSize256);
+            bytes = pbkdf2("SHA-512", m * 100000 + 50000, material, salt, kSize256, keepGoing);
         else if (schedule == KeySchedule::Hybrid)
-            bytes = scrypt(memory / 2, 16, parallel, material, salt, kSize256);
+            bytes = scrypt(memory / 2, 16, parallel, material, salt, kSize256, keepGoing);
         else
-            bytes = scrypt(memory, 8, parallel, material, salt, kSize256);
+            bytes = scrypt(memory, 8, parallel, material, salt, kSize256, keepGoing);
         break;
     case Cipher::Serpent: { // fcsp256
         size_t iterations = m * 100000 + 75000;
@@ -130,14 +176,12 @@ DerivedKey deriveKey(Cipher cipher, KeySchedule schedule, int multiplier, const 
                                                  25075000};
             iterations = multiplier >= 1 && multiplier <= 7 ? kHybrid[multiplier] : 75000;
         }
-        bytes = schedule == KeySchedule::Scrypt ? scrypt(memory, 8, parallel, material, salt, kSize256)
-                                                : pbkdf2("SHA-3(512)", iterations, material, salt, kSize256);
+        bytes = schedule == KeySchedule::Scrypt ? scrypt(memory, 8, parallel, material, salt, kSize256, keepGoing)
+                                                : pbkdf2("SHA-3(512)", iterations, material, salt, kSize256, keepGoing);
         break;
     }
     }
-    DerivedKey key = split(bytes, 32);
-    bytes.fill(0);
-    return key;
+    return finish(&bytes, 32);
 }
 
 } // namespace ceazip::pea

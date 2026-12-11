@@ -40,6 +40,9 @@
 
 #include <QByteArray>
 
+#include <functional>
+#include <optional>
+
 namespace ceazip::pea {
 
 enum class Cipher { Aes, Twofish, Serpent };
@@ -60,8 +63,11 @@ struct DerivedKey
 };
 
 // From the key material (password, headers, keyfile) and the 12-byte salt;
-// multiplier is the archive header's iteration multiplier (0-7).
-DerivedKey deriveKey(Cipher cipher, KeySchedule schedule, int multiplier, const QByteArray &material,
-                     const QByteArray &salt);
+// multiplier is the archive header's iteration multiplier (0-7). keepGoing
+// is asked every few thousand PBKDF2 iterations (and before scrypt); when it
+// returns false, nothing is returned.
+std::optional<DerivedKey> deriveKey(Cipher cipher, KeySchedule schedule, int multiplier,
+                                    const QByteArray &material, const QByteArray &salt,
+                                    const std::function<bool()> &keepGoing = {});
 
 } // namespace ceazip::pea

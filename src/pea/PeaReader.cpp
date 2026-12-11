@@ -491,16 +491,19 @@ private:
         }
         if (!progress())
             return false;
-        bool right = false;
+        StreamCipher::Opened opened = StreamCipher::Opened::WrongPassword;
         try {
-            right = m_cipher->open(material, subheaders);
+            // Key derivation can take a minute: Stop is asked as it goes.
+            opened = m_cipher->open(material, subheaders, [this] { return progress(); });
         } catch (const std::exception &e) {
             material.fill(0);
             m_result->error = tr("The keys could not be made: %1").arg(QString::fromLocal8Bit(e.what()));
             return false;
         }
         material.fill(0);
-        if (!right) {
+        if (opened == StreamCipher::Opened::Stopped)
+            return false; // progress() said so.
+        if (opened == StreamCipher::Opened::WrongPassword) {
             m_cipher.reset();
             m_result->wrongPassword = true;
             m_result->error = tr("Wrong password or keyfile.");

@@ -22,6 +22,7 @@
 #include <QByteArray>
 #include <QString>
 
+#include <functional>
 #include <memory>
 
 namespace ceazip::pea {
@@ -36,9 +37,11 @@ public:
 
     // The crypto subheaders' total size (16 per cipher).
     virtual int subheaderSize() const = 0;
+    enum class Opened { Yes, WrongPassword, Stopped };
     // Derives the keys from the key material (password, the archive's first
-    // 22 bytes, keyfile) and the subheaders; false for a wrong password.
-    virtual bool open(const QByteArray &material, const QByteArray &subheaders) = 0;
+    // 22 bytes, keyfile) and the subheaders; keepGoing is asked as it goes.
+    virtual Opened open(const QByteArray &material, const QByteArray &subheaders,
+                        const std::function<bool()> &keepGoing) = 0;
     // A cascade's 1-128 bytes of padding come before the data.
     virtual bool padded() const = 0;
     // Decrypts in place, in stream order.

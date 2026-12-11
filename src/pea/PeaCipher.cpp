@@ -180,9 +180,13 @@ public:
     bool padded() const override { return false; }
     int tagSize() const override { return 16; }
 
-    bool open(const QByteArray &material, const QByteArray &subheaders) override
+    Opened open(const QByteArray &material, const QByteArray &subheaders,
+                const std::function<bool()> &keepGoing) override
     {
-        DerivedKey key = deriveKey(m_cipher, m_schedule, 0, material, salt(subheaders));
+        std::optional<DerivedKey> derived = deriveKey(m_cipher, m_schedule, 0, material, salt(subheaders), keepGoing);
+        if (!derived)
+            return Opened::Stopped;
+        DerivedKey &key = *derived;
         const bool right = key.verifier == verifier(subheaders);
         if (right) {
             if (m_hmac)
@@ -192,7 +196,7 @@ public:
         }
         key.key.fill(0);
         key.nonce.fill(0);
-        return right;
+        return right ? Opened::Yes : Opened::WrongPassword;
     }
 
     void decrypt(QByteArray *data) override { m_layer->decrypt(data); }
@@ -221,7 +225,8 @@ public:
     bool padded() const override { return true; }
     int tagSize() const override { return 48; }
 
-    bool open(const QByteArray &material, const QByteArray &subheaders) override
+    Opened open(const QByteArray &material, const QByteArray &subheaders,
+                const std::function<bool()> &keepGoing) override
     {
         // The second and third ciphers' key material is the first's, masked
         // with its length, each byte's index and a letter of the name.
@@ -236,7 +241,20 @@ public:
         DerivedKey keys[3];
         QByteArray check(2, '\0');
         for (int i = 0; i < 3; ++i) {
-            keys[i] = deriveKey(cipher(i), m_schedule, m_multiplier, *materials[i], salt(subheaders.mid(16 * i, 16)));
+            std::optional<DerivedKey> derived = deriveKey(cipher(i), m_schedule, m_multiplier, *materials[i],
+                                                          salt(subheaders.mid(16 * i, 16)), keepGoing);
+            if (!derived) {
+                second.fill(0);
+                third.fill(0);
+                for (DerivedKey &key : keys) {
+                    key.key.fill(0);
+                    key.nonce.fill(0);
+                }
+                return Opened::Stopped;
+            }
+            keys[i] = *derived;
+            derived->key.fill(0);
+            derived->nonce.fill(0);
             check[0] = char(check.at(0) ^ keys[i].verifier.at(0));
             check[1] = char(check.at(1) ^ keys[i].verifier.at(1));
         }
@@ -249,7 +267,7 @@ public:
             keys[i].key.fill(0);
             keys[i].nonce.fill(0);
         }
-        return right;
+        return right ? Opened::Yes : Opened::WrongPassword;
     }
 
     void decrypt(QByteArray *data) override
