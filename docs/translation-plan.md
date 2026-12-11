@@ -174,7 +174,7 @@ maps LCL controls to Qt widgets as a starting point.
    Deleting and secure deleting, `WIPE`: done. Free space wiping
    (`SANITIZE`), benchmarks and previews: not translated for now.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
-   filters, image tools, web search.
+   filters, image tools, web search. (Password and keyfile: done.)
 8. **Themes, layout options, settings screen.**
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
    AppImage. (Windows shell extension and installer, macOS bundle and

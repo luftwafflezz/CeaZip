@@ -57,7 +57,8 @@ QStringList peaCreateArguments(const QString &archive, const QStringList &inputs
                           QString::number(std::max<qint64>(options.volumeSize, 0)), compression(options.level),
                           QStringLiteral("SHA3_256"), QStringLiteral("CRC32")};
     if (options.encrypt)
-        arguments << QStringLiteral("SRIATS") << QStringLiteral("STDIN") << QStringLiteral("NOKEYFILE");
+        arguments << QStringLiteral("SRIATS") << QStringLiteral("STDIN")
+                  << (options.keyfile.isEmpty() ? QStringLiteral("NOKEYFILE") : options.keyfile);
     else
         arguments << QStringLiteral("RIPEMD160") << QStringLiteral("BATCH");
     arguments << QStringLiteral("FROMCL") << inputs;

@@ -8,6 +8,7 @@
 #include "app/TaskDialog.h"
 
 #include "core/Location.h"
+#include "core/Secret.h"
 #include "core/Settings.h"
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
@@ -408,6 +409,41 @@ private slots:
         QVERIFY(list(path("docs.7z"), QStringLiteral("pw")).contains(QStringLiteral("docs/a.txt")));
         QVERIFY(test(path("docs.7z"), QStringLiteral("pw")));
         QVERIFY(!test(path("docs.7z"), QStringLiteral("wrong")));
+    }
+
+    void encryptsWithKeyfile()
+    {
+        select({QStringLiteral("docs")});
+        const QString key = path("notes.txt");
+        createWith([&key](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))
+                ->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("keyfile"))->setText(key);
+        });
+        // As PeaZip: the keyfile's hash, then the password.
+        QVERIFY(test(path("docs.7z"), *core::keyfileHash(key) + QStringLiteral("pw")));
+        QVERIFY(!test(path("docs.7z"), QStringLiteral("pw")));
+    }
+
+    void encryptsPeaWithKeyfile()
+    {
+        select({QStringLiteral("docs")});
+        const QString key = path("notes.txt");
+        createWith([&key](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("pea"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))
+                ->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("keyfile"))->setText(key);
+        });
+        pea::PeaOptions options;
+        options.mode = pea::PeaMode::Test;
+        options.password = "pw";
+        QVERIFY(pea::readPea(path("docs.pea"), options).wrongPassword);
+        options.keyfile = key;
+        const pea::PeaResult result = pea::readPea(path("docs.pea"), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
     }
 
     void zipPasswordUsesAes()

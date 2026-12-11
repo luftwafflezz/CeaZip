@@ -4,10 +4,12 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/MainWindow.h"
+#include "app/PasswordDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
 #include "core/Location.h"
+#include "core/Secret.h"
 #include "core/Settings.h"
 #include "core/backends/SevenZipLocator.h"
 
@@ -21,7 +23,6 @@
 #include <QPlainTextEdit>
 #include <QDialogButtonBox>
 #include <QPushButton>
-#include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMenu>
@@ -330,9 +331,9 @@ private slots:
     void opensFileWithTheKnownPassword()
     {
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(home("hidden.7z"));
@@ -341,6 +342,100 @@ private slots:
         QTRY_COMPARE(m_desktop.urls.size(), 1);
         QCOMPARE(testsupport::readFile(m_desktop.urls.first().toLocalFile()), QByteArray("world\n"));
         QCOMPARE(asked, 1);
+    }
+
+    // A keyfile's hash goes before the password, as in PeaZip.
+    void opensSevenZipWithAKeyfile()
+    {
+        const QString key = m_tmp.filePath(QStringLiteral("key.bin"));
+        writeFile(key, "a key\n");
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        const QString archive = m_tmp.filePath(QStringLiteral("keyed.7z"));
+        sevenZip({QStringLiteral("a"), QStringLiteral("-p") + *core::keyfileHash(key) + QStringLiteral("pw"),
+                  QStringLiteral("-mhe=on"), archive, src + "/b.txt"});
+        whenShown<app::PasswordDialog>([&key](app::PasswordDialog *dialog) {
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), key, {}});
+            dialog->accept();
+        });
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), archiveLocation(archive));
+        activate(QStringLiteral("b.txt *"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QCOMPARE(testsupport::readFile(m_desktop.urls.first().toLocalFile()), QByteArray("world\n"));
+    }
+
+    // PEA takes the keyfile itself.
+    void opensPeaWithAKeyfile()
+    {
+        const QString key = m_tmp.filePath(QStringLiteral("key.bin"));
+        writeFile(key, "a key\n");
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        const QString base = m_tmp.filePath(QStringLiteral("keyed"));
+        QProcess pea;
+        pea.start(QStringLiteral(CEAZIP_PEA_DIR "/ceazip-pea"),
+                  {QStringLiteral("PEA"), base, QStringLiteral("0"), QStringLiteral("PCOMPRESS2"),
+                   QStringLiteral("SHA3_256"), QStringLiteral("CRC32"), QStringLiteral("EAX256"),
+                   QStringLiteral("BATCH"), QStringLiteral("pw"), key, QStringLiteral("FROMCL"),
+                   src + "/b.txt"});
+        QVERIFY(pea.waitForFinished(60000));
+        QVERIFY2(pea.exitCode() == 0, pea.readAllStandardOutput().constData());
+        int asked = 0;
+        whenShown<app::PasswordDialog>([this, &key, &asked](app::PasswordDialog *dialog) {
+            // Without the keyfile first: asked again.
+            ++asked;
+            whenShown<app::PasswordDialog>([&key, &asked](app::PasswordDialog *again) {
+                ++asked;
+                again->setSecret(core::Secret{QStringLiteral("pw"), key, {}});
+                again->accept();
+            });
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
+            dialog->accept();
+        });
+        const QString archive = base + QStringLiteral(".pea");
+        m_window->openArchive(archive);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->location(), archiveLocation(archive), 20000);
+        QCOMPARE(asked, 2);
+        QTRY_COMPARE(names(), QStringList{"b.txt"});
+        // ceazip-pea is given the keyfile too.
+        QTRY_VERIFY(!m_window->isReading());
+        action("test")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished()
+                                     && taskDialogText().contains(QStringLiteral("Everything is OK")),
+                                 20000);
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+    }
+
+    // Made by PeaZip with a keyfile and no password: "default" is the
+    // password it used.
+    void opensPeaWithAKeyfileOnly()
+    {
+        const QString key = m_tmp.filePath(QStringLiteral("key.bin"));
+        writeFile(key, "a key\n");
+        const QString src = m_tmp.filePath(QStringLiteral("src"));
+        const QString base = m_tmp.filePath(QStringLiteral("keyonly"));
+        QProcess pea;
+        pea.start(QStringLiteral(CEAZIP_PEA_DIR "/ceazip-pea"),
+                  {QStringLiteral("PEA"), base, QStringLiteral("0"), QStringLiteral("PCOMPRESS2"),
+                   QStringLiteral("SHA3_256"), QStringLiteral("CRC32"), QStringLiteral("EAX256"),
+                   QStringLiteral("BATCH"), QStringLiteral("default"), key, QStringLiteral("FROMCL"),
+                   src + "/b.txt"});
+        QVERIFY(pea.waitForFinished(60000));
+        QVERIFY2(pea.exitCode() == 0, pea.readAllStandardOutput().constData());
+        whenShown<app::PasswordDialog>([&key](app::PasswordDialog *dialog) {
+            dialog->setSecret(core::Secret{QString(), key, {}});
+            dialog->accept();
+        });
+        const QString archive = base + QStringLiteral(".pea");
+        m_window->openArchive(archive);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->location(), archiveLocation(archive), 20000);
+        QTRY_VERIFY(!m_window->isReading());
+        action("test")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished()
+                                     && taskDialogText().contains(QStringLiteral("Everything is OK")),
+                                 20000);
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
     }
 
     void archiveInsideArchiveIsBrowsed()
@@ -402,9 +497,9 @@ private slots:
         m_window->openArchive(locked);
         QTRY_COMPARE(m_window->location(), archiveLocation(locked));
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("wrong"));
+            dialog->setSecret(core::Secret{QStringLiteral("wrong"), {}, {}});
             dialog->accept();
         });
         QString shown;
@@ -421,9 +516,9 @@ private slots:
         QTRY_VERIFY(!visibleTaskDialog());
 
         // Asked again, not tried with the wrong one.
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         activate(QStringLiteral("b.txt *"));
@@ -534,14 +629,14 @@ private slots:
         const QString pea = home("locked.pea");
         QVERIFY(QFile::copy(peaFixture("triats.pea"), pea));
         QStringList prompts;
-        whenShown<QInputDialog>([this, &prompts](QInputDialog *dialog) {
-            prompts << dialog->labelText();
-            whenShown<QInputDialog>([&prompts](QInputDialog *again) {
-                prompts << again->labelText();
-                again->setTextValue(QStringLiteral("pw"));
+        whenShown<app::PasswordDialog>([this, &prompts](app::PasswordDialog *dialog) {
+            prompts << dialog->findChild<QLabel *>(QStringLiteral("prompt"))->text();
+            whenShown<app::PasswordDialog>([&prompts](app::PasswordDialog *again) {
+                prompts << again->findChild<QLabel *>(QStringLiteral("prompt"))->text();
+                again->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
                 again->accept();
             });
-            dialog->setTextValue(QStringLiteral("pW"));
+            dialog->setSecret(core::Secret{QStringLiteral("pW"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(pea);
@@ -659,7 +754,7 @@ private slots:
     void cancelledPasswordStays()
     {
         bool asked = false;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             asked = true;
             dialog->reject();
         });
@@ -675,7 +770,7 @@ private slots:
         // Review finding: the finished listing's runner was deleted while
         // the prompt was open, and moving elsewhere then stopped it again.
         bool asked = false;
-        whenShown<QInputDialog>([this, &asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([this, &asked](app::PasswordDialog *dialog) {
             asked = true;
             QTest::qWait(100); // let deferred deletes run in the dialog's loop
             m_window->goUp();
@@ -711,7 +806,7 @@ private slots:
     void navigatingAwayCancelsReading()
     {
         bool asked = false;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             asked = true;
             dialog->reject();
         });
@@ -748,21 +843,21 @@ private slots:
     void reenteringUsesCachedPassword()
     {
         int asked = 0;
-        whenShown<QInputDialog>([this, &asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([this, &asked](app::PasswordDialog *dialog) {
             ++asked;
             // Any later prompt is a failure: answer it so the test ends.
-            whenShown<QInputDialog>([&asked](QInputDialog *again) {
+            whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *again) {
                 ++asked;
                 again->reject();
             });
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(home("hidden.7z"));
         QTRY_COMPARE(m_window->location(), archiveLocation(home("hidden.7z")));
         m_window->goUp();
         QTRY_COMPARE(m_window->location(), diskLocation(m_home));
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
             dialog->reject();
         });
@@ -897,9 +992,9 @@ private slots:
     void refreshKeepsPassword()
     {
         int asked = 0;
-        whenShown<QInputDialog>([&asked](QInputDialog *dialog) {
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
             ++asked;
-            dialog->setTextValue(QStringLiteral("pw"));
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
             dialog->accept();
         });
         m_window->openArchive(home("hidden.7z"));

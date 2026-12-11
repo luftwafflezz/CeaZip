@@ -8,6 +8,7 @@
 #include "ArchiveModel.h"
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
+#include "PasswordDialog.h"
 #include "SecureDeleteDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
@@ -44,7 +45,6 @@
 #include <QFutureWatcher>
 #include <QHeaderView>
 #include <QIcon>
-#include <QInputDialog>
 #include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
@@ -74,10 +74,11 @@ namespace {
 
 // ceazip-pea's arguments, as PeaZip's compose_unpea_cl, but the password
 // goes over standard input (peaPasswordInput), not the command line.
-QStringList peaArguments(const QString &archive, const QString &output, const QString &mode)
+QStringList peaArguments(const QString &archive, const QString &output, const QString &mode,
+                         const core::Secret &secret)
 {
-    return {QStringLiteral("UNPEA"), archive, output, QStringLiteral("RESETDATE"),
-            QStringLiteral("RESETATTR"), mode, QStringLiteral("STDIN"), QStringLiteral("NOKEYFILE")};
+    return {QStringLiteral("UNPEA"), archive, output, QStringLiteral("RESETDATE"), QStringLiteral("RESETATTR"),
+            mode, QStringLiteral("STDIN"), secret.keyfile.isEmpty() ? QStringLiteral("NOKEYFILE") : secret.keyfile};
 }
 
 QByteArray peaPasswordInput(const QString &password)
@@ -86,11 +87,12 @@ QByteArray peaPasswordInput(const QString &password)
 }
 
 // A PEA archive's listing, read by CeaZip; stop stops it.
-core::ArchiveListing peaListing(const QString &archive, const QString &password,
+core::ArchiveListing peaListing(const QString &archive, const core::Secret &secret,
                                 const std::shared_ptr<std::atomic<bool>> &stop)
 {
     pea::PeaOptions options;
-    options.password = password.toUtf8();
+    options.password = secret.peaPassword().toUtf8();
+    options.keyfile = secret.keyfile;
     options.progress = [stop](qint64, qint64) { return !stop->load(); };
     const pea::PeaResult result = pea::readPea(archive, options);
     core::ArchiveListing listing;
@@ -242,7 +244,7 @@ void MainWindow::openArchive(const QString &path)
     // Opening an archive again forgets a contents password typed since it
     // was listed: that one was never checked.
     if (m_listed.path == archive)
-        m_password = m_listed.password;
+        m_secret = m_listed.secret;
     go(core::archiveLocation(archive), Move::Visit);
 }
 
@@ -318,12 +320,12 @@ void MainWindow::go(const core::Location &target, Move move, const QString &sele
             // Entering from outside: only the password the listing checked.
             // Moving inside keeps one typed for Extract or Test.
             if (!shown)
-                m_password = m_listed.password;
+                m_secret = m_listed.secret;
             showArchiveFolder(target, select, flat);
             commit(target, move);
             return;
         }
-        m_pending = PendingListing{nullptr, 0, target, move, select, QString(), flat, nullptr};
+        m_pending = PendingListing{nullptr, 0, target, move, select, core::Secret(), flat, nullptr};
         startListing();
         return;
     }
@@ -397,7 +399,7 @@ void MainWindow::refresh()
         // size), with the password the last listing checked. m_listed stays
         // as it is until the new listing replaces it.
         cancelReading();
-        m_pending = PendingListing{nullptr, 0, here, Move::Stay, QString(), m_listed.password,
+        m_pending = PendingListing{nullptr, 0, here, Move::Stay, QString(), m_listed.secret,
                                    std::nullopt, nullptr};
         startListing();
         return;
@@ -589,9 +591,9 @@ void MainWindow::startListing()
                     m_pending->stop.reset();
                     showListing(watcher->result(), QString());
                 });
-        const QString password = m_pending->password;
+        const core::Secret secret = m_pending->secret;
         watcher->setFuture(
-            QtConcurrent::run([archive, password, stop]() { return peaListing(archive, password, stop); }));
+            QtConcurrent::run([archive, secret, stop]() { return peaListing(archive, secret, stop); }));
         statusBar()->showMessage(tr("Reading %1...").arg(QFileInfo(archive).fileName()));
         updateActions();
         return;
@@ -654,7 +656,7 @@ void MainWindow::startListing()
         runner->start(program, core::zpaqListArguments(archive), QByteArray());
     else
         runner->start(program, core::sevenZipListArguments(archive),
-                      core::sevenZipPasswordInput(m_pending->password));
+                      core::sevenZipPasswordInput(m_pending->secret.combined()));
     updateActions();
 }
 
@@ -668,17 +670,17 @@ void MainWindow::showListing(const core::ArchiveListing &listing, const QString 
     const QString name = QFileInfo(m_pending->target.archive).fileName();
 
     if (listing.needsPassword) {
-        const QString prompt = m_pending->password.isEmpty()
-            ? tr("%1 is encrypted. Enter its password:").arg(name)
-            : tr("Wrong password for %1. Enter its password:").arg(name);
+        const QString prompt = m_pending->secret.isEmpty()
+            ? tr("%1 is encrypted. Enter its password, keyfile or both:").arg(name)
+            : tr("Wrong password or keyfile for %1. Enter them again:").arg(name);
         const int generation = m_pending->generation;
-        QString password = m_pending->password;
-        const bool answered = askPassword(prompt, &password);
+        core::Secret secret = m_pending->secret;
+        const bool answered = askPassword(prompt, &secret);
         // The user may have gone elsewhere while the dialog was open.
         if (!m_pending || m_pending->generation != generation)
             return;
         if (answered) {
-            m_pending->password = password;
+            m_pending->secret = secret;
             startListing();
             return;
         }
@@ -723,8 +725,8 @@ void MainWindow::showListing(const core::ArchiveListing &listing, const QString 
     }
     m_model->setListing(listing, std::move(tree));
     const QFileInfo info(done.target.archive);
-    m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.password};
-    m_password = done.password;
+    m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.secret};
+    m_secret = done.secret;
     showArchiveFolder(done.target, done.select, done.flat);
     commit(done.target, done.move);
 }
@@ -768,8 +770,8 @@ void MainWindow::testArchive()
         const QString program = peaProgram();
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-                    peaArguments(archive, QStringLiteral("AUTONAME"), QStringLiteral("EXTRACT2TESTB")),
-                    QString(), peaPasswordInput(m_password), program, true);
+                    peaArguments(archive, QStringLiteral("AUTONAME"), QStringLiteral("EXTRACT2TESTB"), m_secret),
+                    QString(), peaPasswordInput(m_secret.peaPassword()), program, true);
         return;
     }
     if (core::backendFor(archive) == core::Backend::Ace) {
@@ -801,7 +803,7 @@ void MainWindow::testArchive()
     }
     runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
             core::sevenZipTestArguments(archive), QString(),
-            core::sevenZipPasswordInput(m_password));
+            core::sevenZipPasswordInput(m_secret.combined()));
 }
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
@@ -839,7 +841,7 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     }
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
             core::sevenZipExtractArguments(archive, options), options.outputDirectory,
-            core::sevenZipPasswordInput(m_password));
+            core::sevenZipPasswordInput(m_secret.combined()));
 }
 
 void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
@@ -1027,8 +1029,8 @@ void MainWindow::extractPea(const QString &archive, const QString &parentFolder,
     for (int n = 1; QFileInfo::exists(folder); ++n)
         folder = QDir(parentFolder).filePath(name + QStringLiteral(" - %1").arg(n));
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR")), folder,
-            peaPasswordInput(m_password), program, true);
+            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR"), m_secret), folder,
+            peaPasswordInput(m_secret.peaPassword()), program, true);
 }
 
 void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
@@ -1109,7 +1111,7 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
         options.keepPaths = false; // Only the file, under its own name.
         options.items = {entry.path};
         arguments = core::sevenZipExtractArguments(archive, options);
-        input = core::sevenZipPasswordInput(m_password);
+        input = core::sevenZipPasswordInput(m_secret.combined());
         output = QDir(folder).filePath(entry.name);
     }
 
@@ -1128,7 +1130,7 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
                 if (!result.succeeded()) {
                     // Asked again next time, not tried with the wrong one.
                     if (sevenZip && core::sevenZipOutputReportsWrongPassword(result.output)) {
-                        m_password = m_listed.password;
+                        m_secret = m_listed.secret;
                         QMessageBox::warning(this, tr("Cannot open"),
                                              tr("Wrong password for %1.").arg(name));
                     }
@@ -1206,25 +1208,27 @@ QString MainWindow::externalProgram(const QString &name)
     return program;
 }
 
-bool MainWindow::askPassword(const QString &prompt, QString *password)
+bool MainWindow::askPassword(const QString &prompt, core::Secret *secret)
 {
-    bool ok = false;
-    const QString text = QInputDialog::getText(this, tr("Password"), prompt, QLineEdit::Password,
-                                               QString(), &ok);
-    if (!ok)
+    PasswordDialog dialog(prompt, this);
+    dialog.setSecret(*secret);
+    if (dialog.exec() != QDialog::Accepted)
         return false;
-    *password = text;
+    const std::optional<core::Secret> given = dialog.secret();
+    if (!given)
+        return false; // The keyfile went while the dialog closed.
+    *secret = *given;
     return true;
 }
 
 bool MainWindow::ensureContentsPassword()
 {
-    if (!m_model->listing().encrypted || !m_password.isEmpty())
+    if (!m_model->listing().encrypted || !m_secret.isEmpty())
         return true;
     // Not kept with the listing: nothing checks it before the task runs.
-    return askPassword(tr("%1 has encrypted contents. Enter its password:")
+    return askPassword(tr("%1 has encrypted contents. Enter its password, keyfile or both:")
                            .arg(QFileInfo(archivePath()).fileName()),
-                       &m_password);
+                       &m_secret);
 }
 
 QString MainWindow::sevenZipProgram()
@@ -1358,13 +1362,19 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
                                       + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
     core::CreateCommand command =
         core::createArchiveCommand(program, archive, dialog.inputs(), options);
-    QByteArray input = core::sevenZipAddPasswordInput(dialog.password());
+    // Read when accepted: it may have gone since.
+    const std::optional<core::Secret> secret = dialog.secret();
+    if (!secret) {
+        QMessageBox::warning(this, tr("Keyfile"), tr("The keyfile could not be read."));
+        return;
+    }
+    QByteArray input = core::sevenZipAddPasswordInput(secret->combined());
     if (pea) {
         // ceazip-pea removes what it wrote when it fails or is stopped.
         command.program = peaProgram();
         if (command.program.isEmpty())
             return;
-        input = options.encrypt ? peaPasswordInput(dialog.password()) : QByteArray();
+        input = options.encrypt ? peaPasswordInput(secret->peaPassword()) : QByteArray();
     } else if (!core::sevenZipWrites(options.type)) {
         const std::optional<core::StreamTool> tool = core::streamToolForType(options.type);
         command.program = tool ? streamProgram(*tool)
