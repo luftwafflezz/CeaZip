@@ -16,6 +16,8 @@ add_library(ceazip_app STATIC
     SelectDialog.cpp
     WebSearchDialog.h
     WebSearchDialog.cpp
+    ViewerZoom.h
+    ViewerZoom.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h
