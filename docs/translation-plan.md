@@ -180,7 +180,10 @@ maps LCL controls to Qt widgets as a starting point.
    (`unitinput`): renaming and new folders on the disk done; its search
    and "move to" uses are not translated. Image tools (rotate, resize and
    convert, crop): done; the image viewer is not translated yet.)
-8. **Themes, layout options, settings screen.**
+8. **Themes, layout options, settings screen.** (Themes: light and dark
+   palettes instead of PeaZip's colour and icon themes. Layout: the bars
+   and the side panel shown or hidden, the window's size kept. Settings
+   screen: not yet.)
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
    AppImage. (Windows shell extension and installer, macOS bundle and
    services: deferred, see "Platform scope".)

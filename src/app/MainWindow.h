@@ -35,6 +35,7 @@ class QLineEdit;
 class QMenu;
 class QModelIndex;
 class QStackedWidget;
+class QToolBar;
 class QTreeWidget;
 class QTreeWidgetItem;
 class QTreeView;
@@ -104,6 +105,7 @@ signals:
     void restartRequested(const QStringList &arguments);
 
 protected:
+    void closeEvent(QCloseEvent *event) override;
     // Files dropped from a file manager: PeaZip's FormDropFiles.
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragMoveEvent(QDragMoveEvent *event) override;
@@ -144,6 +146,11 @@ private:
     // one saves it for the next start.
     void createLanguageMenu(QMenu *menu);
     void createToolBar();
+    void createViewMenu(QMenu *menu);
+    void createThemeMenu(QMenu *menu);
+    void applyLayout();
+    // A message in the status bar that shows it while there, hidden or not.
+    void warn(const QString &message);
     QWidget *createNavigationBar();
     // The side panel: a selector (bookmarks and history join it later) over
     // a folder tree of the disk.
@@ -292,6 +299,14 @@ private:
     QFileSystemModel *m_treeModel = nullptr;
     QTreeView *m_tree = nullptr;
     QComboBox *m_sideSelector = nullptr;
+    QToolBar *m_toolBar = nullptr;
+    QWidget *m_navigationBar = nullptr;
+    QWidget *m_sidePanel = nullptr;
+    QAction *m_showToolBarAction = nullptr;
+    QAction *m_showNavigationBarAction = nullptr;
+    QAction *m_showSidePanelAction = nullptr;
+    QAction *m_showStatusBarAction = nullptr;
+    QString m_warning;
     QStackedWidget *m_sidePages = nullptr;
     QTreeWidget *m_bookmarkList = nullptr;
     QTreeWidget *m_historyList = nullptr;
