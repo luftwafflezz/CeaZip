@@ -50,7 +50,9 @@ QStringList sevenZipListArguments(const QString &archive)
     // charset switch it adds is for Windows consoles). CeaZip keeps error
     // messages (no -bse0) on stderr so it can show them.
     QStringList args{QStringLiteral("l")};
-    args << QStringLiteral("-slt") << QStringLiteral("-bb0") << QStringLiteral("-bsp0")
+    // Not in PeaZip: -spd, so that the archive's name is a name ("q*.7z"
+    // would also be qZ.7z).
+    args << QStringLiteral("-slt") << QStringLiteral("-bb0") << QStringLiteral("-bsp0") << QStringLiteral("-spd")
          << QStringLiteral("--") << archive;
     return args;
 }
@@ -60,7 +62,7 @@ QStringList sevenZipTestArguments(const QString &archive)
     // compose_un7z_cl(), mode 'test': verbose log, errors in the log,
     // progress on stderr.
     QStringList args{QStringLiteral("t"), QStringLiteral("-bb1"), QStringLiteral("-bse1"),
-                     QStringLiteral("-bsp2")};
+                     QStringLiteral("-bsp2"), QStringLiteral("-spd")};
     args << QStringLiteral("--") << archive;
     return args;
 }
@@ -96,6 +98,12 @@ bool hasWildcards(const QString &name)
     return name.contains(QLatin1Char('*')) || name.contains(QLatin1Char('?'));
 }
 
+bool sevenZipReadsPatterns(const QStringList &args)
+{
+    const qsizetype end = args.indexOf(QStringLiteral("--"));
+    return !args.mid(0, end).contains(QStringLiteral("-spd"));
+}
+
 QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtractOptions &options)
 {
     // compose_un7z_cl(), modes 'ext' and 'neutral': function, overwrite
@@ -111,15 +119,16 @@ QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtra
         args << QStringLiteral("-o") + out;
     }
     args << QStringLiteral("-bb1") << QStringLiteral("-bse1") << QStringLiteral("-bsp2");
-    // Not in PeaZip: names chosen from the list are names, so '*' and '?'
-    // in them must not match other items; not with filters, whose
-    // wildcards -spd would turn off.
-    const bool filtered = options.filters.active();
-    if (!options.items.isEmpty() && !filtered)
+    // Not in PeaZip: the archive's name and the names chosen from the
+    // list are names, so '*' and '?' in them must not match others; not
+    // with filters, whose wildcards -spd would turn off (see
+    // sevenZipReadsPatterns()).
+    const QStringList filters = sevenZipFilterSwitches(options.filters, options.items.isEmpty());
+    if (filters.isEmpty())
         args << QStringLiteral("-spd");
     for (const QString &item : options.items)
         args << QStringLiteral("-i!") + item;
-    args << sevenZipFilterSwitches(options.filters, options.items.isEmpty());
+    args << filters;
     args << QStringLiteral("--") << archive;
     return args;
 }

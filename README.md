@@ -117,9 +117,11 @@ browses folders and archives in one list:
   wildcards (`*.log`, `tmp`), one a line, of names to leave out when
   adding and extracting, and of the only names to take when extracting,
   each in subfolders too or not. While they are on, the status bar says
-  so. They apply to what 7-Zip adds and extracts; with them on, names
+  so. They apply to what 7-Zip adds and extracts; with them on, paths
   with `*` or `?` in them cannot be told from patterns, and adding or
-  extracting them is refused.
+  extracting them is refused. Otherwise CeaZip always passes 7-Zip
+  `-spd`, so that names are names: an archive named `q*.7z` is not also
+  `qZ.7z`.
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,

@@ -16,13 +16,14 @@ class TestSevenZipCommand : public QObject
 private slots:
     void list()
     {
-        const QStringList expected{"l", "-slt", "-bb0", "-bsp0", "--", "-odd name.7z"};
+        // -spd: the archive's name is a name ("q*.7z" is not also qZ.7z).
+        const QStringList expected{"l", "-slt", "-bb0", "-bsp0", "-spd", "--", "-odd name.7z"};
         QCOMPARE(sevenZipListArguments(QStringLiteral("-odd name.7z")), expected);
     }
 
     void test()
     {
-        const QStringList expected{"t", "-bb1", "-bse1", "-bsp2", "--", "/tmp/a.zip"};
+        const QStringList expected{"t", "-bb1", "-bse1", "-bsp2", "-spd", "--", "/tmp/a.zip"};
         QCOMPARE(sevenZipTestArguments(QStringLiteral("/tmp/a.zip")), expected);
     }
 
@@ -30,8 +31,7 @@ private slots:
     {
         SevenZipExtractOptions options;
         options.outputDirectory = QStringLiteral("/home/u/out");
-        const QStringList expected{"x",    "-aos",  "-o/home/u/out", "-bb1",
-                                   "-bse1", "-bsp2", "--",           "a.7z"};
+        const QStringList expected{"x", "-aos", "-o/home/u/out", "-bb1", "-bse1", "-bsp2", "-spd", "--", "a.7z"};
         QCOMPARE(sevenZipExtractArguments(QStringLiteral("a.7z"), options), expected);
     }
 
@@ -149,6 +149,21 @@ private slots:
         QVERIFY(hasWildcards(QStringLiteral("a*b")));
         QVERIFY(hasWildcards(QStringLiteral("dir/a?")));
         QVERIFY(!hasWildcards(QStringLiteral("dir/a [b]")));
+    }
+
+    // Include-only patterns are not used with selected items: nothing
+    // needs patterns, so -spd stays.
+    void includeOnlyWithSelectedItemsKeepsNames()
+    {
+        SevenZipExtractOptions options;
+        options.items = {QStringLiteral("a*b")};
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt")};
+        const QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-spd")));
+        QVERIFY(!sevenZipReadsPatterns(args));
+        options.filters.exclude = {QStringLiteral("*.log")};
+        QVERIFY(sevenZipReadsPatterns(sevenZipExtractArguments(QStringLiteral("a.7z"), options)));
     }
 
     void passwordInput()

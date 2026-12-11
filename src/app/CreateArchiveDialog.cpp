@@ -392,14 +392,13 @@ QString CreateArchiveDialog::problem() const
     if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password.isEmpty()
         && m_keyfile->text().isEmpty())
         return tr("Enter a password or a keyfile to encrypt the file names.");
-    if (options().filters.active()) {
-        const auto wild = std::find_if(m_inputs.cbegin(), m_inputs.cend(), [](const QString &input) {
-            return core::hasWildcards(QFileInfo(input).fileName());
-        });
+    // With exclusions, 7-Zip reads the inputs' paths as patterns.
+    if (!core::sevenZipFilterSwitches(options().filters, false).isEmpty()) {
+        const auto wild = std::find_if(m_inputs.cbegin(), m_inputs.cend(), core::hasWildcards);
         if (wild != m_inputs.cend())
-            return tr("%1 has \"*\" or \"?\" in its name, which the advanced filters would read as a pattern: "
+            return tr("%1 has \"*\" or \"?\" in its path, which the advanced filters would read as a pattern: "
                       "turn the filters off (Options menu) to add it.")
-                .arg(QFileInfo(*wild).fileName());
+                .arg(QDir::toNativeSeparators(*wild));
     }
     if (type() == ArchiveType::Zpaq) {
         const QStringList repeated = core::zpaqRepeatedInputs(m_inputs);

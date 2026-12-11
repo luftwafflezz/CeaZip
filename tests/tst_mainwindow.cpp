@@ -743,6 +743,21 @@ private slots:
         m_window->extractArchive(out, true);
         QTRY_VERIFY(!warned.isEmpty());
         QVERIFY(!QFile::exists(out + QStringLiteral("/wild2")));
+
+        // The archive's own name too: "wild?.7z" would also be wildX.7z.
+        const QString named = m_tmp.filePath(QStringLiteral("wild?.7z"));
+        QVERIFY(QFile::copy(m_tmp.filePath(QStringLiteral("plain.7z")), named));
+        m_window->openArchive(named);
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        warned.clear();
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(warned.contains(QStringLiteral("wild?.7z")));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/wild_")));
+        QVERIFY(QDir(out).isEmpty());
     }
 
     void extractsSelectedNameWithWildcards()

@@ -58,6 +58,10 @@ QStringList sevenZipFilterSwitches(const Filters &filters, bool includes = true)
 // -spd (under which 7-Zip matches no wildcard at all).
 bool hasWildcards(const QString &name);
 
+// Whether 7-Zip, run with args, reads its names (the archive's, inputs,
+// items) as patterns: without -spd, which filters turn off.
+bool sevenZipReadsPatterns(const QStringList &args);
+
 struct SevenZipExtractOptions
 {
     QString outputDirectory;

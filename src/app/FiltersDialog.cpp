@@ -55,19 +55,21 @@ FiltersDialog::FiltersDialog(const core::Filters &filters, QWidget *parent)
     auto *includeLabel = new QLabel(tr("Include only (when extracting), one wildcard a line, as *.txt:"), this);
     m_include = new QPlainTextEdit(filters.includeOnly.join(QLatin1Char('\n')), this);
     m_include->setObjectName(QStringLiteral("includeOnly"));
-    m_includeRecursive = new QCheckBox(tr("Also in subfolders"), this);
+    m_includeRecursive = new QCheckBox(tr("Match in subfolders too (otherwise only names at the top)"), this);
     m_includeRecursive->setObjectName(QStringLiteral("includeRecursive"));
     m_includeRecursive->setChecked(filters.includeRecursive);
 
     auto *excludeLabel = new QLabel(tr("Exclude (when adding and extracting):"), this);
     m_exclude = new QPlainTextEdit(filters.exclude.join(QLatin1Char('\n')), this);
     m_exclude->setObjectName(QStringLiteral("exclude"));
-    m_excludeRecursive = new QCheckBox(tr("Also in subfolders"), this);
+    m_excludeRecursive = new QCheckBox(tr("Match in subfolders too (otherwise only names at the top)"), this);
     m_excludeRecursive->setObjectName(QStringLiteral("excludeRecursive"));
     m_excludeRecursive->setChecked(filters.excludeRecursive);
 
-    auto *note = new QLabel(tr("For archives 7-Zip reads and writes. Opening a file from an archive is not "
-                               "filtered."),
+    auto *note = new QLabel(tr("A pattern is a name (*.txt, tmp) or a path from the top of what is added or "
+                               "extracted (docs/*.txt). For archives 7-Zip reads and writes; selected items "
+                               "are extracted without the include-only patterns, and opening a file from an "
+                               "archive is not filtered."),
                             this);
     note->setWordWrap(true);
 

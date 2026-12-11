@@ -847,10 +847,13 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         extractZpaq(archive, options.outputDirectory, options.items);
         return;
     }
-    if (options.filters.active()) {
-        // Without -spd, 7-Zip would read these names as patterns.
-        const auto wild = std::find_if(options.items.cbegin(), options.items.cend(), core::hasWildcards);
-        if (wild != options.items.cend()) {
+    const QStringList arguments = core::sevenZipExtractArguments(archive, options);
+    if (core::sevenZipReadsPatterns(arguments)) {
+        // With filters, 7-Zip reads these names as patterns.
+        QStringList names{archive};
+        names << options.items;
+        const auto wild = std::find_if(names.cbegin(), names.cend(), core::hasWildcards);
+        if (wild != names.cend()) {
             QMessageBox::warning(this, tr("Extract"),
                                  tr("%1 has \"*\" or \"?\" in its name, which the advanced filters would read as "
                                     "a pattern: turn the filters off (Options menu) to extract it.")
@@ -858,8 +861,7 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
             return;
         }
     }
-    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipExtractArguments(archive, options), options.outputDirectory,
+    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments, options.outputDirectory,
             core::sevenZipPasswordInput(m_secret.combined()));
 }
 
