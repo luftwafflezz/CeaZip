@@ -112,6 +112,7 @@ void PasswordDialog::setSavedPasswords(const QList<pea::PasswordEntry> &entries)
         const pea::PasswordEntry &entry = entries.at(i);
         QString text = entry.description.isEmpty() ? tr("Password %1").arg(i + 1) : entry.description;
         text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        text.replace(QLatin1Char('\t'), QLatin1Char(' ')); // A tab starts the shortcut column.
         const QString password = entry.password;
         connect(menu->addAction(text), &QAction::triggered, this, [this, password]() {
             m_password->setText(password);

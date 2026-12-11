@@ -21,10 +21,16 @@
 
 #include "pea/PeaCipher.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QUtf8StringView>
+
+#include <algorithm>
 
 #include <cerrno>
 #include <cstdlib>
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace ceazip::pea {
@@ -71,9 +77,21 @@ QString oneLine(const QString &text)
 {
     QString line = text;
     line.replace(QStringLiteral("\r\n"), QStringLiteral(" "));
-    line.replace(QLatin1Char('\r'), QLatin1Char(' '));
-    line.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    // Also the Unicode line and paragraph separators.
+    for (const QChar c : {QChar(u'\r'), QChar(u'\n'), QChar(0x2028), QChar(0x2029)})
+        line.replace(c, QLatin1Char(' '));
     return line;
+}
+
+// UTF-8 without control characters other than tab and line ends.
+bool looksLikeText(const QByteArray &data)
+{
+    if (!QUtf8StringView(data).isValidUtf8())
+        return false;
+    return std::none_of(data.cbegin(), data.cend(), [](char c) {
+        const auto b = quint8(c);
+        return (b < 0x20 && b != '\t' && b != '\r' && b != '\n') || b == 0x7F;
+    });
 }
 
 // savepm's text.
@@ -92,8 +110,17 @@ QByteArray text(const QList<PasswordEntry> &entries)
 // Whole or not at all, and readable by its owner only from the start
 // (mkstemp makes the file 0600; QSaveFile would copy an older file's
 // permissions).
-bool writeOwnerOnly(const QString &path, const QByteArray &data)
+bool writeOwnerOnly(const QString &given, const QByteArray &data)
 {
+    // Through a link, to the file it points to: the link stays.
+    const QFileInfo link(given);
+    const QString path = link.isSymLink() ? link.symLinkTarget() : given;
+    const QString folder = QFileInfo(path).absolutePath();
+    if (!QFileInfo(folder).isDir()) {
+        if (!QDir().mkpath(folder))
+            return false;
+        QFile::setPermissions(folder, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
     QByteArray temporary = QFile::encodeName(path) + ".XXXXXX";
     const int fd = ::mkstemp(temporary.data());
     if (fd < 0)
@@ -116,9 +143,17 @@ bool writeOwnerOnly(const QString &path, const QByteArray &data)
     ok = ::close(fd) == 0 && ok;
     if (ok)
         ok = ::rename(temporary.constData(), QFile::encodeName(path).constData()) == 0;
-    if (!ok)
+    if (!ok) {
         ::unlink(temporary.constData());
-    return ok;
+        return false;
+    }
+    // The rename itself on the disk too.
+    const int dir = ::open(QFile::encodeName(folder).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir >= 0) {
+        ::fsync(dir);
+        ::close(dir);
+    }
+    return true;
 }
 
 } // namespace
@@ -156,6 +191,13 @@ PasswordListResult readPasswordList(const QString &path, const QString &masterKe
     }
     cipher->decrypt(&body);
     result.status = cipher->tag() == tag ? PasswordListStatus::Ok : PasswordListStatus::Damaged;
+    // One wrong password in 65536 passes the 2-byte verifier: what it
+    // decrypts is not text, unlike a list changed or cut off.
+    if (result.status == PasswordListStatus::Damaged && !looksLikeText(body)) {
+        body.fill(0);
+        result.status = PasswordListStatus::WrongPassword;
+        return result;
+    }
     result.entries = parse(body);
     body.fill(0);
     return result;

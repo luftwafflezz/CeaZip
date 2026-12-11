@@ -54,7 +54,8 @@ struct PasswordListResult
 // the password), cut to 255 bytes as PeaZip's Str255 does.
 PasswordListResult readPasswordList(const QString &path, const QString &masterKey);
 
-// Writes the list (whole or not at all, readable by its owner only) with
+// Writes the list (whole or not at all, readable by its owner only, through
+// a link to the file it points to, making the folder if needed) with
 // a new random salt. Line breaks in entries become spaces; entries with
 // no password are left out, as they would end the list.
 bool writePasswordList(const QString &path, const QString &masterKey, const QList<PasswordEntry> &entries);

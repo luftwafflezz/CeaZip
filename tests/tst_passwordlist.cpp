@@ -6,6 +6,7 @@
 #include "pea/PasswordList.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -115,6 +116,20 @@ private slots:
         QVERIFY(result.entries.isEmpty());
     }
 
+    // About one wrong password in 65536 passes the 2-byte verifier (here
+    // "wrong92612"); what it decrypts is not UTF-8 text: a wrong
+    // password, not a damaged list that could be written anew.
+    void wrongPasswordPastTheVerifier()
+    {
+        const QString fixture = QStringLiteral(CEAZIP_TEST_DATA_DIR "/pm/collision");
+        const PasswordListResult right = readPasswordList(fixture, QStringLiteral("correct horse"));
+        QCOMPARE(right.status, PasswordListStatus::Ok);
+        QCOMPARE(right.entries.size(), 2);
+        const PasswordListResult wrong = readPasswordList(fixture, QStringLiteral("wrong92612"));
+        QCOMPARE(wrong.status, PasswordListStatus::WrongPassword);
+        QVERIFY(wrong.entries.isEmpty());
+    }
+
     void missingFile()
     {
         QCOMPARE(readPasswordList(m_dir.filePath(QStringLiteral("none")), QStringLiteral("master")).status,
@@ -199,9 +214,28 @@ private slots:
         QCOMPARE(readPasswordList(path(), QString::fromLatin1(longMaster)).status, PasswordListStatus::Ok);
     }
 
-    void writingFailsWithoutAFolder()
+    // The folder is made, for the owner only.
+    void makesTheFolder()
     {
-        QVERIFY(!writePasswordList(m_dir.filePath(QStringLiteral("none/pm")), QStringLiteral("m"), {}));
+        const QString list = m_dir.filePath(QStringLiteral("new/pm"));
+        QVERIFY(writePasswordList(list, QStringLiteral("m"), {}));
+        QCOMPARE(QFileInfo(m_dir.filePath(QStringLiteral("new"))).permissions()
+                     & (QFileDevice::ReadGroup | QFileDevice::ReadOther | QFileDevice::ExeGroup | QFileDevice::ExeOther),
+                 QFileDevice::Permissions());
+        QCOMPARE(readPasswordList(list, QStringLiteral("m")).status, PasswordListStatus::Ok);
+    }
+
+    // A link to the list (to PeaZip's, to a synced folder) stays a link:
+    // the file it points to gets the list.
+    void writesThroughALink()
+    {
+        const QString target = m_dir.filePath(QStringLiteral("elsewhere"));
+        QVERIFY(writePasswordList(target, QStringLiteral("m"), {}));
+        QFile::remove(path());
+        QVERIFY(QFile::link(target, path()));
+        QVERIFY(writePasswordList(path(), QStringLiteral("m"), {{QStringLiteral("a"), QString()}}));
+        QVERIFY(QFileInfo(path()).isSymLink());
+        QCOMPARE(readPasswordList(target, QStringLiteral("m")).entries.size(), 1);
     }
 
 private:

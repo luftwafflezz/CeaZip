@@ -23,6 +23,7 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -61,7 +62,7 @@ PasswordManagerDialog::PasswordManagerDialog(const QString &listPath, QWidget *p
     auto *keyfileRow = new QHBoxLayout;
     keyfileRow->addWidget(m_keyfile, 1);
     keyfileRow->addWidget(browse);
-    m_unlock = new QPushButton(m_exists ? tr("Open") : tr("Create"), this);
+    m_unlock = new QPushButton(this);
     m_unlock->setObjectName(QStringLiteral("unlock"));
     connect(m_unlock, &QPushButton::clicked, this, &PasswordManagerDialog::unlock);
 
@@ -71,13 +72,7 @@ PasswordManagerDialog::PasswordManagerDialog(const QString &listPath, QWidget *p
     form->addRow(m_confirmLabel, m_confirm);
     form->addRow(tr("Keyfile"), keyfileRow);
     form->addRow(QString(), m_unlock);
-    // Asked only for a new list, until it is open.
-    m_confirm->setVisible(!m_exists);
-    m_confirmLabel->setVisible(!m_exists);
-
-    m_status = new QLabel(m_exists ? tr("Enter the master password and/or keyfile of the list.")
-                                   : tr("No list yet: choose a master password and/or keyfile for a new one."),
-                          this);
+    m_status = new QLabel(this);
     m_status->setObjectName(QStringLiteral("status"));
     m_status->setWordWrap(true);
 
@@ -122,7 +117,9 @@ PasswordManagerDialog::PasswordManagerDialog(const QString &listPath, QWidget *p
     // Enter in the master fields opens the list, not OK.
     for (QPushButton *button : buttons->findChildren<QPushButton *>())
         button->setAutoDefault(false);
+    m_ok = buttons->button(QDialogButtonBox::Ok);
     m_unlock->setDefault(true);
+    showMode();
 
     auto *layout = new QVBoxLayout(this);
     layout->addLayout(form);
@@ -133,7 +130,17 @@ PasswordManagerDialog::PasswordManagerDialog(const QString &listPath, QWidget *p
     resize(520, 420);
 }
 
-QString PasswordManagerDialog::masterKey(bool confirmed)
+void PasswordManagerDialog::showMode()
+{
+    m_unlock->setText(m_exists ? tr("Open") : tr("Create"));
+    // Asked only for a new list, until it is open.
+    m_confirm->setVisible(!m_exists);
+    m_confirmLabel->setVisible(!m_exists);
+    m_status->setText(m_exists ? tr("Enter the master password and/or keyfile of the list.")
+                               : tr("No list yet: choose a master password and/or keyfile for a new one."));
+}
+
+QString PasswordManagerDialog::masterKey(bool confirmed, QString *keyfile)
 {
     const std::optional<core::Secret> secret = core::makeSecret(m_master->text(), m_keyfile->text());
     if (!secret) {
@@ -149,12 +156,25 @@ QString PasswordManagerDialog::masterKey(bool confirmed)
         m_status->setText(tr("The master passwords do not match."));
         return QString();
     }
+    if (keyfile)
+        *keyfile = secret->keyfile;
     return secret->combined();
 }
 
 void PasswordManagerDialog::unlock()
 {
-    const QString key = masterKey(!m_exists);
+    // A list copied in, or removed, since the dialog opened.
+    if (QFileInfo::exists(m_path) != m_exists) {
+        m_exists = !m_exists;
+        showMode();
+        m_status->setText(m_exists ? tr("A list appeared at %1 meanwhile: enter its master password and/or "
+                                        "keyfile, and Open.")
+                                         .arg(m_path)
+                                   : tr("The list at %1 is gone: a new one can be started.").arg(m_path));
+        return;
+    }
+    QString keyfile;
+    const QString key = masterKey(!m_exists, &keyfile);
     if (key.isEmpty())
         return;
     QList<pea::PasswordEntry> entries;
@@ -165,8 +185,10 @@ void PasswordManagerDialog::unlock()
             m_status->setText(tr("%n password(s).", nullptr, int(read.entries.size())));
             break;
         case pea::PasswordListStatus::Damaged:
-            m_status->setText(tr("The list is damaged (changed or cut off): what could be read is shown, "
-                                 "and OK writes it anew."));
+            m_status->setText(tr("The list is damaged (changed or cut off): what could be read is shown. "
+                                 "OK writes it anew, keeping the damaged one as %1.")
+                                  .arg(QFileInfo(m_path).fileName() + QStringLiteral(".damaged")));
+            m_damaged = true;
             break;
         case pea::PasswordListStatus::WrongPassword:
             m_status->setText(tr("Wrong master password or keyfile."));
@@ -183,7 +205,10 @@ void PasswordManagerDialog::unlock()
     } else {
         m_status->setText(tr("A new, empty list: it is written on OK."));
     }
-    m_entries = entries;
+    m_opened = true;
+    m_openedKeyfile = keyfile;
+    if (!m_damaged)
+        m_entries = entries;
     m_table->setRowCount(0);
     for (const pea::PasswordEntry &entry : std::as_const(entries))
         addRow(entry);
@@ -196,6 +221,7 @@ void PasswordManagerDialog::unlock()
     m_confirm->setVisible(true);
     m_confirmLabel->setVisible(true);
     m_unlock->setDefault(false);
+    m_ok->setDefault(true);
 }
 
 void PasswordManagerDialog::addRow(const pea::PasswordEntry &entry)
@@ -223,19 +249,47 @@ QList<pea::PasswordEntry> PasswordManagerDialog::shownEntries() const
 
 void PasswordManagerDialog::accept()
 {
-    if (!m_entries) {
+    if (!m_opened) {
         QDialog::accept(); // Never opened: nothing to write.
         return;
     }
-    const QString key = masterKey(true);
+    QString keyfile;
+    const QString key = masterKey(true, &keyfile);
     if (key.isEmpty())
         return;
+    // The password is confirmed in its field; another keyfile with a
+    // second OK.
+    if (keyfile != m_openedKeyfile && std::optional<QString>(keyfile) != m_newKeyfile) {
+        m_newKeyfile = keyfile;
+        m_status->setText(keyfile.isEmpty()
+                              ? tr("The keyfile was cleared: the list will open without one. Press OK again to "
+                                   "write it so.")
+                              : tr("Another keyfile: the list will open only with %1. Press OK again to write it "
+                                   "so.")
+                                    .arg(keyfile));
+        return;
+    }
+    if (!m_exists && QFileInfo::exists(m_path)) {
+        m_status->setText(tr("A list appeared at %1 meanwhile: it is left as it is.").arg(m_path));
+        return;
+    }
+    if (m_damaged) {
+        QString backup = m_path + QStringLiteral(".damaged");
+        for (int i = 1; QFileInfo::exists(backup); ++i)
+            backup = m_path + QStringLiteral(".damaged-%1").arg(i);
+        if (!QFile::copy(m_path, backup)) {
+            m_status->setText(tr("The damaged list could not be kept as %1: nothing was written.").arg(backup));
+            return;
+        }
+    }
     const QList<pea::PasswordEntry> entries = shownEntries();
     if (!pea::writePasswordList(m_path, key, entries)) {
         m_status->setText(tr("%1 could not be written.").arg(m_path));
         return;
     }
     m_entries = entries;
+    m_damaged = false;
+    m_openedKeyfile = keyfile;
     QDialog::accept();
 }
 

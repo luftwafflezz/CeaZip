@@ -44,7 +44,8 @@ class PasswordManagerDialog : public QDialog
 public:
     explicit PasswordManagerDialog(const QString &listPath, QWidget *parent = nullptr);
 
-    // The list as read or last written; nullopt until opened.
+    // The list as read or last written; nullopt until opened, and for a
+    // damaged list until written anew.
     std::optional<QList<pea::PasswordEntry>> entries() const { return m_entries; }
 
     // Writes the list when it was opened; stays open, saying why, when it
@@ -53,19 +54,26 @@ public:
 
 private:
     void unlock();
+    // Shows the fields for a new list or an existing one.
+    void showMode();
     void addRow(const pea::PasswordEntry &entry);
     QList<pea::PasswordEntry> shownEntries() const;
     // The master secret from the fields; empty, saying why, when unusable.
-    QString masterKey(bool confirmed);
+    QString masterKey(bool confirmed, QString *keyfile = nullptr);
 
     QString m_path;
     bool m_exists = false;
     std::optional<QList<pea::PasswordEntry>> m_entries;
+    bool m_opened = false;
+    bool m_damaged = false; // Opened, but its tag did not match.
+    QString m_openedKeyfile; // The keyfile it was opened or started with.
+    std::optional<QString> m_newKeyfile; // Another one (or none), once OK was pressed with it.
     QLineEdit *m_master = nullptr;
     QLineEdit *m_confirm = nullptr;
     QLabel *m_confirmLabel = nullptr;
     QLineEdit *m_keyfile = nullptr;
     QPushButton *m_unlock = nullptr;
+    QPushButton *m_ok = nullptr;
     QLabel *m_status = nullptr;
     QCheckBox *m_show = nullptr;
     QTableWidget *m_table = nullptr;

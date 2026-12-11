@@ -11,6 +11,7 @@
 
 #include <QAbstractButton>
 #include <QCheckBox>
+#include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
@@ -184,6 +185,100 @@ private slots:
         QVERIFY(status(dialog).contains(QStringLiteral("damaged")));
     }
 
+    // OK over a damaged list keeps what was there as pm.damaged first.
+    void damagedListIsBackedUp()
+    {
+        QVERIFY(pea::writePasswordList(list(), QStringLiteral("m"), {{QStringLiteral("a"), QStringLiteral("x")}}));
+        QFile file(list());
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        const QByteArray before = file.readAll();
+        file.seek(file.size() - 1);
+        file.putChar(char(before.back() ^ 1));
+        file.close();
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray damaged = file.readAll();
+        file.close();
+        app::PasswordManagerDialog dialog(list());
+        setMaster(dialog, QStringLiteral("m"), QString());
+        click(dialog, "unlock");
+        // Cancel: nothing to offer the password prompt.
+        QCOMPARE(dialog.entries(), std::nullopt);
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QFile backup(list() + QStringLiteral(".damaged"));
+        QVERIFY(backup.open(QIODevice::ReadOnly));
+        QCOMPARE(backup.readAll(), damaged);
+        QCOMPARE(pea::readPasswordList(list(), QStringLiteral("m")).status, pea::PasswordListStatus::Ok);
+    }
+
+    // Another keyfile re-keys the list: asked for with a second OK.
+    void keyfileChangeIsConfirmed()
+    {
+        const QString key = m_dir->filePath(QStringLiteral("key"));
+        QFile file(key);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("k") == 1);
+        file.close();
+        QVERIFY(pea::writePasswordList(list(), QStringLiteral("m"), {{QStringLiteral("a"), QString()}}));
+        app::PasswordManagerDialog dialog(list());
+        setMaster(dialog, QStringLiteral("m"), QString());
+        click(dialog, "unlock");
+        dialog.findChild<QLineEdit *>(QStringLiteral("masterKeyfile"))->setText(key);
+        dialog.show();
+        dialog.accept();
+        QVERIFY(dialog.isVisible());
+        QVERIFY(status(dialog).contains(QStringLiteral("keyfile")));
+        QCOMPARE(pea::readPasswordList(list(), QStringLiteral("m")).status, pea::PasswordListStatus::Ok);
+        dialog.accept();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+        QCOMPARE(pea::readPasswordList(list(), core::makeSecret(QStringLiteral("m"), key)->combined()).status,
+                 pea::PasswordListStatus::Ok);
+    }
+
+    void clearingTheKeyfileIsConfirmed()
+    {
+        const QString key = m_dir->filePath(QStringLiteral("key"));
+        QFile file(key);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("k") == 1);
+        file.close();
+        const QString combined = core::makeSecret(QStringLiteral("m"), key)->combined();
+        QVERIFY(pea::writePasswordList(list(), combined, {{QStringLiteral("a"), QString()}}));
+        app::PasswordManagerDialog dialog(list());
+        setMaster(dialog, QStringLiteral("m"), QString());
+        dialog.findChild<QLineEdit *>(QStringLiteral("masterKeyfile"))->setText(key);
+        click(dialog, "unlock");
+        dialog.findChild<QLineEdit *>(QStringLiteral("masterKeyfile"))->clear();
+        dialog.show();
+        dialog.accept();
+        QVERIFY(dialog.isVisible());
+        QCOMPARE(pea::readPasswordList(list(), combined).status, pea::PasswordListStatus::Ok);
+    }
+
+    // A list copied in while the dialog was open is opened, not replaced.
+    void listAppearingMeanwhileIsNotReplaced()
+    {
+        app::PasswordManagerDialog dialog(list());
+        QVERIFY(pea::writePasswordList(list(), QStringLiteral("theirs"), {{QStringLiteral("a"), QString()}}));
+        setMaster(dialog, QStringLiteral("mine"), QStringLiteral("mine"));
+        click(dialog, "unlock");
+        QVERIFY(!table(dialog)->isEnabled());
+        setMaster(dialog, QStringLiteral("theirs"), QString());
+        click(dialog, "unlock");
+        QVERIFY(table(dialog)->isEnabled());
+        QCOMPARE(table(dialog)->rowCount(), 1);
+    }
+
+    void okIsTheDefaultOnceOpen()
+    {
+        QVERIFY(pea::writePasswordList(list(), QStringLiteral("m"), {}));
+        app::PasswordManagerDialog dialog(list());
+        auto *unlock = dialog.findChild<QPushButton *>(QStringLiteral("unlock"));
+        QVERIFY(unlock->isDefault());
+        setMaster(dialog, QStringLiteral("m"), QString());
+        click(dialog, "unlock");
+        QPushButton *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+        QVERIFY(ok->isDefault());
+    }
+
     void notAListIsNotOverwritten()
     {
         QFile file(list());
@@ -203,10 +298,12 @@ private slots:
         auto *saved = prompt.findChild<QToolButton *>(QStringLiteral("savedPasswords"));
         QVERIFY(saved);
         QVERIFY(!saved->isEnabled());
-        prompt.setSavedPasswords({{QStringLiteral("one"), QStringLiteral("mail")}, {QStringLiteral("two"), QString()}});
+        prompt.setSavedPasswords({{QStringLiteral("one"), QStringLiteral("mail")}, {QStringLiteral("two"), QString()},
+                                  {QStringLiteral("three"), QStringLiteral("a\tb")}});
         QVERIFY(saved->isEnabled());
         const QList<QAction *> actions = saved->menu()->actions();
-        QCOMPARE(actions.size(), 2);
+        QCOMPARE(actions.size(), 3);
+        QCOMPARE(actions.at(2)->text(), QStringLiteral("a b")); // A tab would start the shortcut column.
         QCOMPARE(actions.at(0)->text(), QStringLiteral("mail"));
         QVERIFY(!actions.at(1)->text().contains(QStringLiteral("two"))); // Not shown.
         actions.at(1)->trigger();
