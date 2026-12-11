@@ -98,8 +98,13 @@ private slots:
                 all << line.section(QLatin1Char(' '), 0, 0);
         }
         all << QStringLiteral("application/x-pea");
+        // Known only to newer shared-mime-info than some systems have
+        // (Ubuntu 24.04's 2.4); any other unknown name is a mistake.
+        const QStringList newer = {QStringLiteral("application/x-brotli"), QStringLiteral("application/vnd.efi.iso"),
+                                   QStringLiteral("application/x-zpaq"), QStringLiteral("application/vnd.squashfs"),
+                                   QStringLiteral("application/x-lz4-compressed-tar")};
         for (const QString &type : types)
-            QVERIFY2(all.contains(type), qPrintable(type));
+            QVERIFY2(all.contains(type) || newer.contains(type), qPrintable(type));
         // The formats CeaZip opens that were missing.
         for (const char *type : {"application/x-ms-wim", "application/x-zpaq", "application/vnd.squashfs",
                                  "application/x-lz4", "application/x-brotli"})
