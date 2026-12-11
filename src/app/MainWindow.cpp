@@ -9,6 +9,7 @@
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
+#include "PathsDialog.h"
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
@@ -22,6 +23,7 @@
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
+#include "core/PathList.h"
 #include "core/AppInfo.h"
 #include "core/NameEdits.h"
 #include "core/ArchiveTree.h"
@@ -1825,6 +1827,27 @@ void MainWindow::selectLike()
                                   QDateTime::currentDateTime(), dialog.sizeOf()));
 }
 
+void MainWindow::copyPaths()
+{
+    // The selected rows, in the list's order.
+    QModelIndexList rows = m_view->selectionModel() ? m_view->selectionModel()->selectedRows() : QModelIndexList();
+    std::sort(rows.begin(), rows.end(), [](const QModelIndex &a, const QModelIndex &b) { return a.row() < b.row(); });
+    QList<core::PathItem> items;
+    for (const QModelIndex &row : std::as_const(rows)) {
+        if (row.parent() != m_view->rootIndex())
+            continue;
+        if (m_view->model() == m_proxy) {
+            const core::ArchiveEntry &entry = m_model->entry(m_proxy->mapToSource(row).row());
+            items.append({entry.path, entry.isFolder});
+        } else if (m_view->model() == m_diskModel) {
+            const QFileInfo info = m_diskModel->fileInfo(row);
+            items.append({info.absoluteFilePath(), info.isDir()});
+        }
+    }
+    PathsDialog dialog(core::pathsToCopy(m_address->text(), location().isInArchive(), items), this);
+    dialog.exec();
+}
+
 QStringList MainWindow::selectedPaths() const
 {
     QStringList paths;
@@ -1984,6 +2007,11 @@ void MainWindow::createActions()
     statusBar()->addPermanentWidget(m_filtersMarker);
     m_filtersMarker->setVisible(m_settings.filters().active());
     // unitweb.
+    m_copyPathsAction = new QAction(tr("Copy &paths..."), this);
+    m_copyPathsAction->setObjectName(QStringLiteral("copyPaths"));
+    m_copyPathsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    connect(m_copyPathsAction, &QAction::triggered, this, &MainWindow::copyPaths);
+
     m_webSearchAction = new QAction(tr("Search the &web..."), this);
     m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
     m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
@@ -2109,6 +2137,8 @@ void MainWindow::createMenus()
     editMenu->addAction(m_selectAllAction);
     editMenu->addAction(m_invertSelectionAction);
     editMenu->addAction(m_selectAction);
+    editMenu->addSeparator();
+    editMenu->addAction(m_copyPathsAction);
 
     QMenu *goMenu = menuBar()->addMenu(tr("&Go"));
     goMenu->addAction(m_backAction);

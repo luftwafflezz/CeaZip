@@ -21,6 +21,7 @@ endfunction()
 
 ceazip_add_test(tst_appinfo)
 ceazip_add_test(tst_pathutils)
+ceazip_add_test(tst_pathlist)
 ceazip_add_test(tst_secret)
 ceazip_add_test(tst_zipcomment)
 ceazip_add_test(tst_selection)
