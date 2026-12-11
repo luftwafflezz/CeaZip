@@ -6,11 +6,12 @@
 #include "pea/Checksum.h"
 #include "pea/FileTools.h"
 
-#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <botan/hash.h>
 
 using namespace ceazip::pea;
 
@@ -22,9 +23,14 @@ bool writeFile(const QString &path, const QByteArray &contents)
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
 }
 
+// Botan's MD4 (Qt's goes through OpenSSL, which leaks under the
+// sanitizers).
 QByteArray md4(const QByteArray &data)
 {
-    return QCryptographicHash::hash(data, QCryptographicHash::Md4);
+    auto hash = Botan::HashFunction::create_or_throw("MD4");
+    hash->update(reinterpret_cast<const uint8_t *>(data.constData()), size_t(data.size()));
+    const std::vector<uint8_t> digest = hash->final_stdvec();
+    return QByteArray(reinterpret_cast<const char *>(digest.data()), qsizetype(digest.size()));
 }
 
 } // namespace
