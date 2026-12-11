@@ -7,6 +7,7 @@
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
+#include "core/Selection.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
@@ -568,8 +569,17 @@ private slots:
         QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
         choose(24, 1); // Add: within 10% of a.txt's size (1 byte): none more.
         QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        // The current item moves without the selection (as Ctrl+arrows).
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("c.log")), QItemSelectionModel::NoUpdate);
+        choose(0, 1); // Add: the same type as c.log.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log"}));
+        choose(0, 2); // Take out: the same type as c.log.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt"}));
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("a.txt")), QItemSelectionModel::NoUpdate);
         choose(29, 2); // Take out: larger or the same size as a.txt.
         QTRY_COMPARE(selected(), QStringList{});
+        choose(3, 0); // Attributes (permissions) like a.txt's: the files.
+        QTRY_COMPARE(selected(), (QStringList{"a.txt", "b.txt", "c.log"}));
         choose(1, 0); // First letter, either case.
         QTRY_COMPARE(selected(), QStringList{"a.txt"});
         choose(0, 0, "invert");
@@ -598,6 +608,49 @@ private slots:
         action("select")->trigger();
         QTRY_COMPARE(count, 43);
         QTRY_COMPARE(selected(), QStringList{"b.txt"});
+        // Packed size, larger than b.txt's: "dir" is a folder; none.
+        // Smaller or equal: b.txt (its own); packed sizes, not sizes.
+        int by = -1;
+        whenShown<app::SelectDialog>([&by](app::SelectDialog *dialog) {
+            auto *combo = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"));
+            combo->setCurrentIndex(39); // Packed size | smaller or equal.
+            by = int(dialog->by());
+            QCOMPARE(dialog->sizeOf(), core::SizeOf::Packed);
+            dialog->accept();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(by, int(core::SelectBy::SmallerOrSame));
+        QTRY_COMPARE(selected(), QStringList{"b.txt"});
+        // On the disk, without packed sizes, the same choice by size.
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("a.txt")).isValid());
+        int shown = -1;
+        whenShown<app::SelectDialog>([&shown](app::SelectDialog *dialog) {
+            shown = dialog->findChild<QComboBox *>(QStringLiteral("selectBy"))->currentIndex();
+            dialog->reject();
+        });
+        action("select")->trigger();
+        QTRY_COMPARE(shown, 27); // Size | smaller or equal.
+    }
+
+    // Ctrl+A selects every listed item wherever the focus is in the
+    // window, except in a text field, where it selects the text.
+    void selectAllShortcut()
+    {
+        m_window->navigate(diskLocation(m_home));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid());
+        auto *tree = m_window->findChild<QTreeView *>(QStringLiteral("folderTree"));
+        QVERIFY(tree);
+        tree->setFocus();
+        QTRY_VERIFY(tree->hasFocus());
+        QTest::keySequence(m_window.get(), QKeySequence::SelectAll);
+        QTRY_COMPARE(m_view->selectionModel()->selectedRows().size(), m_view->model()->rowCount(m_view->rootIndex()));
+        m_view->clearSelection();
+        m_address->setFocus();
+        QTRY_VERIFY(m_address->hasFocus());
+        QTest::keySequence(m_address, QKeySequence::SelectAll);
+        QCOMPARE(m_address->selectedText(), m_address->text());
+        QVERIFY(m_view->selectionModel()->selectedRows().isEmpty());
     }
 
     void archiveInsideArchiveIsBrowsed()

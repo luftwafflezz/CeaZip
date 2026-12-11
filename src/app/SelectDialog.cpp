@@ -67,6 +67,9 @@ SelectDialog::SelectDialog(bool packedSizes, int byIndex, int modeIndex, QWidget
     m_by->addItems(sizeChoices(tr("Size")));
     if (packedSizes)
         m_by->addItems(sizeChoices(tr("Packed size")));
+    // A packed size choice made in an archive: the same by size here.
+    if (!packedSizes && byIndex >= kFirstSize + kSizeChoices)
+        byIndex -= kSizeChoices;
     m_by->setCurrentIndex(byIndex >= 0 && byIndex < m_by->count() ? byIndex : 0);
     m_by->setToolTip(tr("Compared with the current item"));
 

@@ -30,7 +30,7 @@ SelectItem folder(const QString &name, const QString &modified)
     SelectItem item;
     item.name = name;
     item.folder = true;
-    item.type = QStringLiteral("Folder");
+    item.type = QStringLiteral("/");
     item.modified = modified;
     return item;
 }
@@ -182,6 +182,17 @@ private slots:
                  (QList<bool>{false, true, false}));
         QCOMPARE(selectBy(items, 0, SelectBy::Larger, SelectMode::Replace, none(3), kNow),
                  (QList<bool>{false, false, false}));
+    }
+
+    // Runs of selected rows, as [first, last] pairs: one selection range
+    // each, so selecting thousands of rows stays fast.
+    void runs()
+    {
+        QCOMPARE(selectionRuns({}), (QList<std::pair<int, int>>{}));
+        QCOMPARE(selectionRuns({false, false}), (QList<std::pair<int, int>>{}));
+        QCOMPARE(selectionRuns({true, true, false, true, false, true, true, true}),
+                 (QList<std::pair<int, int>>{{0, 1}, {3, 3}, {5, 7}}));
+        QCOMPARE(selectionRuns(QList<bool>(20000, true)), (QList<std::pair<int, int>>{{0, 19999}}));
     }
 
     // No current item, or one out of range: nothing changes.

@@ -24,6 +24,7 @@
 #include <QString>
 
 #include <optional>
+#include <utility>
 
 namespace ceazip::core {
 
@@ -88,5 +89,9 @@ enum class SizeOf { Size, Packed };
 // size, and folders for sizes, never match.
 QList<bool> selectBy(const QList<SelectItem> &items, qsizetype current, SelectBy by, SelectMode mode,
                      QList<bool> selected, const QDateTime &now, SizeOf sizeOf = SizeOf::Size);
+
+// The runs of true in selected, as [first, last] row pairs: one
+// selection range each.
+QList<std::pair<int, int>> selectionRuns(const QList<bool> &selected);
 
 } // namespace ceazip::core

@@ -161,4 +161,18 @@ QList<bool> selectBy(const QList<SelectItem> &items, qsizetype current, SelectBy
     return selected;
 }
 
+QList<std::pair<int, int>> selectionRuns(const QList<bool> &selected)
+{
+    QList<std::pair<int, int>> runs;
+    for (int row = 0; row < selected.size(); ++row) {
+        if (!selected.at(row))
+            continue;
+        if (!runs.isEmpty() && runs.last().second == row - 1)
+            runs.last().second = row;
+        else
+            runs.append({row, row});
+    }
+    return runs;
+}
+
 } // namespace ceazip::core

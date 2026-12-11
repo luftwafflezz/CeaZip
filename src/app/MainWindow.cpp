@@ -1573,11 +1573,12 @@ void MainWindow::applySelection(const QList<bool> &selected)
 {
     const QAbstractItemModel *model = m_view->model();
     const QModelIndex root = m_view->rootIndex();
+    // One range a run of rows: one a row makes selecting thousands slow.
     QItemSelection selection;
-    for (int row = 0; row < selected.size() && row < model->rowCount(root); ++row) {
-        if (selected.at(row))
-            selection.select(model->index(row, 0, root), model->index(row, model->columnCount(root) - 1, root));
-    }
+    const int rows = model->rowCount(root);
+    const QList<std::pair<int, int>> runs = core::selectionRuns(selected.mid(0, rows));
+    for (const auto &[first, last] : runs)
+        selection.select(model->index(first, 0, root), model->index(last, model->columnCount(root) - 1, root));
     m_view->selectionModel()->select(selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 }
 
@@ -1724,8 +1725,6 @@ void MainWindow::createActions()
     m_selectAllAction = new QAction(tr("Select &all"), this);
     m_selectAllAction->setObjectName(QStringLiteral("selectAll"));
     m_selectAllAction->setShortcut(QKeySequence::SelectAll);
-    m_selectAllAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
-    m_view->addAction(m_selectAllAction);
     connect(m_selectAllAction, &QAction::triggered, m_view, &QTreeView::selectAll);
     m_invertSelectionAction = new QAction(tr("&Invert selection"), this);
     m_invertSelectionAction->setObjectName(QStringLiteral("invertSelection"));
