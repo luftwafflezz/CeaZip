@@ -6,6 +6,7 @@
 #pragma once
 
 #include "core/Bookmarks.h"
+#include "app/ImageTools.h"
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
@@ -259,6 +260,11 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    // Tools > Images, on the selected images on the disk.
+    QStringList selectedImages() const;
+    void resizeImages();
+    void cropImages();
+    void transformImages(const QString &what, ImageJob job);
     // Edit menu: the listed items (in their rows' order), the selection
     // as one flag a row, and selecting.
     QList<core::SelectItem> listedItems() const;
@@ -339,6 +345,16 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_rotateLeftAction = nullptr;
+    QAction *m_rotateRightAction = nullptr;
+    QAction *m_rotateHalfAction = nullptr;
+    QAction *m_flipAction = nullptr;
+    QAction *m_mirrorAction = nullptr;
+    QAction *m_resizeImagesAction = nullptr;
+    QAction *m_cropImagesAction = nullptr;
+    ImageJob m_lastResize; // The image tools' last choices.
+    Crop m_lastCrop;
+    bool m_lastCropPercent = false;
     QAction *m_selectAllAction = nullptr;
     QAction *m_invertSelectionAction = nullptr;
     QAction *m_selectAction = nullptr;

@@ -178,7 +178,8 @@ maps LCL controls to Qt widgets as a starting point.
    Comments: done for zip. Filters: done. Selection (`unitselect`): done,
    without PeaZip's "sort by selection". Web search: done. Input
    (`unitinput`): renaming and new folders on the disk done; its search
-   and "move to" uses are not translated.)
+   and "move to" uses are not translated. Image tools (rotate, resize and
+   convert, crop): done; the image viewer is not translated yet.)
 8. **Themes, layout options, settings screen.** (Themes: light and dark
    palettes instead of PeaZip's colour and icon themes. Layout: the bars
    and the side panel shown or hidden, the window's size kept. Settings
