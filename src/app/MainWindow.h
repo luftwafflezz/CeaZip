@@ -9,6 +9,7 @@
 #include "core/Location.h"
 #include "core/NavigationHistory.h"
 #include "core/Secret.h"
+#include "pea/PasswordList.h"
 #include "core/backends/StreamCommand.h"
 
 #include <QDateTime>
@@ -248,6 +249,7 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    void openPasswordManager();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
@@ -276,6 +278,7 @@ private:
     int m_generation = 0;
     ListedArchive m_listed;
     core::Secret m_secret; // Of the archive shown, once known.
+    QList<pea::PasswordEntry> m_savedPasswords; // Once the password manager opened its list.
     // Files opened from archives are extracted here, each to a folder of
     // its own; removed with the window.
     std::unique_ptr<QTemporaryDir> m_openedFiles;
@@ -302,6 +305,7 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_passwordManagerAction = nullptr;
 };
 
 } // namespace ceazip::app

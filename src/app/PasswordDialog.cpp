@@ -26,7 +26,9 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 namespace ceazip::app {
@@ -49,6 +51,18 @@ PasswordDialog::PasswordDialog(const QString &prompt, QWidget *parent)
         m_password->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
     });
 
+    // unitpw's password manager menu.
+    m_saved = new QToolButton(this);
+    m_saved->setObjectName(QStringLiteral("savedPasswords"));
+    m_saved->setText(tr("Saved passwords"));
+    m_saved->setToolTip(tr("Open the password manager (Tools menu) to use its passwords here."));
+    m_saved->setPopupMode(QToolButton::InstantPopup);
+    m_saved->setMenu(new QMenu(m_saved));
+    m_saved->setEnabled(false);
+    auto *passwordRow = new QHBoxLayout;
+    passwordRow->addWidget(m_password, 1);
+    passwordRow->addWidget(m_saved);
+
     m_keyfile = new QLineEdit(this);
     m_keyfile->setObjectName(QStringLiteral("keyfile"));
     m_keyfile->setPlaceholderText(tr("None"));
@@ -67,7 +81,7 @@ PasswordDialog::PasswordDialog(const QString &prompt, QWidget *parent)
     m_problem->setWordWrap(true);
 
     auto *form = new QFormLayout;
-    form->addRow(tr("Password"), m_password);
+    form->addRow(tr("Password"), passwordRow);
     form->addRow(QString(), show);
     form->addRow(tr("Keyfile"), keyfileRow);
 
@@ -88,6 +102,24 @@ void PasswordDialog::setSecret(const core::Secret &secret)
     m_password->setText(secret.password);
     m_keyfile->setText(secret.keyfile);
     m_password->selectAll();
+}
+
+void PasswordDialog::setSavedPasswords(const QList<pea::PasswordEntry> &entries)
+{
+    QMenu *menu = m_saved->menu();
+    menu->clear();
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        const pea::PasswordEntry &entry = entries.at(i);
+        QString text = entry.description.isEmpty() ? tr("Password %1").arg(i + 1) : entry.description;
+        text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+        const QString password = entry.password;
+        connect(menu->addAction(text), &QAction::triggered, this, [this, password]() {
+            m_password->setText(password);
+        });
+    }
+    m_saved->setEnabled(!entries.isEmpty());
+    m_saved->setToolTip(entries.isEmpty() ? tr("Open the password manager (Tools menu) to use its passwords here.")
+                                          : QString());
 }
 
 std::optional<core::Secret> PasswordDialog::secret() const
