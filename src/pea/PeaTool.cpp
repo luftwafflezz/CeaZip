@@ -130,16 +130,33 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
     }
     const QString mode = arguments.at(6).toUpper();
     const bool interactive = mode == QStringLiteral("INTERACTIVE") || mode == QStringLiteral("INTERACTIVE_REPORT");
+    const bool fromInput = mode == QStringLiteral("STDIN");
     const QStringList batchModes{QStringLiteral("BATCH"), QStringLiteral("BATCH_REPORT"),
                                  QStringLiteral("HIDDEN"), QStringLiteral("HIDDEN_REPORT")};
-    if (!interactive && !batchModes.contains(mode)) {
+    if (!interactive && !fromInput && !batchModes.contains(mode)) {
         io.out(tr("\"%1\" is not an operation mode.\n").arg(arguments.at(6)));
         return PeaToolUsage;
     }
-    if (!interactive && arguments.size() < 9) {
+    if (fromInput && arguments.size() < 8) {
+        io.out(tr("STDIN needs a keyfile (\"NOKEYFILE\" for none).\n"));
+        return PeaToolUsage;
+    }
+    if (!interactive && !fromInput && arguments.size() < 9) {
         io.out(tr("%1 needs a password and a keyfile (\"default\", \"NOKEYFILE\" for none).\n").arg(mode));
         return PeaToolUsage;
     }
+    // INTERACTIVE asks nothing here: an encrypted archive then needs STDIN.
+    QByteArray password;
+    QString keyfile;
+    if (fromInput) {
+        password = io.readPassword ? io.readPassword() : QByteArray();
+        keyfile = arguments.at(7);
+    } else if (!interactive) {
+        password = arguments.at(7).toUtf8(); // As pea takes it: not recommended.
+        keyfile = arguments.at(8);
+    }
+    if (keyfile.toUpper() == QStringLiteral("NOKEYFILE"))
+        keyfile.clear();
 
     // evaluate_output
     QString output = arguments.at(2);
@@ -155,6 +172,9 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
     io.out(tr("Archive: %1\n").arg(archive));
     PeaOptions options;
     options.mode = extract ? PeaMode::Extract : PeaMode::Test;
+    options.password = password;
+    options.keyfile = keyfile;
+    password.fill(0);
     int shown = -1;
     options.progress = [&io, &shown](qint64 done, qint64 total) {
         if (io.stopRequested && io.stopRequested())

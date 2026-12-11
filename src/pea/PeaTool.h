@@ -18,6 +18,7 @@
 // your option) any later version. See LICENSE and NOTICE for details.
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -38,12 +39,18 @@ struct PeaToolIo
     std::function<void(const QString &)> out; // Report, errors and usage.
     std::function<void(const QString &)> err; // Progress only ("\r 42%").
     std::function<bool()> stopRequested;
+    // STDIN mode: the password, read from standard input.
+    std::function<QByteArray()> readPassword;
 };
 
 // Runs ceazip-pea with its arguments (without the program name):
 //   UNPEA archive output RESETDATE SETATTR|RESETATTR
 //         EXTRACT2DIR|EXTRACT2TEST|EXTRACT2TESTB
 //         INTERACTIVE[_REPORT] | BATCH[_REPORT]|HIDDEN[_REPORT] password keyfile
+//         | STDIN keyfile
+// STDIN, CeaZip's own, reads the password from standard input (one line),
+// so it is not on the command line where other users can see it. keyfile
+// is NOKEYFILE for none.
 // output is the folder to make (its name gets " - 1"... if taken), or
 // AUTONAME for the archive's name beside it.
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io);

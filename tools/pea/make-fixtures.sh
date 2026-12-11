@@ -35,5 +35,15 @@ run PEA "$out/best" 0 PCOMPRESS3 CRC32 CRC32 SHA256 BATCH FROMCL "$work/in"
 run PEA "$out/split" 3000 PCOMPRESS2 SHA256 CRC32 BLAKE2B BATCH FROMCL "$work/in"
 # Two inputs side by side, and a file given alone.
 run PEA "$out/two" 0 PCOMPRESS2 CRC32 CRC32 SHA256 BATCH FROMCL "$work/in0/dir" "$work/in/a.txt"
-# Encrypted (password "pw"), for step 6b.
-run PEA "$out/eax256" 0 PCOMPRESS2 CRC32 CRC32 EAX256 BATCH pw NOKEYFILE FROMCL "$work/in0"
+# Encrypted, password "pw": every stream encryption PEA has (the cascades'
+# digit is the iteration multiplier, 0 when absent).
+for algo in EAX256 TF256 SP256 EAX TF SP HMAC TRIATS TRITSA TRISAT SRIATS SRITSA SRISAT \
+            HRIATS HRITSA HRISAT TRIATS1; do
+    name=$(echo "$algo" | tr 'A-Z' 'a-z')
+    run PEA "$out/$name" 0 PCOMPRESS2 CRC32 CRC32 "$algo" BATCH pw NOKEYFILE FROMCL "$work/in0"
+done
+# Split, uncompressed, with a keyfile (its first 2048 bytes count).
+head -c 3000 "$(dirname "$0")/incompressible.bin" > "$work/keyfile.bin"
+run PEA "$out/keyfile" 0 PCOMPRESS0 CRC32 SHA256 EAX256 BATCH pw "$work/keyfile.bin" FROMCL "$work/in0"
+run PEA "$out/locked-split" 3000 PCOMPRESS2 CRC32 CRC32 TRIATS BATCH pw NOKEYFILE FROMCL "$work/in"
+cp "$work/keyfile.bin" "$out/keyfile.key"

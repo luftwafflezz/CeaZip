@@ -119,7 +119,11 @@ browses folders and archives in one list:
   `.pea` and `.000001.pea` volumes) are read by CeaZip itself and tested
   and extracted whole by its `ceazip-pea` program, which takes PeaZip's
   `pea UNPEA` arguments; extraction makes a folder named after the
-  archive, as PeaZip does. Encrypted PEA archives cannot be read yet.
+  archive, as PeaZip does. Encrypted PEA archives (all of PeaZip's
+  ciphers, cascades included) ask for their password on opening, as
+  their names are encrypted too; CeaZip hands it to `ceazip-pea` over
+  standard input (`STDIN` mode), never on its command line. Keyfiles are
+  taken by `ceazip-pea` but not yet asked for by the window.
   Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages
@@ -156,7 +160,7 @@ does not have stay in English.
 | `tools/pea/` | Makes the PEA test archives in `tests/data/pea` with PeaZip's own `pea`. |
 | `tools/peazip/` | Generator for the tables taken from PeaZip's sources (`conf.txt` layout, English texts). |
 
-More modules (`pea/`, `crypto/`, `platform/`) are added as
+More modules (`crypto/`, `platform/`) are added as
 their translation starts; see the plan's "Target layout".
 
 ## License

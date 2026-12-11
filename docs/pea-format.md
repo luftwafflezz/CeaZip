@@ -70,7 +70,61 @@ field holds the last block's size.
 | `17` | SHA3_512 | 64 | |
 | `18` | BLAKE2S | 32 | 256-bit, unkeyed |
 | `19` | BLAKE2B | 64 | 512-bit, unkeyed |
-| `30`-`33`, `41`-`4C` | HMAC, EAX, TF, SP, EAX256, TF256, SP256, TRIATS, TRITSA, TRISAT, SRIATS, SRITSA, SRISAT, HRIATS, HRITSA, HRISAT | | Stream only; encrypted (step 6b) |
+| `30`-`33` | HMAC, EAX, TF, SP | 16 | Stream only; encrypted, see below |
+| `41`-`43` | EAX256, TF256, SP256 | 16 | Stream only; encrypted |
+| `44`-`4C` | TRIATS, TRITSA, TRISAT, SRIATS, SRITSA, SRISAT, HRIATS, HRITSA, HRISAT | 48 | Stream only; encrypted with three ciphers |
+
+## Encryption
+
+From `pea.pas` (`unpea`, `init_AE256_control_algo`, `update_control_algo`,
+`finish_control_algo`, `authenticate_stream`) and the key schedules in
+Wolfgang Ehrhardt's and Giorgio Tani's `fcrypta`, `fcryptt`, `fcrypts`,
+`fcaes256`, `fctf256` and `fcsp256` (zlib license).
+
+**Crypto subheader** (16 bytes, one per cipher, after the stream header):
+2 bytes (not read), a 12-byte salt, and a 2-byte password verifier
+(little-endian). Cascades have three, in the order the name gives (TRI**ATS**:
+AES, Twofish, Serpent); only the last one holds a verifier, the XOR of the
+three ciphers' verifiers.
+
+**Key material:** the password's bytes (UTF-8), then the first 22 bytes of
+the archive (archive and stream headers and the first subheader's first two
+bytes), then up to 2048 bytes of the keyfile, if any. The headers are
+checked this way only: they are not in any tag.
+
+**Key derivation** gives 66 bytes from the key material and the salt: the
+cipher key, the EAX nonce (or HMAC key) and the 2-byte verifier.
+
+| Name | Key, nonce | Derivation |
+|---|---|---|
+| HMAC, EAX | AES-128: 16, 16 | PBKDF2-HMAC-SHA1, 1000 iterations (34 bytes) |
+| TF, SP | Twofish-128, Serpent-128: 16, 16 | PBKDF2-HMAC-SHA1, 1000 iterations (34 bytes) |
+| EAX256, TF256, SP256 | 256-bit: 32, 32 | PBKDF2-HMAC-Whirlpool, 1000 iterations |
+| TRI cascades | 32, 32 | PBKDF2: AES with Whirlpool, *m* × 100,000 + 25,000 iterations; Twofish with SHA-512, + 50,000; Serpent with SHA3-512, + 75,000 |
+| SRI cascades | 32, 32 | scrypt (*N*, *r* = 8, *p*) for all three |
+| HRI cascades | 32, 32 | AES scrypt (*N*, 8, *p*); Twofish scrypt (*N* / 2, 16, *p*); Serpent PBKDF2-HMAC-SHA3-512 with 75,000 iterations, or 275,000, 575,000, 1,075,000, 2,075,000, 5,075,000, 10,075,000, 25,075,000 for *m* = 1...7 |
+
+*m* is the archive header's iteration multiplier (0-7). *N* is 64 Ki for
+*m* = 0, then 128 Ki, 256 Ki, 512 Ki, and 1 Mi for 4-7; *p* is 2, 4, 8 for
+*m* = 5, 6, 7, else 1.
+
+In a cascade, the second cipher's key material is each byte *b*ᵢ XOR
+(*len* + *i*) XOR the name's fifth letter, and the third's *b*ᵢ XOR
+(*len* XOR *i*) XOR its sixth letter (*len* the key material's length,
+results cut to a byte).
+
+**Encryption:** EAX (OMAC/CMAC, counter mode, no associated data) with
+the derived key and nonce; HMAC is AES-128 in counter mode from a zero
+counter, authenticated with HMAC-SHA1 over the ciphertext (first 16
+bytes). Every stream byte after the subheaders, up to the stream tag, is
+encrypted: the buffer size field, the objects and their tags, and the
+trigger. A cascade decrypts with the third cipher first (TRIATS: Serpent,
+Twofish, AES); before the buffer size field it holds 1 encrypted byte *k*
+and *k* encrypted bytes of padding (1-128). Object tags are taken over the
+plain bytes.
+
+**Stream tag:** the EAX tag or truncated HMAC (16 bytes), stored plain. A
+cascade's is SHA3-384 of its three EAX tags in name order (48 bytes).
 
 ## Extraction
 

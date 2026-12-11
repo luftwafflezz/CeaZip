@@ -18,6 +18,8 @@
 // your option) any later version. See LICENSE and NOTICE for details.
 #include "pea/PeaReader.h"
 
+#include "pea/PeaCipher.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -39,6 +41,7 @@ constexpr int kFormatRevision = 6; // PEA_FILEFORMAT_REV
 constexpr qint64 kBufferSize = 1048576; // WBUFSIZE: compression blocks
 constexpr qint64 kChunk = 65536; // Stored data is read this much at a time.
 constexpr quint32 kFolderAttribute = 0x10; // faDirectory
+constexpr qint64 kKeyfileSize = 2048; // use_keyfile: what counts of a keyfile
 
 QString tr(const char *text)
 {
@@ -377,6 +380,8 @@ public:
             return;
         if (!parseStreamHeader(headers.mid(10)))
             return;
+        if (m_result->info.encrypted && !openCipher(headers, quint8(header.at(9))))
+            return;
         std::unique_ptr<Checksum> stream;
         if (m_check && m_result->info.streamAlgorithm != Algorithm::None)
             stream = std::make_unique<Checksum>(m_result->info.streamAlgorithm);
@@ -384,7 +389,7 @@ public:
         m_sums.both(headers);
         if (m_result->info.compression != 0) {
             QByteArray size;
-            if (!m_volumes->read(&size, 4))
+            if (!readStream(&size, 4))
                 return;
             m_sums.both(size);
             if (littleEndian<quint32>(size) != kBufferSize) {
@@ -396,7 +401,7 @@ public:
             if (!progress())
                 return;
             QByteArray nameSize;
-            if (!m_volumes->read(&nameSize, 2))
+            if (!readStream(&nameSize, 2))
                 return;
             std::unique_ptr<Checksum> object;
             if (m_check && m_result->info.objectAlgorithm != Algorithm::None)
@@ -456,20 +461,85 @@ private:
         }
         m_result->info.encrypted = true;
         m_result->info.encryption = encryption;
-        m_result->error = tr("The archive is encrypted (%1), which CeaZip cannot read yet.").arg(encryption);
-        return false;
+        m_encryptionCode = streamCode;
+        return true;
+    }
+
+    // The crypto subheaders, the keys, and a cascade's padding.
+    bool openCipher(const QByteArray &headers, quint8 multiplier)
+    {
+        if (m_options.password.isEmpty()) {
+            m_result->passwordNeeded = true;
+            m_result->error = tr("The archive is encrypted (%1): it needs a password.")
+                                  .arg(m_result->info.encryption);
+            return false;
+        }
+        // The password, the archive's first 22 bytes, then the keyfile.
+        QByteArray material = m_options.password;
+        QByteArray subheaders;
+        m_cipher = StreamCipher::create(m_encryptionCode, multiplier);
+        if (!m_volumes->read(&subheaders, m_cipher->subheaderSize()))
+            return false;
+        material += headers.left(20) + subheaders.left(2);
+        if (!m_options.keyfile.isEmpty()) {
+            QFile keyfile(m_options.keyfile);
+            if (!keyfile.open(QIODevice::ReadOnly)) {
+                m_result->error = tr("The keyfile %1 could not be read.").arg(m_options.keyfile);
+                return false;
+            }
+            material += keyfile.read(kKeyfileSize);
+        }
+        if (!progress())
+            return false;
+        StreamCipher::Opened opened = StreamCipher::Opened::WrongPassword;
+        try {
+            // Key derivation can take a minute: Stop is asked as it goes.
+            opened = m_cipher->open(material, subheaders, [this] { return progress(); });
+        } catch (const std::exception &e) {
+            material.fill(0);
+            m_result->error = tr("The keys could not be made: %1").arg(QString::fromLocal8Bit(e.what()));
+            return false;
+        }
+        material.fill(0);
+        if (opened == StreamCipher::Opened::Stopped)
+            return false; // progress() said so.
+        if (opened == StreamCipher::Opened::WrongPassword) {
+            m_cipher.reset();
+            m_result->wrongPassword = true;
+            m_result->error = tr("Wrong password or keyfile.");
+            return false;
+        }
+        if (m_cipher->padded()) {
+            QByteArray size;
+            if (!readStream(&size, 1))
+                return false;
+            QByteArray padding;
+            if (!readStream(&padding, quint8(size.at(0))))
+                return false;
+        }
+        return true;
+    }
+
+    // Stream bytes after the headers, decrypted when encrypted.
+    bool readStream(QByteArray *data, qint64 size)
+    {
+        if (!m_volumes->read(data, size))
+            return false;
+        if (m_cipher)
+            m_cipher->decrypt(data);
+        return true;
     }
 
     bool readObject(quint16 nameSize, Checksum *object)
     {
         PeaEntry entry;
         QByteArray name;
-        if (!m_volumes->read(&name, nameSize))
+        if (!readStream(&name, nameSize))
             return false;
         m_sums.both(name);
         entry.storedName = decodeName(name);
         QByteArray fields;
-        if (!m_volumes->read(&fields, 8))
+        if (!readStream(&fields, 8))
             return false;
         m_sums.both(fields);
         entry.modified = decodeTime(littleEndian<quint32>(fields), m_timeEncoding);
@@ -483,7 +553,7 @@ private:
         }
         if (!entry.folder) {
             QByteArray size;
-            if (!m_volumes->read(&size, 8))
+            if (!readStream(&size, 8))
                 return false;
             m_sums.both(size);
             entry.size = qint64(littleEndian<quint64>(size));
@@ -523,7 +593,7 @@ private:
         // check_obj
         if (m_result->info.objectAlgorithm != Algorithm::None) {
             QByteArray tag;
-            if (!m_volumes->read(&tag, tagSize(m_result->info.objectAlgorithm)))
+            if (!readStream(&tag, tagSize(m_result->info.objectAlgorithm)))
                 return false;
             if (m_sums.stream)
                 m_sums.stream->update(tag);
@@ -556,7 +626,7 @@ private:
         QByteArray chunk;
         for (qint64 left = entry.size; left > 0;) {
             const qint64 piece = std::min(left, kChunk);
-            if (!m_volumes->read(&chunk, piece))
+            if (!readStream(&chunk, piece))
                 return false;
             m_sums.both(chunk);
             if (!write(out, chunk.constData(), piece))
@@ -571,7 +641,7 @@ private:
     bool readCompressed(const PeaEntry &entry, QFile &out)
     {
         QByteArray field;
-        if (!m_volumes->read(&field, 4))
+        if (!readStream(&field, 4))
             return false;
         m_sums.both(field);
         quint32 compressed = littleEndian<quint32>(field);
@@ -584,7 +654,7 @@ private:
                 return false;
             }
             // The block, then the next block's size (or this one's, at the end).
-            if (!m_volumes->read(&block, qint64(compressed) + 4))
+            if (!readStream(&block, qint64(compressed) + 4))
                 return false;
             if (m_sums.stream)
                 m_sums.stream->update(block);
@@ -631,7 +701,7 @@ private:
     {
         // The EOA trigger, then the stream tag (authenticate_stream).
         QByteArray trigger;
-        if (!m_volumes->read(&trigger, 4))
+        if (!readStream(&trigger, 4))
             return;
         if (trigger != QByteArray("EOA\0", 4)) {
             m_result->error = tr("The end of the archive is not marked: the archive is damaged.");
@@ -639,11 +709,18 @@ private:
         }
         if (stream)
             stream->update(trigger);
+        // Stored plain.
         QByteArray tag;
-        if (!m_volumes->read(&tag, tagSize(m_result->info.streamAlgorithm)))
+        const int size = m_cipher ? m_cipher->tagSize() : tagSize(m_result->info.streamAlgorithm);
+        if (!m_volumes->read(&tag, size))
             return;
-        if (stream)
+        if (m_cipher) {
+            const QByteArray expected = m_cipher->tag();
+            if (m_check)
+                m_result->streamOk = expected == tag;
+        } else if (stream) {
             m_result->streamOk = stream->final() == tag;
+        }
         if (m_volumes->finish())
             progress();
     }
@@ -655,6 +732,8 @@ private:
     bool m_extract;
     quint8 m_timeEncoding = 0;
     std::unique_ptr<Volumes> m_volumes;
+    quint8 m_encryptionCode = 0;
+    std::unique_ptr<StreamCipher> m_cipher;
     Sums m_sums;
     PathMapper m_paths;
 };

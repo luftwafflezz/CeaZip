@@ -33,10 +33,11 @@ struct Run
     QString err;
 };
 
-Run run(const QStringList &arguments, std::function<bool()> stop = {})
+Run run(const QStringList &arguments, std::function<bool()> stop = {}, const QByteArray &input = {})
 {
     Run result;
     PeaToolIo io;
+    io.readPassword = [input] { return input; };
     io.out = [&result](const QString &text) { result.out += text; };
     io.err = [&result](const QString &text) { result.err += text; };
     io.stopRequested = stop ? stop : [] { return false; };
@@ -138,12 +139,37 @@ private slots:
         QVERIFY2(result.out.contains(QStringLiteral("wrong")), qPrintable(result.out));
     }
 
-    void encryptedIsAnError()
+    void encryptedNeedsAPassword()
     {
         QTemporaryDir dir;
         const Run result = run(unpea(fixture(QStringLiteral("eax256.pea")), dir.filePath(QStringLiteral("result"))));
         QCOMPARE(result.exit, int(PeaToolError));
-        QVERIFY2(result.out.contains(QStringLiteral("encrypted")), qPrintable(result.out));
+        QVERIFY2(result.out.contains(QStringLiteral("needs a password")), qPrintable(result.out));
+        QVERIFY(QDir(dir.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
+    }
+
+    void passwordFromStandardInput()
+    {
+        // Not on the command line, where other users can read it.
+        QTemporaryDir dir;
+        QStringList arguments = unpea(fixture(QStringLiteral("triats.pea")), dir.filePath(QStringLiteral("result")));
+        arguments.last() = QStringLiteral("STDIN");
+        arguments << QStringLiteral("NOKEYFILE");
+        const Run result = run(arguments, {}, "pw");
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(readFile(dir.filePath(QStringLiteral("result/in0/a.txt"))), QByteArray("hello\n"));
+        QVERIFY2(result.out.contains(QStringLiteral("TRIATS")), qPrintable(result.out));
+    }
+
+    void wrongPasswordIsAnError()
+    {
+        QTemporaryDir dir;
+        QStringList arguments = unpea(fixture(QStringLiteral("triats.pea")), dir.filePath(QStringLiteral("result")));
+        arguments.last() = QStringLiteral("STDIN");
+        arguments << QStringLiteral("NOKEYFILE");
+        const Run result = run(arguments, {}, "pW");
+        QCOMPARE(result.exit, int(PeaToolError));
+        QVERIFY2(result.out.contains(QStringLiteral("Wrong password")), qPrintable(result.out));
         QVERIFY(QDir(dir.path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty());
     }
 
@@ -164,6 +190,22 @@ private slots:
         QCOMPARE(run(arguments).exit, int(PeaToolUsage));
         arguments << QStringLiteral("default") << QStringLiteral("NOKEYFILE");
         QCOMPARE(run(arguments).exit, int(PeaToolOk));
+
+        QStringList locked = unpea(fixture(QStringLiteral("keyfile.pea")), dir.filePath(QStringLiteral("k")),
+                                   QStringLiteral("EXTRACT2TEST"));
+        locked.last() = QStringLiteral("BATCH");
+        locked << QStringLiteral("pw") << fixture(QStringLiteral("keyfile.key"));
+        const Run result = run(locked);
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        locked.last() = QStringLiteral("NOKEYFILE");
+        QCOMPARE(run(locked).exit, int(PeaToolError));
+        // STDIN takes the keyfile after it.
+        locked.removeLast();
+        locked.removeLast();
+        locked.last() = QStringLiteral("STDIN");
+        QCOMPARE(run(locked, {}, "pw").exit, int(PeaToolUsage));
+        locked << fixture(QStringLiteral("keyfile.key"));
+        QCOMPARE(run(locked, {}, "pw").exit, int(PeaToolOk));
     }
 
     void badCommandLines_data()
