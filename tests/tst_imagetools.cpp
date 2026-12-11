@@ -69,6 +69,9 @@ private slots:
         QCOMPARE(resizedSize(QSize(3000, 4000), o), QSize(768, 1024));
         QCOMPARE(resizedSize(QSize(4000, 3000), o), QSize(1024, 768));
         QCOMPARE(resizedSize(QSize(800, 600), o), QSize(800, 600));
+        // Only the largest sides compare, as PeaZip: 1000 < 1024, kept.
+        QCOMPARE(resizedSize(QSize(1000, 900), o), QSize(1000, 900));
+        QCOMPARE(resizedSize(QSize(2048, 2000), o), QSize(1024, 1000));
     }
 
     // browser_imgcrop: pixels or percentages cut from each side; nothing
@@ -140,6 +143,66 @@ private slots:
         QVERIFY(!error.isEmpty());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray("not an image"));
+    }
+
+    // An image of several pages (TIFF): replacing would keep the first
+    // only, so it is refused; beside it, the first page is written.
+    void severalPagesAreNotReplaced()
+    {
+        QTemporaryDir dir;
+        const QString tif = dir.filePath(QStringLiteral("pages.tif"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/images/three-pages.tif"), tif));
+        QVERIFY(QFile::setPermissions(tif, QFile::ReadOwner | QFile::WriteOwner));
+        const QByteArray before = [&tif]() {
+            QFile f(tif);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        }();
+        ImageJob job;
+        job.turn = Turn::Right;
+        QString error;
+        QCOMPARE(runImageJob(tif, job, &error), QString());
+        QVERIFY2(error.contains(QStringLiteral("pages.tif")) && error.contains(QStringLiteral("3")), qPrintable(error));
+        QFile f(tif);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(f.readAll(), before);
+        job.replace = false;
+        QCOMPARE(runImageJob(tif, job, &error), dir.filePath(QStringLiteral("pages - 1.tif")));
+    }
+
+    // Errors name the file.
+    void errorsNameTheFile()
+    {
+        QTemporaryDir dir;
+        const QString png = dir.filePath(QStringLiteral("named.png"));
+        QVERIFY(QImage(4, 4, QImage::Format_RGB32).save(png));
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::ExeOwner));
+        ImageJob job;
+        job.replace = false;
+        QString error;
+        QCOMPARE(runImageJob(png, job, &error), QString());
+        QVERIFY(QFile::setPermissions(dir.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY2(error.contains(QStringLiteral("named.png")), qPrintable(error));
+    }
+
+    // Transparent pixels become white in JPEG (black otherwise).
+    void transparencyOnWhite()
+    {
+        QTemporaryDir dir;
+        const QString png = dir.filePath(QStringLiteral("clear.png"));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/images/clear.png"), png));
+        ImageJob job;
+        job.format = ImageFormat::Jpeg;
+        QString error;
+        const QString jpg = runImageJob(png, job, &error);
+        QVERIFY2(!jpg.isEmpty(), qPrintable(error));
+        QVERIFY(qGray(QImage(jpg).pixel(6, 6)) > 240);
+    }
+
+    // The size an image is shown at: with its orientation tag applied.
+    void shownSize()
+    {
+        QCOMPARE(imageSize(QStringLiteral(CEAZIP_TEST_DATA_DIR "/images/turned.jpg")), QSize(20, 40));
+        QCOMPARE(imageSize(QStringLiteral(CEAZIP_TEST_DATA_DIR "/images/clear.png")), QSize(8, 8));
     }
 
     // Converting writes a new file even when replacing (as PeaZip), but

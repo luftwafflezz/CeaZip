@@ -71,6 +71,17 @@ private slots:
         QCOMPARE(dialog.job().resize.mode, ResizeMode::FitTo);
     }
 
+    // Resizing to pixels starts at the image's own size (PeaZip's
+    // prepareFormImgRes), not the last one: OK alone changes nothing.
+    void resizeStartsAtTheImageSize()
+    {
+        ImageJob last;
+        last.resize.mode = ResizeMode::Resize;
+        last.resize.size = QSize(1024, 768);
+        ImageResizeDialog dialog(QSize(400, 300), last);
+        QCOMPARE(dialog.job().resize.size, QSize(400, 300));
+    }
+
     // Shown again as last chosen.
     void remembers()
     {

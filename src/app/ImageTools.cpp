@@ -24,6 +24,7 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QPainter>
 #include <QSaveFile>
 #include <QTransform>
 
@@ -83,6 +84,16 @@ bool isEditableImage(const QString &path)
     return dot > 0 && extensions.contains(path.mid(dot + 1).toLower());
 }
 
+QSize imageSize(const QString &path)
+{
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QSize size = reader.size();
+    if (reader.transformation() & QImageIOHandler::TransformationRotate90)
+        size.transpose();
+    return size;
+}
+
 QSize resizedSize(QSize image, const ResizeOptions &options)
 {
     QSize box = options.size;
@@ -101,14 +112,15 @@ QSize resizedSize(QSize image, const ResizeOptions &options)
             return image;
         return image.scaled(box, Qt::KeepAspectRatio);
     case ResizeMode::FitToLargest: {
-        // The image's largest side to the box's largest side (a portrait
-        // photo fits a landscape screen turned).
-        const int largest = std::max(box.width(), box.height());
-        const int smallest = std::min(box.width(), box.height());
-        const QSize turnedBox = image.width() >= image.height() ? QSize(largest, smallest) : QSize(smallest, largest);
-        if (image.width() <= turnedBox.width() && image.height() <= turnedBox.height())
+        // The image's largest side to the box's largest side, when larger
+        // (a portrait photo fits a landscape screen turned); the other
+        // side follows.
+        const qint64 largestBox = std::max(box.width(), box.height());
+        const qint64 largestImage = std::max(image.width(), image.height());
+        if (largestImage <= largestBox)
             return image;
-        return image.scaled(turnedBox, Qt::KeepAspectRatio);
+        return QSize(std::max<qint64>(1, image.width() * largestBox / largestImage),
+                     std::max<qint64>(1, image.height() * largestBox / largestImage));
     }
     }
     return image;
@@ -150,14 +162,24 @@ QImage turned(const QImage &image, Turn turn)
 
 QString runImageJob(const QString &path, const ImageJob &job, QString *error)
 {
+    const QString name = QFileInfo(path).fileName();
     QImageReader reader(path);
     // As shown: a JPEG's orientation tag is applied, since it is not
     // written back.
     reader.setAutoTransform(true);
     const QByteArray sourceFormat = reader.format();
+    // Only the first page or frame is read: written over the file, the
+    // others would be lost.
+    if (job.replace && job.format == ImageFormat::Keep && reader.imageCount() > 1) {
+        *error = tr("%1 has %2 pages or frames, and only the first can be edited: replacing it would lose the "
+                    "others. Write new files instead.")
+                     .arg(name)
+                     .arg(reader.imageCount());
+        return QString();
+    }
     QImage image = reader.read();
     if (image.isNull()) {
-        *error = tr("%1 could not be read: %2").arg(QFileInfo(path).fileName(), reader.errorString());
+        *error = tr("%1 could not be read: %2").arg(name, reader.errorString());
         return QString();
     }
     if (job.crop) {
@@ -177,22 +199,33 @@ QString runImageJob(const QString &path, const ImageJob &job, QString *error)
     const auto [newExtension, newFormat] = formatOf(job.format);
     const QByteArray format = newFormat.isEmpty() ? sourceFormat : newFormat;
     if (format.isEmpty() || !QImageWriter::supportedImageFormats().contains(format)) {
-        *error = tr("CeaZip cannot write %1 images.").arg(QString::fromLatin1(format.isEmpty() ? "these" : format));
+        *error = tr("%1: CeaZip cannot write %2 images.")
+                     .arg(name, QString::fromLatin1(format.isEmpty() ? QByteArray("such") : format));
         return QString();
     }
+    // JPEG has no transparency: on white, not black.
+    if (format == "jpeg" && image.hasAlphaChannel()) {
+        QImage flat(image.size(), QImage::Format_RGB32);
+        flat.fill(Qt::white);
+        QPainter painter(&flat);
+        painter.drawImage(0, 0, image);
+        painter.end();
+        image = flat;
+    }
+    const auto failed = [&name, error](const QString &why) {
+        *error = tr("%1: %2").arg(name, why);
+        return QString();
+    };
     if (job.replace && newFormat.isEmpty()) {
         // In place, through a new file put over the old one.
         QSaveFile file(path);
-        if (!file.open(QIODevice::WriteOnly)) {
-            *error = file.errorString();
-            return QString();
-        }
-        if (!writeTo(&file, image, format, job.jpegQuality, error))
-            return QString();
-        if (!file.commit()) {
-            *error = file.errorString();
-            return QString();
-        }
+        if (!file.open(QIODevice::WriteOnly))
+            return failed(file.errorString());
+        QString why;
+        if (!writeTo(&file, image, format, job.jpegQuality, &why))
+            return failed(why);
+        if (!file.commit())
+            return failed(file.errorString());
         return path;
     }
     // Beside it: "name.ext", or "name - 1.ext"... when taken; made with
@@ -212,17 +245,16 @@ QString runImageJob(const QString &path, const ImageJob &job, QString *error)
         if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
             if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
                 continue;
-            *error = file.errorString();
-            return QString();
+            return failed(file.errorString());
         }
-        if (!writeTo(&file, image, format, job.jpegQuality, error) || !file.flush()) {
+        QString why;
+        if (!writeTo(&file, image, format, job.jpegQuality, &why) || !file.flush()) {
             file.remove();
-            return QString();
+            return failed(why.isEmpty() ? file.errorString() : why);
         }
         return target;
     }
-    *error = tr("No free name for the new image beside %1.").arg(QFileInfo(path).fileName());
-    return QString();
+    return failed(tr("no free name for the new image beside it."));
 }
 
 } // namespace ceazip::app

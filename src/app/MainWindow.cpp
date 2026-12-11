@@ -1516,7 +1516,7 @@ void MainWindow::resizeImages()
     if (images.isEmpty())
         return;
     // do_resize: the first image's size, for the aspect ratio.
-    ImageResizeDialog dialog(QImageReader(images.first()).size(), m_lastResize, this);
+    ImageResizeDialog dialog(imageSize(images.first()), m_lastResize, this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     m_lastResize = dialog.job();
@@ -1553,8 +1553,9 @@ void MainWindow::transformImages(const QString &what, ImageJob job)
     if (job.format == ImageFormat::Keep) {
         const auto answer = QMessageBox::question(
             this, what,
-            tr("%1: %n image(s). Replace the originals? (No writes new files beside them.)\n\n%2", nullptr,
-               int(images.size()))
+            tr("%1: %n image(s). Replace the originals? (No writes new files beside them.) Their metadata (EXIF: "
+               "date taken, place, camera) is not kept, and JPEG images lose a little quality.\n\n%2",
+               nullptr, int(images.size()))
                 .arg(what, shown),
             QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel, QMessageBox::No);
         if (answer == QMessageBox::Cancel)
@@ -1575,8 +1576,13 @@ void MainWindow::transformImages(const QString &what, ImageJob job)
             errors << error;
     }
     progress.setValue(int(images.size()));
-    if (!errors.isEmpty())
-        QMessageBox::warning(this, what, errors.join(QLatin1Char('\n')));
+    if (!errors.isEmpty()) {
+        // The first ten, and how many more.
+        QStringList shownErrors = errors.mid(0, 10);
+        if (errors.size() > 10)
+            shownErrors << tr("... and %n more.", nullptr, int(errors.size() - 10));
+        QMessageBox::warning(this, what, shownErrors.join(QLatin1Char('\n')));
+    }
 }
 
 void MainWindow::secureDelete()
@@ -2152,7 +2158,7 @@ void MainWindow::updateActions()
     m_checksumsAction->setEnabled(!items.isEmpty());
     m_secureDeleteAction->setEnabled(!items.isEmpty());
     const bool images = std::any_of(items.cbegin(), items.cend(), [](const QString &item) {
-        return isEditableImage(item);
+        return isEditableImage(item) && QFileInfo(item).isFile();
     });
     for (QAction *imageAction : {m_rotateLeftAction, m_rotateRightAction, m_rotateHalfAction, m_flipAction,
                                  m_mirrorAction, m_resizeImagesAction, m_cropImagesAction})

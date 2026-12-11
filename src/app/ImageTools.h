@@ -32,6 +32,9 @@ namespace ceazip::app {
 // extension: .bmp .png .tif .tiff .jpg .jpeg .jpe .jif .jfif .jfi).
 bool isEditableImage(const QString &path);
 
+// The size an image is shown (and edited) at: its orientation tag applied.
+QSize imageSize(const QString &path);
+
 // PeaZip's resize actions: keep the size (to convert only), resize, fit
 // inside a box (screen), or fit the largest side to the box's largest.
 enum class ResizeMode { Keep, Resize, FitTo, FitToLargest };

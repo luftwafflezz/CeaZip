@@ -63,9 +63,13 @@ ImageResizeDialog::ImageResizeDialog(QSize original, const ImageJob &last, QWidg
 
     m_action->setCurrentIndex(int(last.resize.mode));
     m_percent->setChecked(last.resize.percent);
+    // prepareFormImgRes: resizing to pixels starts at the image's own size
+    // (OK alone changes nothing); percentages and fitting boxes as last.
+    const QSize start = last.resize.mode == ResizeMode::Resize && !last.resize.percent ? m_original
+                                                                                        : last.resize.size;
     m_linking = true;
-    m_width->setValue(last.resize.size.width());
-    m_height->setValue(last.resize.size.height());
+    m_width->setValue(start.width());
+    m_height->setValue(start.height());
     m_linking = false;
     m_format->setCurrentIndex(int(last.format));
     m_quality->setValue(last.jpegQuality);
