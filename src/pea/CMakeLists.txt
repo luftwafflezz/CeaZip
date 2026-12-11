@@ -21,6 +21,8 @@ add_library(ceazip_pea STATIC
     FileTools.cpp
     SecureDelete.h
     SecureDelete.cpp
+    PasswordList.h
+    PasswordList.cpp
     PeaTool.cpp
 )
 add_library(CeaZip::Pea ALIAS ceazip_pea)

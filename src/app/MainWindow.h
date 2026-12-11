@@ -11,6 +11,7 @@
 #include "core/Secret.h"
 #include "core/ZipComment.h"
 #include "core/backends/StreamCommand.h"
+#include "pea/PasswordList.h"
 
 #include <QDateTime>
 #include <QMainWindow>
@@ -253,6 +254,7 @@ private:
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
+    void openPasswordManager();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
@@ -281,6 +283,7 @@ private:
     int m_generation = 0;
     ListedArchive m_listed;
     core::Secret m_secret; // Of the archive shown, once known.
+    QList<pea::PasswordEntry> m_savedPasswords; // Once the password manager opened its list.
     // Files opened from archives are extracted here, each to a folder of
     // its own; removed with the window.
     std::unique_ptr<QTemporaryDir> m_openedFiles;
@@ -310,6 +313,7 @@ private:
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.
+    QAction *m_passwordManagerAction = nullptr;
 };
 
 } // namespace ceazip::app

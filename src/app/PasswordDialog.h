@@ -20,6 +20,7 @@
 #pragma once
 
 #include "core/Secret.h"
+#include "pea/PasswordList.h"
 
 #include <QDialog>
 
@@ -27,6 +28,7 @@
 
 class QLabel;
 class QLineEdit;
+class QToolButton;
 
 namespace ceazip::app {
 
@@ -40,6 +42,9 @@ public:
 
     // Filled in with what was tried before.
     void setSecret(const core::Secret &secret);
+    // The password manager's list, offered by description (passwords are
+    // not shown); choosing one fills in the password.
+    void setSavedPasswords(const QList<pea::PasswordEntry> &entries);
     // nullopt when the keyfile cannot be read.
     std::optional<core::Secret> secret() const;
 
@@ -50,6 +55,7 @@ private:
     QLineEdit *m_password = nullptr;
     QLineEdit *m_keyfile = nullptr;
     QLabel *m_problem = nullptr;
+    QToolButton *m_saved = nullptr;
 };
 
 } // namespace ceazip::app

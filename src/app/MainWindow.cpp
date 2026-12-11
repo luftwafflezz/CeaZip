@@ -10,6 +10,7 @@
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
 #include "PasswordDialog.h"
+#include "PasswordManagerDialog.h"
 #include "SecureDeleteDialog.h"
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
@@ -1216,6 +1217,7 @@ bool MainWindow::askPassword(const QString &prompt, core::Secret *secret)
 {
     PasswordDialog dialog(prompt, this);
     dialog.setSecret(*secret);
+    dialog.setSavedPasswords(m_savedPasswords);
     if (dialog.exec() != QDialog::Accepted)
         return false;
     const std::optional<core::Secret> given = dialog.secret();
@@ -1455,6 +1457,16 @@ void MainWindow::checksumFiles()
             true);
 }
 
+void MainWindow::openPasswordManager()
+{
+    // Beside the settings, as PeaZip keeps "pm" in its configuration folder.
+    PasswordManagerDialog dialog(QFileInfo(m_settings.fileName()).absolutePath() + QStringLiteral("/pm"), this);
+    dialog.exec();
+    // Offered by the password prompt for the rest of the session.
+    if (const std::optional<QList<pea::PasswordEntry>> entries = dialog.entries())
+        m_savedPasswords = *entries;
+}
+
 void MainWindow::secureDelete()
 {
     const QStringList items = selectedDiskItems();
@@ -1618,6 +1630,12 @@ void MainWindow::createActions()
     m_secureDeleteAction->setObjectName(QStringLiteral("secureDelete"));
     connect(m_secureDeleteAction, &QAction::triggered, this, &MainWindow::secureDelete);
 
+    // unitpm.
+    m_passwordManagerAction = new QAction(QIcon::fromTheme(QStringLiteral("dialog-password")),
+                                          tr("&Password manager..."), this);
+    m_passwordManagerAction->setObjectName(QStringLiteral("passwordManager"));
+    connect(m_passwordManagerAction, &QAction::triggered, this, &MainWindow::openPasswordManager);
+
     m_extractSelectedAction = new QAction(tr("Extract &selected..."), this);
     m_extractSelectedAction->setShortcut(QKeySequence(tr("Ctrl+Shift+E")));
     connect(m_extractSelectedAction, &QAction::triggered, this,
@@ -1757,6 +1775,8 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_compareAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_secureDeleteAction);
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_passwordManagerAction);
 
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
