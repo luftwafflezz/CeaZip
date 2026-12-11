@@ -24,6 +24,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QLabel;
 class QComboBox;
 class QFileSystemModel;
 class QFileSystemWatcher;
@@ -249,6 +250,7 @@ private:
     void checksumFiles();
     void compareFiles();
     void secureDelete();
+    void editFilters();
     void openPasswordManager();
     // Selects name once a task writing it in folder succeeds.
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
@@ -305,6 +307,8 @@ private:
     QAction *m_checksumsAction = nullptr;
     QAction *m_compareAction = nullptr;
     QAction *m_secureDeleteAction = nullptr;
+    QAction *m_filtersAction = nullptr;
+    QLabel *m_filtersMarker = nullptr;
     QAction *m_passwordManagerAction = nullptr;
 };
 

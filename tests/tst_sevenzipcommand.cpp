@@ -105,6 +105,52 @@ private slots:
         QVERIFY(args.indexOf(QStringLiteral("-spd")) < end);
     }
 
+    // PeaZip's advanced filters (unitadvf): include only and exclude
+    // wildcards, through the subfolders by default (-ir!, -xr!). 7-Zip
+    // matches no wildcard under -spd, so names are patterns then.
+    void filtersWhenExtracting()
+    {
+        SevenZipExtractOptions options;
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt"), QString()};
+        options.filters.exclude = {QStringLiteral("*.log")};
+        QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        const qsizetype end = args.indexOf(QStringLiteral("--"));
+        QVERIFY(args.indexOf(QStringLiteral("-ir!*.txt")) >= 0 && args.indexOf(QStringLiteral("-ir!*.txt")) < end);
+        QVERIFY(args.indexOf(QStringLiteral("-xr!*.log")) >= 0 && args.indexOf(QStringLiteral("-xr!*.log")) < end);
+        QCOMPARE(args.filter(QStringLiteral("-ir!")).size(), 1); // Empty lines left out.
+        QVERIFY(!args.contains(QStringLiteral("-spd")));
+        options.filters.includeRecursive = false;
+        options.filters.excludeRecursive = false;
+        args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-i!*.txt")));
+        QVERIFY(args.contains(QStringLiteral("-x!*.log")));
+        // Turned off: none.
+        options.filters.enabled = false;
+        args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(!args.contains(QStringLiteral("-i!*.txt")));
+        QVERIFY(!args.contains(QStringLiteral("-x!*.log")));
+    }
+
+    // Selected items: only the exclusions apply (an include would add to
+    // them), and -spd is left out, so items must have no wildcards.
+    void filtersWithSelectedItems()
+    {
+        SevenZipExtractOptions options;
+        options.items = {QStringLiteral("dir")};
+        options.filters.enabled = true;
+        options.filters.includeOnly = {QStringLiteral("*.txt")};
+        options.filters.exclude = {QStringLiteral("*.log")};
+        const QStringList args = sevenZipExtractArguments(QStringLiteral("a.7z"), options);
+        QVERIFY(args.contains(QStringLiteral("-i!dir")));
+        QVERIFY(args.contains(QStringLiteral("-xr!*.log")));
+        QVERIFY(!args.contains(QStringLiteral("-ir!*.txt")));
+        QVERIFY(!args.contains(QStringLiteral("-spd")));
+        QVERIFY(hasWildcards(QStringLiteral("a*b")));
+        QVERIFY(hasWildcards(QStringLiteral("dir/a?")));
+        QVERIFY(!hasWildcards(QStringLiteral("dir/a [b]")));
+    }
+
     void passwordInput()
     {
         QCOMPARE(sevenZipPasswordInput(QStringLiteral("secret")), QByteArray("secret\n"));

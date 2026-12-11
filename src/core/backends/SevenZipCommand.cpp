@@ -21,6 +21,8 @@
 
 #include <QDir>
 
+#include <algorithm>
+
 namespace ceazip::core {
 
 namespace {
@@ -63,6 +65,37 @@ QStringList sevenZipTestArguments(const QString &archive)
     return args;
 }
 
+bool Filters::active() const
+{
+    const auto any = [](const QStringList &patterns) {
+        return std::any_of(patterns.cbegin(), patterns.cend(), [](const QString &p) { return !p.trimmed().isEmpty(); });
+    };
+    return enabled && (any(includeOnly) || any(exclude));
+}
+
+QStringList sevenZipFilterSwitches(const Filters &filters, bool includes)
+{
+    QStringList switches;
+    if (!filters.active())
+        return switches;
+    if (includes) {
+        for (const QString &pattern : filters.includeOnly) {
+            if (!pattern.trimmed().isEmpty())
+                switches << (filters.includeRecursive ? QStringLiteral("-ir!") : QStringLiteral("-i!")) + pattern;
+        }
+    }
+    for (const QString &pattern : filters.exclude) {
+        if (!pattern.trimmed().isEmpty())
+            switches << (filters.excludeRecursive ? QStringLiteral("-xr!") : QStringLiteral("-x!")) + pattern;
+    }
+    return switches;
+}
+
+bool hasWildcards(const QString &name)
+{
+    return name.contains(QLatin1Char('*')) || name.contains(QLatin1Char('?'));
+}
+
 QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtractOptions &options)
 {
     // compose_un7z_cl(), modes 'ext' and 'neutral': function, overwrite
@@ -79,11 +112,14 @@ QStringList sevenZipExtractArguments(const QString &archive, const SevenZipExtra
     }
     args << QStringLiteral("-bb1") << QStringLiteral("-bse1") << QStringLiteral("-bsp2");
     // Not in PeaZip: names chosen from the list are names, so '*' and '?'
-    // in them must not match other items.
-    if (!options.items.isEmpty())
+    // in them must not match other items; not with filters, whose
+    // wildcards -spd would turn off.
+    const bool filtered = options.filters.active();
+    if (!options.items.isEmpty() && !filtered)
         args << QStringLiteral("-spd");
     for (const QString &item : options.items)
         args << QStringLiteral("-i!") + item;
+    args << sevenZipFilterSwitches(options.filters, options.items.isEmpty());
     args << QStringLiteral("--") << archive;
     return args;
 }

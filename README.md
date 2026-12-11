@@ -113,6 +113,13 @@ browses folders and archives in one list:
   settings (`~/.config/CeaZip/pm`); PeaZip's `pm` file can be copied
   there and opened with its master password. Once opened, the password
   prompt offers its passwords by description.
+- **Advanced filters** (*Options > Advanced filters...*), as PeaZip's:
+  wildcards (`*.log`, `tmp`), one a line, of names to leave out when
+  adding and extracting, and of the only names to take when extracting,
+  each in subfolders too or not. While they are on, the status bar says
+  so. They apply to what 7-Zip adds and extracts; with them on, names
+  with `*` or `?` in them cannot be told from patterns, and adding or
+  extracting them is refused.
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,

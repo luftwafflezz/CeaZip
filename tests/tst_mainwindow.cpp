@@ -6,6 +6,7 @@
 
 #include "AceWriter.h"
 #include "app/ArchiveModel.h"
+#include "app/FiltersDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/PasswordManagerDialog.h"
@@ -23,6 +24,7 @@
 #include <QFile>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QCheckBox>
 #include <QToolButton>
 #include <QTableWidget>
 #include <QMenu>
@@ -687,6 +689,60 @@ private slots:
         QCOMPARE(readFile(out + QStringLiteral("/plain/dir/c d.txt")), QByteArray("spaces\n"));
         QVERIFY(!QFile::exists(out + QStringLiteral("/plain/dir/a.txt")));
         QVERIFY(!QFile::exists(out + QStringLiteral("/plain/b.txt")));
+    }
+
+    // Options > Filters: extraction takes only what they let through, and
+    // the status bar says they are on.
+    void filtersApplyToExtraction()
+    {
+        whenShown<app::FiltersDialog>([](app::FiltersDialog *dialog) {
+            dialog->findChild<QCheckBox *>(QStringLiteral("useFilters"))->setChecked(true);
+            dialog->findChild<QPlainTextEdit *>(QStringLiteral("exclude"))->setPlainText(QStringLiteral("c d.txt"));
+            dialog->accept();
+        });
+        m_window->findChild<QAction *>(QStringLiteral("filters"))->trigger();
+        QTRY_VERIFY(m_settings->filters().active());
+        auto *marker = m_window->findChild<QLabel *>(QStringLiteral("filtersMarker"));
+        QVERIFY(marker && !marker->isHidden());
+
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        const QString out = m_tmp.filePath(QStringLiteral("out-filtered"));
+        QDir().mkpath(out);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/plain/dir/a.txt")), QByteArray("hello\n"));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/plain/dir/c d.txt")));
+    }
+
+    // Selected names with wildcards cannot be told from patterns once
+    // filters are on: refused, not mistaken.
+    void filtersRefuseSelectedWildcardNames()
+    {
+        core::Filters filters;
+        filters.enabled = true;
+        filters.exclude = {QStringLiteral("*.log")};
+        m_settings->setFilters(filters);
+        const QString src = m_tmp.filePath(QStringLiteral("wild2"));
+        writeFile(src + QStringLiteral("/a*.txt"), "star\n");
+        writeFile(src + QStringLiteral("/ab.txt"), "plain\n");
+        const QString archive = m_tmp.filePath(QStringLiteral("wild2.7z"));
+        sevenZip({QStringLiteral("a"), archive, src + QStringLiteral("/a*.txt"), src + QStringLiteral("/ab.txt"),
+                  QStringLiteral("-spd")});
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_view->model()->rowCount(), 2);
+        m_view->selectAll();
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-wild2"));
+        QDir().mkpath(out);
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY(!warned.isEmpty());
+        QVERIFY(!QFile::exists(out + QStringLiteral("/wild2")));
     }
 
     void extractsSelectedNameWithWildcards()
