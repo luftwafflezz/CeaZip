@@ -69,7 +69,10 @@ int main(int argc, char *argv[])
             QCoreApplication::translate("main", "Settings imported from PeaZip."));
     }
     QObject::connect(&window, &ceazip::app::MainWindow::restartRequested, &window,
-                     [&window](const QStringList &arguments) {
+                     [&window, &settings](const QStringList &arguments) {
+                         // Saved before the new CeaZip reads it.
+                         settings.setWindowGeometry(window.saveGeometry());
+                         settings.sync();
                          // "--": a place whose name starts with "-" is no option.
                          QStringList all{QStringLiteral("--")};
                          all << arguments;

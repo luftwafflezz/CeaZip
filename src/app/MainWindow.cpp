@@ -9,6 +9,7 @@
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
+#include "Theme.h"
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
@@ -70,6 +71,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QCloseEvent>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
@@ -217,6 +219,17 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({220, 740});
     setCentralWidget(splitter);
+    connect(statusBar(), &QStatusBar::messageChanged, this, [this](const QString &message) {
+        if (!m_warning.isEmpty() && message != m_warning) {
+            m_warning.clear();
+            applyLayout();
+        }
+    });
+    applyLayout();
+    if (m_settings.theme() != core::Theme::System)
+        applyTheme(m_settings.theme());
+    if (const QByteArray geometry = m_settings.windowGeometry(); !geometry.isEmpty())
+        restoreGeometry(geometry);
 
     // Up with Backspace only in the list, so the address bar keeps it.
     auto *upKey = new QShortcut(QKeySequence(Qt::Key_Backspace), m_view);
@@ -232,6 +245,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     });
     auto *addressKey = new QShortcut(QKeySequence(tr("Ctrl+L")), this);
     connect(addressKey, &QShortcut::activated, this, [this]() {
+        // Shown first when hidden, as typing into it blind is no use.
+        if (!m_showNavigationBarAction->isChecked())
+            m_showNavigationBarAction->setChecked(true);
         m_address->setFocus();
         m_address->selectAll();
     });
@@ -434,7 +450,7 @@ void MainWindow::refuse(const QString &message, Move move, bool dropTarget)
         m_history.dropBackTarget();
     else if (dropTarget && move == Move::Forward)
         m_history.dropForwardTarget();
-    statusBar()->showMessage(message);
+    warn(message);
     // A click in the folder tree may have moved its highlight.
     syncTree();
     m_address->setText(core::addressText(location()));
@@ -775,7 +791,10 @@ void MainWindow::showListingStatus(const core::ArchiveListing &listing)
     const QStringList problems = listing.errors + listing.warnings;
     if (!problems.isEmpty())
         status += QStringLiteral(" (") + problems.join(QStringLiteral("; ")) + QLatin1Char(')');
-    statusBar()->showMessage(status);
+    if (problems.isEmpty())
+        statusBar()->showMessage(status);
+    else
+        warn(status);
 }
 
 void MainWindow::testArchive()
@@ -1562,6 +1581,7 @@ void MainWindow::editFilters()
     m_settings.setFilters(dialog.filters());
     m_settings.sync();
     m_filtersMarker->setVisible(dialog.filters().active());
+    applyLayout();
 }
 
 void MainWindow::webSearch()
@@ -2043,6 +2063,7 @@ void MainWindow::createActions()
 QWidget *MainWindow::createNavigationBar()
 {
     auto *bar = new QToolBar(this);
+    m_navigationBar = bar;
     bar->setObjectName(QStringLiteral("navigationBar"));
     bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     bar->addAction(m_backAction);
@@ -2057,6 +2078,8 @@ QWidget *MainWindow::createNavigationBar()
 QWidget *MainWindow::createSidePanel()
 {
     auto *panel = new QWidget(this);
+    panel->setObjectName(QStringLiteral("sidePanel"));
+    m_sidePanel = panel;
     auto *layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
 
@@ -2110,6 +2133,8 @@ void MainWindow::createMenus()
     editMenu->addAction(m_invertSelectionAction);
     editMenu->addAction(m_selectAction);
 
+    createViewMenu(menuBar()->addMenu(tr("&View")));
+
     QMenu *goMenu = menuBar()->addMenu(tr("&Go"));
     goMenu->addAction(m_backAction);
     goMenu->addAction(m_forwardAction);
@@ -2158,12 +2183,89 @@ void MainWindow::createMenus()
     optionsMenu->addAction(m_saveHistoryAction);
     optionsMenu->addAction(m_filtersAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
+    createThemeMenu(optionsMenu->addMenu(tr("&Theme")));
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction *aboutAction = helpMenu->addAction(tr("&About CeaZip"), this, &MainWindow::showAbout);
     aboutAction->setMenuRole(QAction::AboutRole);
     QAction *aboutQtAction = helpMenu->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
     aboutQtAction->setMenuRole(QAction::AboutQtRole);
+}
+
+void MainWindow::createViewMenu(QMenu *menu)
+{
+    const core::Layout layout = m_settings.layout();
+    const auto add = [this, menu](const QString &text, const char *name, bool shown) {
+        QAction *action = menu->addAction(text);
+        action->setObjectName(QLatin1String(name));
+        action->setCheckable(true);
+        action->setChecked(shown);
+        connect(action, &QAction::toggled, this, [this]() {
+            core::Layout now;
+            now.toolBar = m_showToolBarAction->isChecked();
+            now.navigationBar = m_showNavigationBarAction->isChecked();
+            now.sidePanel = m_showSidePanelAction->isChecked();
+            now.statusBar = m_showStatusBarAction->isChecked();
+            m_settings.setLayout(now);
+            m_settings.sync();
+            applyLayout();
+        });
+        return action;
+    };
+    m_showToolBarAction = add(tr("&Toolbar"), "showToolBar", layout.toolBar);
+    m_showNavigationBarAction = add(tr("&Address bar"), "showNavigationBar", layout.navigationBar);
+    m_showSidePanelAction = add(tr("&Side panel"), "showSidePanel", layout.sidePanel);
+    m_showSidePanelAction->setShortcut(QKeySequence(Qt::Key_F9));
+    m_showStatusBarAction = add(tr("Status &bar"), "showStatusBar", layout.statusBar);
+}
+
+void MainWindow::warn(const QString &message)
+{
+    m_warning = message;
+    statusBar()->showMessage(message);
+    applyLayout();
+}
+
+void MainWindow::applyLayout()
+{
+    if (m_toolBar)
+        m_toolBar->setVisible(m_showToolBarAction->isChecked());
+    if (m_navigationBar)
+        m_navigationBar->setVisible(m_showNavigationBarAction->isChecked());
+    if (m_sidePanel)
+        m_sidePanel->setVisible(m_showSidePanelAction->isChecked());
+    // Hidden, the status bar still shows an error, or that filters are on,
+    // while there is one.
+    statusBar()->setVisible(m_showStatusBarAction->isChecked() || !m_warning.isEmpty()
+                            || m_settings.filters().active());
+}
+
+void MainWindow::createThemeMenu(QMenu *menu)
+{
+    auto *group = new QActionGroup(menu);
+    const core::Theme current = m_settings.theme();
+    const auto add = [this, menu, group, current](const QString &text, const char *name, core::Theme theme) {
+        QAction *action = menu->addAction(text);
+        action->setObjectName(QLatin1String(name));
+        action->setCheckable(true);
+        action->setChecked(theme == current);
+        group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, theme]() {
+            m_settings.setTheme(theme);
+            m_settings.sync();
+            applyTheme(theme);
+        });
+    };
+    add(tr("As the &desktop"), "themeSystem", core::Theme::System);
+    add(tr("&Light"), "themeLight", core::Theme::Light);
+    add(tr("&Dark"), "themeDark", core::Theme::Dark);
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    m_settings.setWindowGeometry(saveGeometry());
+    m_settings.sync();
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::createLanguageMenu(QMenu *menu)
@@ -2225,6 +2327,9 @@ void MainWindow::createLanguageMenu(QMenu *menu)
 void MainWindow::createToolBar()
 {
     QToolBar *toolBar = addToolBar(tr("Archive"));
+    m_toolBar = toolBar;
+    // Shown or hidden from the View menu only.
+    toolBar->toggleViewAction()->setVisible(false);
     toolBar->setObjectName(QStringLiteral("archiveToolBar"));
     toolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolBar->addAction(m_openAction);
