@@ -260,6 +260,10 @@ private:
     void invertSelection();
     void selectLike();
     void webSearch();
+    // Selects name in the list now, or once the list shows it.
+    void selectSoon(const QString &name);
+    void renameItem();
+    void newFolder();
     // The zip comment of the archive just listed, and editing it.
     void readComment(const core::ArchiveListing &listing);
     void editComment();
@@ -328,6 +332,8 @@ private:
     QAction *m_webSearchAction = nullptr;
     QList<int> m_webEngines; // Web search choices, as last made.
     bool m_webSeveral = false;
+    QAction *m_renameAction = nullptr;
+    QAction *m_newFolderAction = nullptr;
     QAction *m_commentAction = nullptr;
     QLabel *m_commentMarker = nullptr;
     std::optional<core::ZipComment> m_zipComment; // Of m_listed, when a zip archive.

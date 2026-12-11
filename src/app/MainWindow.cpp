@@ -12,6 +12,7 @@
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
+#include "InputDialog.h"
 #include "SecureDeleteDialog.h"
 #include "SelectDialog.h"
 #include "WebSearchDialog.h"
@@ -19,6 +20,7 @@
 #include "TaskDialog.h"
 
 #include "core/AppInfo.h"
+#include "core/NameEdits.h"
 #include "core/ArchiveTree.h"
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
@@ -75,6 +77,9 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <sys/stat.h>
 
 namespace ceazip::app {
 
@@ -1439,6 +1444,65 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
             });
 }
 
+void MainWindow::selectSoon(const QString &name)
+{
+    // Selected now, or once the list shows it.
+    m_pendingSelect = name;
+    if (selectByName(name))
+        m_pendingSelect.clear();
+}
+
+void MainWindow::renameItem()
+{
+    const QStringList items = selectedDiskItems();
+    if (items.size() != 1)
+        return;
+    const QString item = items.first();
+    const QFileInfo info(item);
+    const QString folder = info.absolutePath();
+    InputDialog dialog(tr("Rename"), tr("New name for %1:").arg(info.fileName()), info.fileName(), this);
+    // A link to a folder is named as a folder, as PeaZip's.
+    dialog.setRenameTools(folder, info.isDir());
+    if (dialog.exec() != QDialog::Accepted || dialog.text() == info.fileName())
+        return;
+    const QString target = QDir(folder).filePath(dialog.text());
+    int error = 0;
+    switch (core::renameWithoutReplacing(item, target, &error)) {
+    case core::RenameResult::Done:
+        selectSoon(dialog.text());
+        return;
+    case core::RenameResult::Exists:
+        QMessageBox::warning(this, tr("Rename"), tr("%1 exists already: choose another name.").arg(dialog.text()));
+        return;
+    case core::RenameResult::Failed:
+        QMessageBox::warning(this, tr("Rename"),
+                             tr("%1 could not be renamed: %2")
+                                 .arg(info.fileName(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+}
+
+void MainWindow::newFolder()
+{
+    const core::Location here = location();
+    if (here.isInArchive() || m_view->model() != m_diskModel)
+        return;
+    InputDialog dialog(tr("New folder"), tr("Name of the new folder:"), tr("New folder"), this);
+    if (dialog.exec() != QDialog::Accepted || location() != here)
+        return;
+    const QString path = QDir(here.folder).filePath(dialog.text());
+    // mkdir(2) fails on any existing name: nothing is replaced.
+    if (::mkdir(QFile::encodeName(path).constData(), 0777) != 0) {
+        const int error = errno;
+        QMessageBox::warning(this, tr("New folder"),
+                             error == EEXIST ? tr("%1 exists already: choose another name.").arg(dialog.text())
+                                             : tr("%1 could not be made: %2")
+                                                   .arg(dialog.text(), QString::fromLocal8Bit(std::strerror(error))));
+        return;
+    }
+    selectSoon(dialog.text());
+}
+
 QStringList MainWindow::selectedDiskItems() const
 {
     QStringList items;
@@ -1834,6 +1898,16 @@ void MainWindow::createActions()
     m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
     connect(m_webSearchAction, &QAction::triggered, this, &MainWindow::webSearch);
 
+    // pInputQuery and unitinput, for the disk.
+    m_renameAction = new QAction(tr("&Rename..."), this);
+    m_renameAction->setObjectName(QStringLiteral("rename"));
+    m_renameAction->setShortcut(Qt::Key_F2);
+    connect(m_renameAction, &QAction::triggered, this, &MainWindow::renameItem);
+    m_newFolderAction = new QAction(tr("&New folder..."), this);
+    m_newFolderAction->setObjectName(QStringLiteral("newFolder"));
+    m_newFolderAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    connect(m_newFolderAction, &QAction::triggered, this, &MainWindow::newFolder);
+
     m_browsePackagesAction = new QAction(
         tr("Browse non-canonical archive types (containers, disk images, installers,...)"), this);
     m_browsePackagesAction->setObjectName(QStringLiteral("browsePackages"));
@@ -1902,6 +1976,9 @@ void MainWindow::createMenus()
     QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
     fileMenu->addAction(m_openAction);
     fileMenu->addAction(m_addAction);
+    fileMenu->addSeparator();
+    fileMenu->addAction(m_newFolderAction);
+    fileMenu->addAction(m_renameAction);
     fileMenu->addSeparator();
     QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
     quitAction->setShortcut(QKeySequence::Quit);
@@ -2051,6 +2128,8 @@ void MainWindow::updateActions()
     const QStringList items = selectedDiskItems();
     m_checksumsAction->setEnabled(!items.isEmpty());
     m_secureDeleteAction->setEnabled(!items.isEmpty());
+    m_renameAction->setEnabled(items.size() == 1);
+    m_newFolderAction->setEnabled(!inArchive && m_view->model() == m_diskModel);
     m_compareAction->setEnabled(items.size() == 2 && QFileInfo(items.at(0)).isFile()
                                 && QFileInfo(items.at(1)).isFile());
     const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();

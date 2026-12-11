@@ -159,6 +159,12 @@ browses folders and archives in one list:
   current item's name, or any text, searched with one or several of
   PeaZip's 18 engines (Google first) in the desktop's browser. Nothing is
   sent until you press OK.
+- **Rename and new folder** (menu *File*, on the disk): *Rename...*
+  (F2) with PeaZip's helpers (lower or upper case, a timestamp in four
+  styles, the folder's name before or after, back to the name as it was)
+  and *New folder...* (Ctrl+Shift+N). Names PeaZip refuses (`/ \ * ? <
+  > |`, control characters) are refused, and an existing file or folder
+  is never replaced, even one made meanwhile.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the

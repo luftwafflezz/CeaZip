@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/CommentDialog.h"
+#include "app/InputDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
@@ -682,6 +683,78 @@ private slots:
         QTRY_COMPARE(engines, QList<int>{4});
         QCOMPARE(web.urls.size(), 1);
         QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+    }
+
+    // File > Rename... (F2) and New folder... on the disk (pInputQuery
+    // and unitinput): never over an existing item; the new name selected.
+    void renameAndNewFolder()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("rename"));
+        writeFile(folder + QStringLiteral("/old.txt"), "old");
+        writeFile(folder + QStringLiteral("/taken.txt"), "taken");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("old.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        // The selected item, one only: not the current row when it is not
+        // selected.
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->selectAll();
+        QVERIFY(!action("rename")->isEnabled());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("old.txt")));
+        QVERIFY(action("rename")->isEnabled());
+        // F2 in the list.
+        bool asked = false;
+        whenShown<app::InputDialog>([&asked](app::InputDialog *dialog) {
+            asked = dialog->findChild<QLineEdit *>(QStringLiteral("text"))->text() == QStringLiteral("old.txt");
+            dialog->reject();
+        });
+        // Shortcuts reach the active window only.
+        m_window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+        m_view->setFocus();
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("old.txt")),
+                                         QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QCOMPARE(selectedNames(), QStringList{QStringLiteral("old.txt")});
+        QTest::keyClick(m_view, Qt::Key_F2);
+        QTRY_VERIFY(asked);
+        const auto renameTo = [this](const QString &name) {
+            whenShown<app::InputDialog>([name](app::InputDialog *dialog) {
+                dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(name);
+                dialog->accept();
+            });
+            action("rename")->trigger();
+        };
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        renameTo(QStringLiteral("taken.txt"));
+        QTRY_VERIFY(warned.contains(QStringLiteral("taken.txt")));
+        QCOMPARE(testsupport::readFile(folder + QStringLiteral("/taken.txt")), QByteArray("taken"));
+        QVERIFY(QFile::exists(folder + QStringLiteral("/old.txt")));
+
+        renameTo(QStringLiteral("new name.txt"));
+        QTRY_VERIFY(QFile::exists(folder + QStringLiteral("/new name.txt")));
+        QVERIFY(!QFile::exists(folder + QStringLiteral("/old.txt")));
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("new name.txt")});
+
+        whenShown<app::InputDialog>([](app::InputDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("text"))->setText(QStringLiteral("made"));
+            dialog->accept();
+        });
+        action("newFolder")->trigger();
+        QTRY_VERIFY(QFileInfo(folder + QStringLiteral("/made")).isDir());
+        QTRY_COMPARE(selectedNames(), QStringList{QStringLiteral("made")});
+
+        // Not inside archives (yet).
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QVERIFY(!action("rename")->isEnabled());
+        QVERIFY(!action("newFolder")->isEnabled());
     }
 
     void archiveInsideArchiveIsBrowsed()

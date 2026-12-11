@@ -50,6 +50,8 @@ add_library(ceazip_core STATIC
     Selection.cpp
     WebSearch.h
     WebSearch.cpp
+    NameEdits.h
+    NameEdits.cpp
     backends/ArchiveListing.h
     backends/SevenZipCommand.h
     backends/SevenZipCommand.cpp
