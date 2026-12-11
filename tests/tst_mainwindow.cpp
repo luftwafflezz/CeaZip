@@ -8,6 +8,8 @@
 #include "app/ArchiveModel.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
+#include "app/PasswordManagerDialog.h"
+#include "pea/PasswordList.h"
 #include "app/TaskDialog.h"
 
 #include "core/Location.h"
@@ -21,6 +23,10 @@
 #include <QFile>
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QToolButton>
+#include <QTableWidget>
+#include <QMenu>
+#include <QAbstractButton>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QItemSelectionModel>
@@ -179,6 +185,41 @@ private slots:
                  qPrintable(shown));
         QCOMPARE(m_window->location(), core::diskLocation(QDir::homePath()));
         QVERIFY(m_window->archivePath().isEmpty());
+    }
+
+    // Tools > Password manager keeps its list beside the settings (in
+    // PeaZip's format); once opened, the password prompt offers it.
+    void passwordManagerFillsThePrompt()
+    {
+        whenShown<app::PasswordManagerDialog>([](app::PasswordManagerDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("masterPassword"))->setText(QStringLiteral("master"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmMaster"))->setText(QStringLiteral("master"));
+            dialog->findChild<QAbstractButton *>(QStringLiteral("unlock"))->click();
+            dialog->findChild<QAbstractButton *>(QStringLiteral("add"))->click();
+            auto *table = dialog->findChild<QTableWidget *>(QStringLiteral("entries"));
+            qobject_cast<QLineEdit *>(table->cellWidget(0, 0))->setText(QStringLiteral("pw"));
+            table->item(0, 1)->setText(QStringLiteral("test archives"));
+            dialog->accept();
+        });
+        QAction *manager = m_window->findChild<QAction *>(QStringLiteral("passwordManager"));
+        QVERIFY(manager);
+        manager->trigger();
+        const QString list = m_settingsDir->filePath(QStringLiteral("pm"));
+        QTRY_VERIFY(QFile::exists(list));
+        QCOMPARE(pea::readPasswordList(list, QStringLiteral("master")).entries.size(), 1);
+
+        bool offered = false;
+        whenShown<app::PasswordDialog>([&offered](app::PasswordDialog *dialog) {
+            auto *saved = dialog->findChild<QToolButton *>(QStringLiteral("savedPasswords"));
+            offered = saved->isEnabled();
+            const QList<QAction *> actions = saved->menu()->actions();
+            if (!actions.isEmpty() && actions.first()->text() == QStringLiteral("test archives"))
+                actions.first()->trigger();
+            dialog->accept();
+        });
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("hidden.7z")));
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(m_tmp.filePath(QStringLiteral("hidden.7z"))));
+        QVERIFY(offered);
     }
 
     void asksPasswordForEncryptedHeaders()

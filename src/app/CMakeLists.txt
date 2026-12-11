@@ -14,6 +14,8 @@ add_library(ceazip_app STATIC
     SecureDeleteDialog.cpp
     PasswordDialog.h
     PasswordDialog.cpp
+    PasswordManagerDialog.h
+    PasswordManagerDialog.cpp
     SplitFileDialog.h
     SplitFileDialog.cpp
     ArchiveModel.h

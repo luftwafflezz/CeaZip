@@ -107,6 +107,12 @@ browses folders and archives in one list:
   in base64) goes before the password, so such archives open in PeaZip
   with the same password and keyfile; PEA archives take the keyfile
   itself (with a keyfile only, the password is `default`, as in PeaZip).
+- **Password manager** (menu *Tools*). A list of passwords, each with what
+  it is for, kept encrypted with a master password and/or keyfile in
+  PeaZip's own format (AES-256 in EAX mode), as `pm` beside CeaZip's
+  settings (`~/.config/CeaZip/pm`); PeaZip's `pm` file can be copied
+  there and opened with its master password. Once opened, the password
+  prompt offers its passwords by description.
 - Packages and disk images (`.deb`, `.iso`...) are browsed as archives
   unless *Options > Browse non-canonical archive types* is turned off.
   zstd (`.zst`, `.tzst`) and brotli (`.br`) files are opened, tested,
