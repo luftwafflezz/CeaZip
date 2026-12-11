@@ -34,6 +34,34 @@ enum class OverwritePolicy {
     Overwrite,       // -aoa
 };
 
+// PeaZip's advanced filters (unitadvf): wildcards of the names to take
+// ("include only") and to leave ("exclusion"), each through subfolders
+// or not (on by default, as PeaZip's). Kept in the settings.
+struct Filters
+{
+    bool enabled = false;
+    QStringList includeOnly;
+    bool includeRecursive = true;
+    QStringList exclude;
+    bool excludeRecursive = true;
+
+    // Whether they change anything: on, with a pattern.
+    bool active() const;
+    bool operator==(const Filters &) const = default;
+};
+
+// 7-Zip's switches for them: -ir!/-i! for each pattern to include (unless
+// includes is false), -xr!/-x! for each to exclude; empty lines left out.
+QStringList sevenZipFilterSwitches(const Filters &filters, bool includes = true);
+
+// Whether 7-Zip would read name as a pattern: with filters on, names lose
+// -spd (under which 7-Zip matches no wildcard at all).
+bool hasWildcards(const QString &name);
+
+// Whether 7-Zip, run with args, reads its names (the archive's, inputs,
+// items) as patterns: without -spd, which filters turn off.
+bool sevenZipReadsPatterns(const QStringList &args);
+
 struct SevenZipExtractOptions
 {
     QString outputDirectory;
@@ -44,6 +72,8 @@ struct SevenZipExtractOptions
     // Paths inside the archive to extract; empty means everything. A
     // folder brings its contents with it.
     QStringList items;
+    // With items, only the exclusions apply: an include adds to them.
+    Filters filters;
 };
 
 // Arguments for the 7z program (without the program itself). Archive and

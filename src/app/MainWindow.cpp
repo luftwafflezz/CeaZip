@@ -9,6 +9,7 @@
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
+#include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
 #include "SecureDeleteDialog.h"
@@ -49,6 +50,7 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QKeySequence>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
@@ -827,6 +829,7 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         }
     }
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
+    options.filters = m_settings.filters();
     if (core::backendFor(archive) == core::Backend::Ace) {
         extractAce(archive, options.outputDirectory, selectedOnly);
         return;
@@ -845,8 +848,21 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         extractZpaq(archive, options.outputDirectory, options.items);
         return;
     }
-    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipExtractArguments(archive, options), options.outputDirectory,
+    const QStringList arguments = core::sevenZipExtractArguments(archive, options);
+    if (core::sevenZipReadsPatterns(arguments)) {
+        // With filters, 7-Zip reads these names as patterns.
+        QStringList names{archive};
+        names << options.items;
+        const auto wild = std::find_if(names.cbegin(), names.cend(), core::hasWildcards);
+        if (wild != names.cend()) {
+            QMessageBox::warning(this, tr("Extract"),
+                                 tr("%1 has \"*\" or \"?\" in its name, which the advanced filters would read as "
+                                    "a pattern: turn the filters off (Options menu) to extract it.")
+                                     .arg(*wild));
+            return;
+        }
+    }
+    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments, options.outputDirectory,
             core::sevenZipPasswordInput(m_secret.combined()));
 }
 
@@ -1468,6 +1484,16 @@ void MainWindow::openPasswordManager()
         m_savedPasswords = *entries;
 }
 
+void MainWindow::editFilters()
+{
+    FiltersDialog dialog(m_settings.filters(), this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    m_settings.setFilters(dialog.filters());
+    m_settings.sync();
+    m_filtersMarker->setVisible(dialog.filters().active());
+}
+
 void MainWindow::webSearch()
 {
     // websearch_sel(): the current item's name.
@@ -1689,6 +1715,15 @@ void MainWindow::createActions()
     m_refreshAction->setShortcut(QKeySequence::Refresh);
     connect(m_refreshAction, &QAction::triggered, this, &MainWindow::refresh);
 
+    // unitadvf, and its mark (PeaZip's madvfilters).
+    m_filtersAction = new QAction(tr("Advanced &filters..."), this);
+    m_filtersAction->setObjectName(QStringLiteral("filters"));
+    connect(m_filtersAction, &QAction::triggered, this, &MainWindow::editFilters);
+    m_filtersMarker = new QLabel(tr("Filters on"), this);
+    m_filtersMarker->setObjectName(QStringLiteral("filtersMarker"));
+    m_filtersMarker->setToolTip(tr("Advanced filters apply to adding and extracting (Options menu)."));
+    statusBar()->addPermanentWidget(m_filtersMarker);
+    m_filtersMarker->setVisible(m_settings.filters().active());
     // unitweb.
     m_webSearchAction = new QAction(tr("Search the &web..."), this);
     m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
@@ -1805,6 +1840,7 @@ void MainWindow::createMenus()
     QMenu *optionsMenu = menuBar()->addMenu(tr("&Options"));
     optionsMenu->addAction(m_browsePackagesAction);
     optionsMenu->addAction(m_saveHistoryAction);
+    optionsMenu->addAction(m_filtersAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));

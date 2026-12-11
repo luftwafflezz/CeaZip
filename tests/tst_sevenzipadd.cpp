@@ -263,6 +263,25 @@ private slots:
         QVERIFY(switches(argsFor(options)).contains(QStringLiteral("-v734003200")));
     }
 
+    // Adding, filters exclude (include only applies when extracting).
+    void excludeFilters()
+    {
+        SevenZipAddOptions options;
+        options.filters.enabled = true;
+        options.filters.exclude = {QStringLiteral("*.log"), QStringLiteral("tmp")};
+        options.filters.includeOnly = {QStringLiteral("*.txt")};
+        QStringList args = sevenZipAddArguments(QStringLiteral("/out/a.7z"), {QStringLiteral("/in/d")}, options);
+        const qsizetype end = args.indexOf(QStringLiteral("--"));
+        QVERIFY(args.indexOf(QStringLiteral("-xr!*.log")) >= 0 && args.indexOf(QStringLiteral("-xr!*.log")) < end);
+        QVERIFY(args.contains(QStringLiteral("-xr!tmp")));
+        QVERIFY(args.filter(QStringLiteral("-i")).filter(QStringLiteral("*.txt")).isEmpty());
+        QVERIFY(!args.contains(QStringLiteral("-spd")));
+        options.filters.enabled = false;
+        args = sevenZipAddArguments(QStringLiteral("/out/a.7z"), {QStringLiteral("/in/d")}, options);
+        QVERIFY(!args.contains(QStringLiteral("-xr!*.log")));
+        QVERIFY(args.contains(QStringLiteral("-spd")));
+    }
+
     void inputsAfterArchive()
     {
         const QStringList args = sevenZipAddArguments(

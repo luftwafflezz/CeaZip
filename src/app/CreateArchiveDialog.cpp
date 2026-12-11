@@ -14,6 +14,8 @@
 #include "core/backends/StreamCommand.h"
 #include "core/backends/ZpaqCommand.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -341,6 +343,9 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
         options.keyfile = QFileInfo(m_keyfile->text()).absoluteFilePath();
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
+    // Options > Filters, for what 7-Zip writes.
+    if (core::sevenZipWrites(options.type))
+        options.filters = m_settings.filters();
     if (!core::writesVolumes(options.type))
         options.volumeSize = 0;
     else if (m_split->currentIndex() == kCustomSplit)
@@ -387,6 +392,14 @@ QString CreateArchiveDialog::problem() const
     if (type() == ArchiveType::SevenZip && m_encryptNames->isChecked() && password.isEmpty()
         && m_keyfile->text().isEmpty())
         return tr("Enter a password or a keyfile to encrypt the file names.");
+    // With exclusions, 7-Zip reads the inputs' paths as patterns.
+    if (!core::sevenZipFilterSwitches(options().filters, false).isEmpty()) {
+        const auto wild = std::find_if(m_inputs.cbegin(), m_inputs.cend(), core::hasWildcards);
+        if (wild != m_inputs.cend())
+            return tr("%1 has \"*\" or \"?\" in its path, which the advanced filters would read as a pattern: "
+                      "turn the filters off (Options menu) to add it.")
+                .arg(QDir::toNativeSeparators(*wild));
+    }
     if (type() == ArchiveType::Zpaq) {
         const QStringList repeated = core::zpaqRepeatedInputs(m_inputs);
         if (!repeated.isEmpty())

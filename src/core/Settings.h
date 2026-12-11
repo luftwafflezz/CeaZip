@@ -85,6 +85,10 @@ public:
     QString createMethod() const;
     void setCreateMethod(const QString &method);
 
+    // The advanced filters (off, recursive and empty at first).
+    Filters filters() const;
+    void setFilters(const Filters &filters);
+
     // Saved option sets for creating archives, in order.
     QList<CreatePreset> createPresets() const;
     void setCreatePresets(const QList<CreatePreset> &presets);
