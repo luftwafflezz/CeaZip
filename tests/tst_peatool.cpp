@@ -53,6 +53,13 @@ QStringList unpea(const QString &archive, const QString &output,
 }
 
 // Hidden work folders (".UNPEA...") left in folder.
+void writeTo(const QString &path, const QByteArray &contents)
+{
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(contents), contents.size());
+}
+
 QStringList leftovers(const QString &folder)
 {
     return QDir(folder).entryList({QStringLiteral(".UNPEA*")}, QDir::AllEntries | QDir::Hidden);
@@ -206,6 +213,145 @@ private slots:
         QCOMPARE(run(locked, {}, "pw").exit, int(PeaToolUsage));
         locked << fixture(QStringLiteral("keyfile.key"));
         QCOMPARE(run(locked, {}, "pw").exit, int(PeaToolOk));
+    }
+
+    void peaCreatesWhatUnpeaReads()
+    {
+        QTemporaryDir dir;
+        const QString source = dir.filePath(QStringLiteral("src"));
+        QVERIFY(QDir().mkpath(source + QStringLiteral("/sub")));
+        writeTo(source + QStringLiteral("/a.txt"), "hello\n");
+        writeTo(source + QStringLiteral("/sub/b.txt"), "world\n");
+        const QString archive = dir.filePath(QStringLiteral("made"));
+        Run result = run({QStringLiteral("PEA"), archive, QStringLiteral("0"), QStringLiteral("PCOMPRESS2"),
+                          QStringLiteral("CRC32"), QStringLiteral("CRC64"), QStringLiteral("SHA256"),
+                          QStringLiteral("BATCH"), QStringLiteral("FROMCL"), source});
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        QVERIFY2(result.out.contains(QStringLiteral("Everything is OK")), qPrintable(result.out));
+        QVERIFY(QFileInfo(archive + QStringLiteral(".pea")).isFile());
+        result = run(unpea(archive + QStringLiteral(".pea"), dir.filePath(QStringLiteral("out"))));
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        QCOMPARE(readFile(dir.filePath(QStringLiteral("out/src/sub/b.txt"))), QByteArray("world\n"));
+    }
+
+    void peaEncryptsWithPasswordFromStandardInput()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("a.txt")), "secret\n");
+        const QString archive = dir.filePath(QStringLiteral("locked"));
+        Run result = run({QStringLiteral("PEA"), archive, QStringLiteral("0"), QStringLiteral("PCOMPRESS1"),
+                          QStringLiteral("CRC32"), QStringLiteral("CRC32"), QStringLiteral("TRIATS"),
+                          QStringLiteral("STDIN"), QStringLiteral("NOKEYFILE"), QStringLiteral("FROMCL"),
+                          dir.filePath(QStringLiteral("a.txt"))},
+                         {}, "pw");
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        QVERIFY(!readFile(archive + QStringLiteral(".pea")).contains("secret"));
+        QStringList arguments = unpea(archive + QStringLiteral(".pea"), dir.filePath(QStringLiteral("out")));
+        arguments.last() = QStringLiteral("STDIN");
+        arguments << QStringLiteral("NOKEYFILE");
+        result = run(arguments, {}, "pw");
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        QCOMPARE(readFile(dir.filePath(QStringLiteral("out/a.txt"))), QByteArray("secret\n"));
+
+        // INTERACTIVE asks nothing: encrypting needs a password given.
+        result = run({QStringLiteral("PEA"), dir.filePath(QStringLiteral("x")), QStringLiteral("0"),
+                      QStringLiteral("PCOMPRESS1"), QStringLiteral("CRC32"), QStringLiteral("CRC32"),
+                      QStringLiteral("EAX256"), QStringLiteral("INTERACTIVE"), QStringLiteral("FROMCL"),
+                      dir.filePath(QStringLiteral("a.txt"))});
+        QCOMPARE(result.exit, int(PeaToolUsage));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("x.pea"))));
+    }
+
+    void peaSplitsIntoVolumes()
+    {
+        QTemporaryDir dir;
+        QByteArray noise;
+        for (int i = 0; i < 20000; ++i)
+            noise += char((i * 7919) % 251);
+        writeTo(dir.filePath(QStringLiteral("n.bin")), noise);
+        const QString archive = dir.filePath(QStringLiteral("split"));
+        const Run result = run({QStringLiteral("PEA"), archive, QStringLiteral("3000"), QStringLiteral("PCOMPRESS0"),
+                                QStringLiteral("SHA256"), QStringLiteral("CRC32"), QStringLiteral("CRC32"),
+                                QStringLiteral("BATCH"), QStringLiteral("FROMCL"), dir.filePath(QStringLiteral("n.bin"))});
+        QVERIFY2(result.exit == PeaToolOk, qPrintable(result.out));
+        QVERIFY(QFileInfo(archive + QStringLiteral(".000007.pea")).isFile());
+        QCOMPARE(QFileInfo(archive + QStringLiteral(".000001.pea")).size(), 3000);
+        QCOMPARE(run(unpea(archive + QStringLiteral(".000001.pea"), QStringLiteral("AUTONAME"),
+                           QStringLiteral("EXTRACT2TEST")))
+                     .exit,
+                 int(PeaToolOk));
+    }
+
+    void peaAutonameAndFileList()
+    {
+        // AUTONAME: beside the first input, named after it; a free name if
+        // taken. FROMFILE: one input per line.
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("folder"))));
+        writeTo(dir.filePath(QStringLiteral("folder/a.txt")), "a\n");
+        writeTo(dir.filePath(QStringLiteral("list.txt")), dir.filePath(QStringLiteral("folder")).toUtf8() + "\n");
+        const QStringList arguments{QStringLiteral("PEA"), QStringLiteral("AUTONAME"), QStringLiteral("0"),
+                                    QStringLiteral("PCOMPRESS2"), QStringLiteral("CRC32"), QStringLiteral("CRC32"),
+                                    QStringLiteral("CRC32"), QStringLiteral("BATCH"), QStringLiteral("FROMFILE"),
+                                    dir.filePath(QStringLiteral("list.txt"))};
+        QCOMPARE(run(arguments).exit, int(PeaToolOk));
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("folder.pea"))).isFile());
+        const Run again = run(arguments);
+        QCOMPARE(again.exit, int(PeaToolOk));
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("folder - 1.pea"))).isFile());
+        QVERIFY2(again.out.contains(dir.filePath(QStringLiteral("folder - 1.pea"))), qPrintable(again.out));
+    }
+
+    void peaSkippedInputIsAWarning()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("a.txt")), "a\n");
+        const Run result = run({QStringLiteral("PEA"), dir.filePath(QStringLiteral("w")), QStringLiteral("0"),
+                                QStringLiteral("PCOMPRESS2"), QStringLiteral("CRC32"), QStringLiteral("CRC32"),
+                                QStringLiteral("CRC32"), QStringLiteral("BATCH"), QStringLiteral("FROMCL"),
+                                dir.filePath(QStringLiteral("a.txt")), dir.filePath(QStringLiteral("gone.txt"))});
+        QCOMPARE(result.exit, int(PeaToolWarning));
+        QVERIFY2(result.out.contains(QStringLiteral("gone.txt")), qPrintable(result.out));
+        QVERIFY(QFileInfo(dir.filePath(QStringLiteral("w.pea"))).isFile());
+    }
+
+    void peaBadCommandLines_data()
+    {
+        QTest::addColumn<QStringList>("arguments");
+        const QString input = QStringLiteral(CEAZIP_TEST_DATA_DIR "/pea/keyfile.key");
+        // Valid but for the one changed: nothing is written.
+        const QString output = QDir::tempPath() + QStringLiteral("/ceazip-tst-peatool-never");
+        const QStringList good{QStringLiteral("PEA"), output, QStringLiteral("0"),
+                               QStringLiteral("PCOMPRESS2"), QStringLiteral("CRC32"), QStringLiteral("CRC32"),
+                               QStringLiteral("CRC32"), QStringLiteral("BATCH"), QStringLiteral("FROMCL"), input};
+        QStringList bad = good;
+        bad[3] = QStringLiteral("PCOMPRESS9");
+        QTest::newRow("compression") << bad;
+        bad = good;
+        bad[6] = QStringLiteral("TRIATS256"); // Multipliers go to 255 (PeaZip offers 250).
+        QTest::newRow("multiplier") << bad;
+        bad = good;
+        bad[5] = QStringLiteral("EAX256"); // Not for objects.
+        QTest::newRow("object algorithm") << bad;
+        bad = good;
+        bad[2] = QStringLiteral("lots");
+        QTest::newRow("volume size") << bad;
+        bad = good;
+        bad[8] = QStringLiteral("FROMHAT");
+        QTest::newRow("input method") << bad;
+        QTest::newRow("no inputs") << good.mid(0, 9);
+        QTest::newRow("too few") << good.mid(0, 5);
+        bad = good;
+        bad[1] = QStringLiteral("/nonexistent-dir/x");
+        QTest::newRow("output folder missing") << bad;
+    }
+
+    void peaBadCommandLines()
+    {
+        QFETCH(QStringList, arguments);
+        const Run result = run(arguments);
+        QCOMPARE(result.exit, int(PeaToolUsage));
+        QVERIFY(!result.out.isEmpty());
     }
 
     void badCommandLines_data()

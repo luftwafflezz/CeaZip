@@ -104,9 +104,10 @@ cipher key, the EAX nonce (or HMAC key) and the 2-byte verifier.
 | SRI cascades | 32, 32 | scrypt (*N*, *r* = 8, *p*) for all three |
 | HRI cascades | 32, 32 | AES scrypt (*N*, 8, *p*); Twofish scrypt (*N* / 2, 16, *p*); Serpent PBKDF2-HMAC-SHA3-512 with 75,000 iterations, or 275,000, 575,000, 1,075,000, 2,075,000, 5,075,000, 10,075,000, 25,075,000 for *m* = 1...7 |
 
-*m* is the archive header's iteration multiplier (0-7). *N* is 64 Ki for
-*m* = 0, then 128 Ki, 256 Ki, 512 Ki, and 1 Mi for 4-7; *p* is 2, 4, 8 for
-*m* = 5, 6, 7, else 1.
+*m* is the archive header's iteration multiplier, a byte: PeaZip offers
+0-7 for SRI and HRI cascades and 0, 2, 5, 10, 20, 50, 100 or 250 for TRI
+ones. *N* is 64 Ki for *m* = 0, 128 Ki, 256 Ki, 512 Ki for 1-3, 1 Mi for
+4-7, and 64 Ki again above 7; *p* is 2, 4, 8 for *m* = 5, 6, 7, else 1.
 
 In a cascade, the second cipher's key material is each byte *b*ᵢ XOR
 (*len* + *i*) XOR the name's fifth letter, and the third's *b*ᵢ XOR

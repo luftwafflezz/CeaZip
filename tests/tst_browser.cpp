@@ -19,6 +19,8 @@
 #include <QFileSystemModel>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QDialogButtonBox>
+#include <QPushButton>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLineEdit>
@@ -471,7 +473,7 @@ private slots:
         QTRY_COMPARE(m_window->location(), archiveLocation(pea));
         QTRY_VERIFY(!m_window->isReading());
         action("test")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(visibleTaskDialog()
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished()
                                      && taskDialogText().contains(QStringLiteral("Everything is OK")),
                                  20000);
         visibleTaskDialog()->reject();
@@ -491,7 +493,7 @@ private slots:
         QTRY_VERIFY(!m_window->isReading());
         m_window->extractArchive(target, false);
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(target + QStringLiteral("/whole - 1/in/a.txt")).isFile(), 20000);
-        QTRY_VERIFY(visibleTaskDialog() && taskDialogText().contains(QStringLiteral("Everything is OK")));
+        QTRY_VERIFY(taskFinished() && taskDialogText().contains(QStringLiteral("Everything is OK")));
         visibleTaskDialog()->reject();
         QTRY_VERIFY(!visibleTaskDialog());
         QCOMPARE(testsupport::readFile(target + QStringLiteral("/whole - 1/in/dir/b.txt")), QByteArray("world\n"));
@@ -549,7 +551,7 @@ private slots:
         QVERIFY2(prompts.at(1).contains(QStringLiteral("Wrong password")), qPrintable(prompts.at(1)));
 
         action("test")->trigger();
-        QTRY_VERIFY_WITH_TIMEOUT(visibleTaskDialog()
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished()
                                      && taskDialogText().contains(QStringLiteral("Everything is OK")),
                                  20000);
         visibleTaskDialog()->reject();
@@ -559,7 +561,7 @@ private slots:
         QVERIFY(QDir().mkpath(target));
         m_window->extractArchive(target, false);
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(target + QStringLiteral("/locked/in0/a.txt")).isFile(), 20000);
-        QTRY_VERIFY(visibleTaskDialog() && taskDialogText().contains(QStringLiteral("Everything is OK")));
+        QTRY_VERIFY(taskFinished() && taskDialogText().contains(QStringLiteral("Everything is OK")));
         visibleTaskDialog()->reject();
         QTRY_VERIFY(!visibleTaskDialog());
         QCOMPARE(testsupport::readFile(target + QStringLiteral("/locked/in0/dir/b.txt")), QByteArray("world\n"));
@@ -1375,6 +1377,15 @@ private:
                 return dialog;
         }
         return nullptr;
+    }
+
+    // The task window once its task is over: Close is enabled then. Until
+    // then, closing it stops the task instead.
+    static bool taskFinished()
+    {
+        app::TaskDialog *dialog = visibleTaskDialog();
+        auto *buttons = dialog ? dialog->findChild<QDialogButtonBox *>() : nullptr;
+        return buttons && buttons->button(QDialogButtonBox::Close)->isEnabled();
     }
 
     static QString taskDialogText()

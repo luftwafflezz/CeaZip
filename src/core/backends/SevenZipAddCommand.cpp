@@ -48,6 +48,7 @@ QString typeSwitch(ArchiveType type)
     case ArchiveType::Brotli:
     case ArchiveType::Zpaq:
     case ArchiveType::Upx:
+    case ArchiveType::Pea:
         break;
     }
     return QString();
@@ -110,7 +111,7 @@ QStringList sevenZipMethods(ArchiveType type)
 
 bool canEncrypt(ArchiveType type)
 {
-    return type == ArchiveType::SevenZip || type == ArchiveType::Zip;
+    return type == ArchiveType::SevenZip || type == ArchiveType::Zip || type == ArchiveType::Pea;
 }
 
 bool takesSingleFile(ArchiveType type)
@@ -122,7 +123,12 @@ bool takesSingleFile(ArchiveType type)
 bool sevenZipWrites(ArchiveType type)
 {
     return type != ArchiveType::Zstd && type != ArchiveType::Brotli && type != ArchiveType::Zpaq
-        && type != ArchiveType::Upx;
+        && type != ArchiveType::Upx && type != ArchiveType::Pea;
+}
+
+bool writesVolumes(ArchiveType type)
+{
+    return sevenZipWrites(type) || type == ArchiveType::Pea;
 }
 
 QString archiveExtension(ArchiveType type)
@@ -150,6 +156,8 @@ QString archiveExtension(ArchiveType type)
         return QStringLiteral(".zpaq");
     case ArchiveType::Upx:
         return QString();
+    case ArchiveType::Pea:
+        return QStringLiteral(".pea");
     }
     return QString();
 }
@@ -227,7 +235,11 @@ QString uniqueArchivePath(const QString &path, bool split,
                           const std::function<bool(const QString &)> &exists)
 {
     auto taken = [&](const QString &candidate) {
-        return exists(candidate) || (split && exists(candidate + QStringLiteral(".001")));
+        // PEA volumes are name.000001.pea, 7-Zip's name.ext.001.
+        const bool pea = candidate.endsWith(QStringLiteral(".pea"), Qt::CaseInsensitive);
+        return exists(candidate)
+            || (split && exists(pea ? candidate.chopped(4) + QStringLiteral(".000001.pea")
+                                    : candidate + QStringLiteral(".001")));
     };
     if (!taken(path))
         return path;

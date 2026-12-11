@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: command lines for ceazip-pea creating PEA archives
+//
+// Translated to C++/Qt 6 from PeaZip's peach.pas (the PEA branch of compose_archive_cl)
+// (https://github.com/peazip/PeaZip, revision a0fcc32).
+//
+// Original work: (C) Copyright 2006 Giorgio Tani
+// Translation and modifications: Copyright (C) 2026 _luftwaffle and CeaZip contributors
+//
+// This file is a modified version of the original: it was translated from
+// Free Pascal/Lazarus to C++ starting on 2026-12-11. Later changes are
+// recorded in the Git history.
+//
+// This library is free software; you can redistribute it and/or modify it
+// under the terms of the GNU Lesser General Public License as published by
+// the Free Software Foundation; either version 3 of the License, or (at
+// your option) any later version. See LICENSE and NOTICE for details.
+
+#include "core/backends/PeaCommand.h"
+
+namespace ceazip::core {
+
+namespace {
+
+QString withoutPeaExtension(const QString &archive)
+{
+    return archive.endsWith(QStringLiteral(".pea"), Qt::CaseInsensitive) ? archive.chopped(4) : archive;
+}
+
+// PeaZip's four levels (ComboBoxPEALevel) from CeaZip's six.
+QString compression(CompressionLevel level)
+{
+    switch (level) {
+    case CompressionLevel::Store:
+        return QStringLiteral("PCOMPRESS0");
+    case CompressionLevel::Fastest:
+    case CompressionLevel::Fast:
+        return QStringLiteral("PCOMPRESS1");
+    case CompressionLevel::Normal:
+        return QStringLiteral("PCOMPRESS2");
+    case CompressionLevel::Maximum:
+    case CompressionLevel::Ultra:
+        return QStringLiteral("PCOMPRESS3");
+    }
+    return QStringLiteral("PCOMPRESS2");
+}
+
+} // namespace
+
+QStringList peaCreateArguments(const QString &archive, const QStringList &inputs,
+                               const SevenZipAddOptions &options)
+{
+    QStringList arguments{QStringLiteral("PEA"), withoutPeaExtension(archive),
+                          QString::number(std::max<qint64>(options.volumeSize, 0)), compression(options.level),
+                          QStringLiteral("SHA3_256"), QStringLiteral("CRC32")};
+    if (options.encrypt)
+        arguments << QStringLiteral("SRIATS") << QStringLiteral("STDIN") << QStringLiteral("NOKEYFILE");
+    else
+        arguments << QStringLiteral("RIPEMD160") << QStringLiteral("BATCH");
+    arguments << QStringLiteral("FROMCL") << inputs;
+    return arguments;
+}
+
+QString peaFirstVolume(const QString &archive, bool split)
+{
+    return split ? withoutPeaExtension(archive) + QStringLiteral(".000001.pea") : archive;
+}
+
+} // namespace ceazip::core

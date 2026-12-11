@@ -12,6 +12,7 @@
 #include "core/backends/SevenZipCommand.h"
 #include "core/backends/SevenZipListParser.h"
 #include "core/backends/SevenZipLocator.h"
+#include "pea/PeaReader.h"
 
 #include <QAction>
 #include <QApplication>
@@ -84,6 +85,8 @@ private slots:
         }
         QVERIFY(m_tmp.isValid());
         qputenv("HOME", QFile::encodeName(m_tmp.path()));
+        // ceazip-pea, built beside ceazip.
+        qputenv("PATH", QByteArray(CEAZIP_PEA_DIR) + ':' + qgetenv("PATH"));
     }
 
     void init()
@@ -350,6 +353,45 @@ private slots:
         closeTaskDialog();
         // No cut-off archive that looks whole.
         QTRY_VERIFY(!QFile::exists(path("big.bin.zst")));
+    }
+
+    void createsPeaArchives_data()
+    {
+        QTest::addColumn<QString>("password");
+        QTest::addColumn<QString>("split");
+        QTest::newRow("plain") << QString() << QString();
+        QTest::newRow("encrypted") << QStringLiteral("pw") << QString();
+        QTest::newRow("volumes") << QString() << QStringLiteral("Floppy 1.44 MB");
+    }
+
+    void createsPeaArchives()
+    {
+        // Written by ceazip-pea, read back by CeaZip.
+        QFETCH(QString, password);
+        QFETCH(QString, split);
+        select({QStringLiteral("docs"), QStringLiteral("notes.txt")});
+        createWith([&password, &split](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("pea"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(password);
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))->setText(password);
+            if (!split.isEmpty())
+                dialog->findChild<QComboBox *>(QStringLiteral("split"))->setCurrentText(split);
+        });
+        const QString archive = QDir(m_work->path()).dirName()
+            + (split.isEmpty() ? QStringLiteral(".pea") : QStringLiteral(".000001.pea"));
+        QVERIFY(QFile::exists(path(archive)));
+        pea::PeaOptions options;
+        options.mode = pea::PeaMode::Test;
+        options.password = password.toUtf8();
+        const pea::PeaResult result = pea::readPea(path(archive), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.info.encrypted, !password.isEmpty());
+        QStringList stored;
+        for (const pea::PeaEntry &entry : result.entries)
+            stored << entry.path + (entry.folder ? QStringLiteral("/") : QString());
+        stored.sort();
+        QCOMPARE(stored, (QStringList{"docs/", "docs/a.txt", "docs/sub/", "docs/sub/b.txt", "notes.txt"}));
+        QTRY_COMPARE(currentName(), archive);
     }
 
     void encryptsWithPassword()

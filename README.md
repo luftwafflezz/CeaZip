@@ -123,7 +123,12 @@ browses folders and archives in one list:
   ciphers, cascades included) ask for their password on opening, as
   their names are encrypted too; CeaZip hands it to `ceazip-pea` over
   standard input (`STDIN` mode), never on its command line. Keyfiles are
-  taken by `ceazip-pea` but not yet asked for by the window.
+  taken by `ceazip-pea` but not yet asked for by the window. The *pea*
+  type of *Add to archive* creates PEA archives with `ceazip-pea PEA`
+  (PeaZip's `pea PEA` arguments), with PeaZip's default checks (SHA3-256
+  volumes, CRC32 objects, RIPEMD-160 stream) and, with a password,
+  SRIATS encryption (AES, Twofish and Serpent; scrypt); they can be split
+  into volumes, and PeaZip reads them.
   Archives that need another program (FreeArc...) cannot be opened yet.
 
 ### Settings and languages

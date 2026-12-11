@@ -19,12 +19,15 @@
 #include "pea/PeaTool.h"
 
 #include "pea/PeaReader.h"
+#include "pea/PeaWriter.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+
+#include <optional>
 
 #include <sys/stat.h>
 
@@ -41,7 +44,20 @@ QString usage()
 {
     return tr("Usage: ceazip-pea UNPEA archive output|AUTONAME RESETDATE SETATTR|RESETATTR "
               "EXTRACT2DIR|EXTRACT2TEST|EXTRACT2TESTB "
-              "INTERACTIVE[_REPORT] | BATCH[_REPORT]|HIDDEN[_REPORT] password keyfile\n");
+              "INTERACTIVE[_REPORT] | BATCH[_REPORT]|HIDDEN[_REPORT] password keyfile | STDIN keyfile\n"
+              "       ceazip-pea PEA output|AUTONAME volume-size PCOMPRESS0-3 volume-check object-check "
+              "stream-check|encryption mode [password keyfile | keyfile] FROMCL inputs... | FROMFILE list\n");
+}
+
+// A check algorithm by PeaZip's name ("CRC32", "NOALGO"...).
+std::optional<Algorithm> algorithmNamed(const QString &name)
+{
+    for (int code = 0; code < 0x20; ++code) {
+        const std::optional<Algorithm> algorithm = algorithmFromCode(quint8(code));
+        if (algorithm && algorithmName(*algorithm).compare(name, Qt::CaseInsensitive) == 0)
+            return algorithm;
+    }
+    return std::nullopt;
 }
 
 // The archive's name without .pea or .000001.pea (unpea's in_name).
@@ -226,12 +242,192 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
     return PeaToolOk;
 }
 
+// What follows the mode: password and keyfile when encrypting.
+struct Secret
+{
+    QByteArray password;
+    QString keyfile;
+};
+
+int pea(const QStringList &arguments, const PeaToolIo &io)
+{
+    // parse_pea_cl
+    if (arguments.size() < 9) {
+        io.out(usage());
+        return PeaToolUsage;
+    }
+    bool number = false;
+    const qint64 volumeSize = arguments.at(2).toLongLong(&number);
+    if (!number || volumeSize < 0) {
+        io.out(tr("\"%1\" is not a volume size: bytes, 0 for one volume.\n").arg(arguments.at(2)));
+        return PeaToolUsage;
+    }
+    const QString compression = arguments.at(3).toUpper();
+    static const QStringList compressions{QStringLiteral("PCOMPRESS0"), QStringLiteral("PCOMPRESS1"),
+                                          QStringLiteral("PCOMPRESS2"), QStringLiteral("PCOMPRESS3")};
+    if (!compressions.contains(compression)) {
+        io.out(tr("\"%1\" is not PCOMPRESS0, 1, 2 or 3.\n").arg(arguments.at(3)));
+        return PeaToolUsage;
+    }
+    const std::optional<Algorithm> volumeAlgorithm = algorithmNamed(arguments.at(4));
+    const std::optional<Algorithm> objectAlgorithm = algorithmNamed(arguments.at(5));
+    if (!volumeAlgorithm || !objectAlgorithm) {
+        io.out(tr("\"%1\" is not a check algorithm for volumes or objects.\n")
+                   .arg(volumeAlgorithm ? arguments.at(5) : arguments.at(4)));
+        return PeaToolUsage;
+    }
+    const std::optional<Algorithm> streamAlgorithm = algorithmNamed(arguments.at(6));
+    // An encryption name may carry the multiplier: TRIATS3.
+    QString encryption;
+    int multiplier = 0;
+    if (!streamAlgorithm) {
+        QString name = arguments.at(6).toUpper();
+        static const QStringList cascades{QStringLiteral("TRIATS"), QStringLiteral("TRITSA"), QStringLiteral("TRISAT"),
+                                          QStringLiteral("SRIATS"), QStringLiteral("SRITSA"), QStringLiteral("SRISAT"),
+                                          QStringLiteral("HRIATS"), QStringLiteral("HRITSA"), QStringLiteral("HRISAT")};
+        if (name.size() > 6 && cascades.contains(name.left(6))) {
+            bool digits = false;
+            multiplier = name.mid(6).toInt(&digits);
+            if (!digits || multiplier < 0 || multiplier > 255) {
+                io.out(tr("\"%1\": the iteration multiplier must be 0 to 255.\n").arg(arguments.at(6)));
+                return PeaToolUsage;
+            }
+            name = name.left(6);
+        }
+        if (!peaEncryptions().contains(name)) {
+            io.out(tr("\"%1\" is not a stream check algorithm or an encryption.\n").arg(arguments.at(6)));
+            return PeaToolUsage;
+        }
+        encryption = name;
+    }
+    // The mode, then the password and keyfile when encrypting.
+    const QString mode = arguments.at(7).toUpper();
+    int next = 8;
+    Secret secret;
+    if (!encryption.isEmpty()) {
+        if (mode == QStringLiteral("STDIN") && arguments.size() > 8) {
+            secret.password = io.readPassword ? io.readPassword() : QByteArray();
+            secret.keyfile = arguments.at(8);
+            next = 9;
+        } else if (mode.startsWith(QStringLiteral("BATCH")) || mode.startsWith(QStringLiteral("HIDDEN"))) {
+            if (arguments.size() < 10) {
+                io.out(usage());
+                return PeaToolUsage;
+            }
+            secret.password = arguments.at(8).toUtf8();
+            secret.keyfile = arguments.at(9);
+            next = 10;
+        } else {
+            io.out(tr("Encrypting needs a password: use STDIN (or BATCH password keyfile).\n"));
+            return PeaToolUsage;
+        }
+        if (secret.keyfile.toUpper() == QStringLiteral("NOKEYFILE"))
+            secret.keyfile.clear();
+        if (secret.password.isEmpty()) {
+            io.out(tr("The password is empty.\n"));
+            return PeaToolUsage;
+        }
+    }
+    // The inputs
+    QStringList inputs;
+    const QString method = arguments.value(next).toUpper();
+    if (method == QStringLiteral("FROMCL")) {
+        inputs = arguments.mid(next + 1);
+    } else if (method == QStringLiteral("FROMFILE") && arguments.size() > next + 1) {
+        QFile list(arguments.at(next + 1));
+        if (!list.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            io.out(tr("The list %1 could not be read.\n").arg(arguments.at(next + 1)));
+            return PeaToolUsage;
+        }
+        for (const QByteArray &line : list.readAll().split('\n')) {
+            if (!line.trimmed().isEmpty())
+                inputs << QString::fromUtf8(line.endsWith('\r') ? line.chopped(1) : line);
+        }
+    } else {
+        io.out(tr("\"%1\" is not FROMCL or FROMFILE.\n").arg(arguments.value(next)));
+        return PeaToolUsage;
+    }
+    if (inputs.isEmpty()) {
+        io.out(tr("No input given.\n"));
+        return PeaToolUsage;
+    }
+
+    // evaluate_output: AUTONAME is the first input's name, beside it; taken
+    // names get " - 1"...
+    QString output = arguments.at(1);
+    if (output.toUpper() == QStringLiteral("AUTONAME")) {
+        const QFileInfo first(QDir::cleanPath(QFileInfo(inputs.first()).absoluteFilePath()));
+        const QString folder = first.absolutePath();
+        QString name = first.fileName();
+        for (int n = 1; QFileInfo::exists(QDir(folder).filePath(name + QStringLiteral(".pea")))
+                        || QFileInfo::exists(QDir(folder).filePath(name + QStringLiteral(".000001.pea")));
+             ++n)
+            name = first.fileName() + QStringLiteral(" - %1").arg(n);
+        output = QDir(folder).filePath(name);
+    }
+    output = QFileInfo(output).absoluteFilePath();
+    if (!QFileInfo(QFileInfo(output).absolutePath()).isDir()) {
+        io.out(tr("The output folder %1 does not exist.\n").arg(QFileInfo(output).absolutePath()));
+        return PeaToolUsage;
+    }
+
+    PeaWriteOptions options;
+    options.archive = output;
+    options.inputs = inputs;
+    options.volumeSize = volumeSize;
+    options.compression = compression.right(1).toInt();
+    options.volumeAlgorithm = *volumeAlgorithm;
+    options.objectAlgorithm = *objectAlgorithm;
+    if (streamAlgorithm)
+        options.streamAlgorithm = *streamAlgorithm;
+    options.encryption = encryption;
+    options.multiplier = multiplier;
+    options.password = secret.password;
+    options.keyfile = secret.keyfile;
+    secret.password.fill(0);
+    int shown = -1;
+    options.progress = [&io, &shown](qint64 done, qint64 total) {
+        if (io.stopRequested && io.stopRequested())
+            return false;
+        const int percent = total > 0 ? int(done * 100 / total) : 0;
+        if (percent != shown && percent < 100) {
+            shown = percent;
+            io.err(QStringLiteral("\r%1%").arg(percent, 3));
+        }
+        return true;
+    };
+    const PeaWriteResult result = writePea(options);
+    options.password.fill(0);
+    if (result.stopped) {
+        io.out(tr("Stopped.\n"));
+        return PeaToolStopped;
+    }
+    for (const QString &skipped : result.skipped)
+        io.out(tr("Skipped: %1\n").arg(skipped));
+    if (!result.ok()) {
+        io.out(tr("Error: %1\n").arg(result.error));
+        io.out(tr("Nothing is written.\n"));
+        return PeaToolError;
+    }
+    io.err(QStringLiteral("\r100%\n"));
+    io.out(tr("Archive: %1\n").arg(result.volumes.first()));
+    io.out(tr("Volumes: %1, objects: %2\n").arg(result.volumes.size()).arg(result.objects));
+    if (!result.skipped.isEmpty()) {
+        io.out(tr("Done, but %1 input(s) could not be read.\n").arg(result.skipped.size()));
+        return PeaToolWarning;
+    }
+    io.out(tr("Everything is OK.\n"));
+    return PeaToolOk;
+}
+
 } // namespace
 
 int runPeaTool(const QStringList &arguments, const PeaToolIo &io)
 {
     if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("UNPEA"))
         return unpea(arguments, io);
+    if (!arguments.isEmpty() && arguments.first().toUpper() == QStringLiteral("PEA"))
+        return pea(arguments, io);
     io.out(usage());
     return PeaToolUsage;
 }

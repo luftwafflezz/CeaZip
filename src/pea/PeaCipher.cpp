@@ -21,6 +21,8 @@
 
 #include "pea/PeaKdf.h"
 
+#include <QRandomGenerator>
+
 #include <botan/hash.h>
 #include <botan/mac.h>
 #include <botan/stream_cipher.h>
@@ -54,6 +56,7 @@ class Layer
 public:
     virtual ~Layer() = default;
     virtual void decrypt(QByteArray *data) = 0;
+    virtual void encrypt(QByteArray *data) = 0;
     virtual QByteArray tag() = 0;
 };
 
@@ -84,6 +87,13 @@ public:
         auto *p = reinterpret_cast<uint8_t *>(data->data());
         m_mac->update(p, size_t(data->size()));
         m_ctr->cipher1(p, size_t(data->size()));
+    }
+
+    void encrypt(QByteArray *data) override
+    {
+        auto *p = reinterpret_cast<uint8_t *>(data->data());
+        m_ctr->cipher1(p, size_t(data->size()));
+        m_mac->update(p, size_t(data->size()));
     }
 
     QByteArray tag() override
@@ -141,6 +151,13 @@ public:
         m_ctr->cipher1(p, size_t(data->size()));
     }
 
+    void encrypt(QByteArray *data) override
+    {
+        auto *p = reinterpret_cast<uint8_t *>(data->data());
+        m_ctr->cipher1(p, size_t(data->size()));
+        m_mac->update(p, size_t(data->size()));
+    }
+
     QByteArray tag() override
     {
         std::vector<uint8_t> mac(m_mac->output_length());
@@ -163,6 +180,21 @@ QByteArray salt(const QByteArray &subheader)
 QByteArray verifier(const QByteArray &subheader)
 {
     return subheader.mid(14, 2);
+}
+
+// A subheader as pea_*_subhdr writes it: 2 zero bytes, the salt, the
+// verifier (zero in a cascade's first two).
+QByteArray subheader(const QByteArray &salt, const QByteArray &verifier)
+{
+    return QByteArray(2, '\0') + salt + verifier;
+}
+
+// generate_salt's place: 12 bytes from the system's secure source.
+QByteArray newSalt()
+{
+    QByteArray salt(12, Qt::Uninitialized);
+    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(salt.data()), 3);
+    return salt;
 }
 
 // HMAC, EAX, TF, SP, EAX256, TF256, SP256: one cipher.
@@ -199,7 +231,23 @@ public:
         return right ? Opened::Yes : Opened::WrongPassword;
     }
 
+    std::optional<QByteArray> seal(const QByteArray &material, const std::function<bool()> &keepGoing) override
+    {
+        const QByteArray salt = newSalt();
+        std::optional<DerivedKey> key = deriveKey(m_cipher, m_schedule, 0, material, salt, keepGoing);
+        if (!key)
+            return std::nullopt;
+        if (m_hmac)
+            m_layer = std::make_unique<HmacLayer>(*key);
+        else
+            m_layer = std::make_unique<EaxLayer>(m_cipher, *key);
+        key->key.fill(0);
+        key->nonce.fill(0);
+        return subheader(salt, key->verifier);
+    }
+
     void decrypt(QByteArray *data) override { m_layer->decrypt(data); }
+    void encrypt(QByteArray *data) override { m_layer->encrypt(data); }
     QByteArray tag() override { return m_layer->tag(); }
 
 private:
@@ -228,15 +276,8 @@ public:
     Opened open(const QByteArray &material, const QByteArray &subheaders,
                 const std::function<bool()> &keepGoing) override
     {
-        // The second and third ciphers' key material is the first's, masked
-        // with its length, each byte's index and a letter of the name.
-        const int length = int(material.size());
-        QByteArray second = material;
-        QByteArray third = material;
-        for (int i = 0; i < length; ++i) {
-            second[i] = char(quint8(material.at(i)) ^ quint8(length + i) ^ quint8(m_letters[1]));
-            third[i] = char(quint8(material.at(i)) ^ quint8(length ^ i) ^ quint8(m_letters[2]));
-        }
+        QByteArray second = masked(material, 1);
+        QByteArray third = masked(material, 2);
         const QByteArray *materials[] = {&material, &second, &third};
         DerivedKey keys[3];
         QByteArray check(2, '\0');
@@ -270,11 +311,44 @@ public:
         return right ? Opened::Yes : Opened::WrongPassword;
     }
 
+    std::optional<QByteArray> seal(const QByteArray &material, const std::function<bool()> &keepGoing) override
+    {
+        QByteArray second = masked(material, 1);
+        QByteArray third = masked(material, 2);
+        const QByteArray *materials[] = {&material, &second, &third};
+        QByteArray subheaders;
+        QByteArray check(2, '\0');
+        for (int i = 0; i < 3; ++i) {
+            const QByteArray salt = newSalt();
+            std::optional<DerivedKey> key = deriveKey(cipher(i), m_schedule, m_multiplier, *materials[i], salt, keepGoing);
+            if (!key) {
+                second.fill(0);
+                third.fill(0);
+                return std::nullopt;
+            }
+            m_layers[i] = std::make_unique<EaxLayer>(cipher(i), *key);
+            check[0] = char(check.at(0) ^ key->verifier.at(0));
+            check[1] = char(check.at(1) ^ key->verifier.at(1));
+            key->key.fill(0);
+            key->nonce.fill(0);
+            subheaders += subheader(salt, i == 2 ? check : QByteArray(2, '\0'));
+        }
+        second.fill(0);
+        third.fill(0);
+        return subheaders;
+    }
+
     void decrypt(QByteArray *data) override
     {
         // The last cipher's layer is the outermost.
         for (int i = 2; i >= 0; --i)
             m_layers[i]->decrypt(data);
+    }
+
+    void encrypt(QByteArray *data) override
+    {
+        for (int i = 0; i < 3; ++i)
+            m_layers[i]->encrypt(data);
     }
 
     QByteArray tag() override
@@ -289,6 +363,19 @@ public:
     }
 
 private:
+    // The second and third ciphers' key material is the first's, masked
+    // with its length, each byte's index and a letter of the name.
+    QByteArray masked(const QByteArray &material, int which) const
+    {
+        const int length = int(material.size());
+        QByteArray out = material;
+        for (int i = 0; i < length; ++i) {
+            const quint8 mask = which == 1 ? quint8(length + i) : quint8(length ^ i);
+            out[i] = char(quint8(material.at(i)) ^ mask ^ quint8(m_letters[which]));
+        }
+        return out;
+    }
+
     Cipher cipher(int i) const
     {
         switch (m_letters[i]) {

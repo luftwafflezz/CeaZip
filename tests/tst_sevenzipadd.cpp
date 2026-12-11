@@ -357,6 +357,11 @@ private slots:
                                       << "/o/a - 1.7z";
         QTest::newRow("volume free") << "/o/a.7z" << QStringList{"/o/a.7z.001"} << false
                                      << "/o/a.7z";
+        // PEA volumes: name.000001.pea.
+        QTest::newRow("pea volume taken") << "/o/a.pea" << QStringList{"/o/a.000001.pea"} << true
+                                          << "/o/a - 1.pea";
+        QTest::newRow("pea taken by volumes") << "/o/a.pea" << QStringList{"/o/a.000001.pea"} << false
+                                              << "/o/a.pea";
     }
 
     void uniqueNames()

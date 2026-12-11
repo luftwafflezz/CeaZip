@@ -167,7 +167,9 @@ maps LCL controls to Qt widgets as a starting point.
    `pea.pas`: PEA read/write, split/join, secure delete, compare, hashing,
    with PeaZip-made archives as tests. (Botan 3 chosen. Reading PEA
    archives, `ceazip-pea UNPEA`, encrypted ones included: done; the key
-   schedules are translated under the zlib license in `src/pea/PeaKdf.*`.)
+   schedules are translated under the zlib license in `src/pea/PeaKdf.*`.
+   Writing them, `ceazip-pea PEA` and the *pea* type of *Add to archive*:
+   done.)
 7. **Remaining dialogs.** Password and keyfile, password manager, comments,
    filters, image tools, web search.
 8. **Themes, layout options, settings screen.**
