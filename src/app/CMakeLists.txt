@@ -14,6 +14,8 @@ add_library(ceazip_app STATIC
     SecureDeleteDialog.cpp
     SelectDialog.h
     SelectDialog.cpp
+    WebSearchDialog.h
+    WebSearchDialog.cpp
     CommentDialog.h
     CommentDialog.cpp
     FiltersDialog.h

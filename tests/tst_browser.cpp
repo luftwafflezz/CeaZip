@@ -8,6 +8,7 @@
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
 #include "core/Selection.h"
+#include "app/WebSearchDialog.h"
 #include "app/TaskDialog.h"
 
 #include "core/Bookmarks.h"
@@ -19,6 +20,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -651,6 +653,35 @@ private slots:
         QTest::keySequence(m_address, QKeySequence::SelectAll);
         QCOMPARE(m_address->selectedText(), m_address->text());
         QVERIFY(m_view->selectionModel()->selectedRows().isEmpty());
+    }
+
+    // Tools > Search the web... (unitweb): for the current item's name.
+    void webSearchForTheCurrentItem()
+    {
+        UrlRecorder web;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &web, "open");
+        m_window->navigate(diskLocation(m_home));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid());
+        m_view->setCurrentIndex(rowNamed(QStringLiteral("notes.txt")));
+        QString query;
+        whenShown<app::WebSearchDialog>([&query](app::WebSearchDialog *dialog) {
+            query = dialog->findChild<QLineEdit *>(QStringLiteral("query"))->text();
+            dialog->findChild<QCheckBox *>(QStringLiteral("engine4"))->click();
+            dialog->accept();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(web.urls, QList<QUrl>{QUrl(QStringLiteral("https://duckduckgo.com/?q=notes.txt&ia=web"))});
+        QCOMPARE(query, QStringLiteral("notes.txt"));
+        // The engine chosen last is chosen next time.
+        QList<int> engines;
+        whenShown<app::WebSearchDialog>([&engines](app::WebSearchDialog *dialog) {
+            engines = dialog->engines();
+            dialog->reject();
+        });
+        action("webSearch")->trigger();
+        QTRY_COMPARE(engines, QList<int>{4});
+        QCOMPARE(web.urls.size(), 1);
+        QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
     }
 
     void archiveInsideArchiveIsBrowsed()
