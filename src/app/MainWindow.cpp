@@ -69,30 +69,34 @@ namespace ceazip::app {
 
 namespace {
 
-// ceazip-pea's arguments, as PeaZip's compose_unpea_cl: the password
-// arguments are placeholders until encrypted archives are read (6b).
+// ceazip-pea's arguments, as PeaZip's compose_unpea_cl, but the password
+// goes over standard input (peaPasswordInput), not the command line.
 QStringList peaArguments(const QString &archive, const QString &output, const QString &mode)
 {
     return {QStringLiteral("UNPEA"), archive, output, QStringLiteral("RESETDATE"),
-            QStringLiteral("RESETATTR"), mode, QStringLiteral("BATCH"), QStringLiteral("default"),
-            QStringLiteral("NOKEYFILE")};
+            QStringLiteral("RESETATTR"), mode, QStringLiteral("STDIN"), QStringLiteral("NOKEYFILE")};
+}
+
+QByteArray peaPasswordInput(const QString &password)
+{
+    return password.toUtf8() + '\n';
 }
 
 // A PEA archive's listing, read by CeaZip; stop stops it.
-core::ArchiveListing peaListing(const QString &archive, const std::shared_ptr<std::atomic<bool>> &stop)
+core::ArchiveListing peaListing(const QString &archive, const QString &password,
+                                const std::shared_ptr<std::atomic<bool>> &stop)
 {
     pea::PeaOptions options;
+    options.password = password.toUtf8();
     options.progress = [stop](qint64, qint64) { return !stop->load(); };
     const pea::PeaResult result = pea::readPea(archive, options);
     core::ArchiveListing listing;
     listing.type = QStringLiteral("PEA");
     listing.encrypted = result.info.encrypted;
-    // Encrypted: nothing can be listed without the password, but the
-    // archive is shown, and says so.
-    listing.valid = result.error.isEmpty() || result.info.encrypted;
-    if (result.info.encrypted)
-        listing.warnings << result.error;
-    else if (!result.error.isEmpty())
+    // Names are encrypted too: nothing is listed without the password.
+    listing.needsPassword = result.passwordNeeded || result.wrongPassword;
+    listing.valid = result.error.isEmpty();
+    if (!result.error.isEmpty())
         listing.errors << result.error;
     for (const pea::PeaEntry &item : result.entries) {
         core::ArchiveEntry entry;
@@ -582,7 +586,11 @@ void MainWindow::startListing()
                     m_pending->stop.reset();
                     showListing(watcher->result(), QString());
                 });
-        watcher->setFuture(QtConcurrent::run([archive, stop]() { return peaListing(archive, stop); }));
+        const QString password = m_pending->password;
+        watcher->setFuture(
+            QtConcurrent::run([archive, password, stop]() { return peaListing(archive, password, stop); }));
+        statusBar()->showMessage(tr("Reading %1...").arg(QFileInfo(archive).fileName()));
+        updateActions();
         return;
     }
     if (core::backendFor(archive) == core::Backend::Ace) {
@@ -752,13 +760,13 @@ void MainWindow::testArchive()
     if (archive.isEmpty())
         return;
     if (core::backendFor(archive) == core::Backend::Pea) {
-        if (refuseEncryptedPea(archive))
+        if (!ensureContentsPassword())
             return;
         const QString program = peaProgram();
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
                     peaArguments(archive, QStringLiteral("AUTONAME"), QStringLiteral("EXTRACT2TESTB")),
-                    QString(), QByteArray(), program, true);
+                    QString(), peaPasswordInput(m_password), program, true);
         return;
     }
     if (core::backendFor(archive) == core::Backend::Ace) {
@@ -996,17 +1004,6 @@ QString MainWindow::peaProgram()
     return program;
 }
 
-bool MainWindow::refuseEncryptedPea(const QString &archive)
-{
-    if (!m_model->listing().encrypted)
-        return false;
-    QMessageBox::warning(this, tr("Encrypted archive"),
-                         tr("%1 is encrypted. CeaZip cannot test or extract encrypted PEA "
-                            "archives yet.")
-                             .arg(QFileInfo(archive).fileName()));
-    return true;
-}
-
 void MainWindow::extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly)
 {
     if (selectedOnly) {
@@ -1015,7 +1012,7 @@ void MainWindow::extractPea(const QString &archive, const QString &parentFolder,
                              tr("PEA archives are extracted whole: use Extract instead."));
         return;
     }
-    if (refuseEncryptedPea(archive))
+    if (!ensureContentsPassword())
         return;
     const QString program = peaProgram();
     if (program.isEmpty())
@@ -1027,8 +1024,8 @@ void MainWindow::extractPea(const QString &archive, const QString &parentFolder,
     for (int n = 1; QFileInfo::exists(folder); ++n)
         folder = QDir(parentFolder).filePath(name + QStringLiteral(" - %1").arg(n));
     runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR")), folder, QByteArray(),
-            program, true);
+            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR")), folder,
+            peaPasswordInput(m_password), program, true);
 }
 
 void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)

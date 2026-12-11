@@ -21,6 +21,7 @@
 
 #include "pea/Checksum.h"
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QList>
 #include <QString>
@@ -59,6 +60,10 @@ struct PeaOptions
 {
     PeaMode mode = PeaMode::List;
     QString outputFolder; // Extract: existing folder the entries go into.
+    // Encrypted archives: the password (UTF-8, as PeaZip takes it) and an
+    // optional keyfile, of which the first 2048 bytes count.
+    QByteArray password;
+    QString keyfile;
     // Called as reading goes, with bytes read and the archive's size;
     // returning false stops.
     std::function<bool(qint64 done, qint64 total)> progress;
@@ -72,6 +77,8 @@ struct PeaResult
     std::optional<bool> streamOk; // nullopt if unchecked.
     QString error; // Why reading stopped, empty if it read to the end.
     bool stopped = false; // progress returned false.
+    bool passwordNeeded = false; // Encrypted, and no password was given.
+    bool wrongPassword = false; // The password or keyfile does not open it.
 
     // Read to the end, and nothing checked failed.
     bool ok() const;

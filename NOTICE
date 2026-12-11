@@ -26,7 +26,9 @@ LICENSES/GPL-3.0-or-later.txt.
 
 Some files may come from, or be translated from, third-party code under
 other licenses. Those files carry their own notices and SPDX identifiers,
-and the matching license texts are kept in LICENSES/.
+and the matching license texts are kept in LICENSES/. At present:
+src/pea/PeaKdf.h and src/pea/PeaKdf.cpp, PEA key schedules translated from
+Wolfgang Ehrhardt's and Giorgio Tani's zlib-licensed units (LICENSES/Zlib.txt).
 
 CeaZip is an independent project. It is not affiliated with or endorsed by
 Giorgio Tani or the PeaZip project. "PeaZip" and the PeaZip logo are used

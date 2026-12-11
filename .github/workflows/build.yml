@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Botan for PEA: the pinned commit (tag 3.14.1) and the modules CeaZip
+  # uses. Both are in the cache key, so changing either rebuilds it.
+  BOTAN_COMMIT: 01af88c039fcfaedc418b1af4d6d3a139674e591
+  BOTAN_MODULES: md5,rmd160,sha1,sha2_32,sha2_64,sha3,whirlpool,blake2,blake2s,aes,twofish,serpent,ctr,cmac,hmac,pbkdf2,scrypt
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -51,12 +57,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/botan
-          key: botan-01af88c039fcfaedc418b1af4d6d3a139674e591-${{ matrix.cc }}-v1
+          key: botan-${{ env.BOTAN_COMMIT }}-${{ matrix.cc }}-${{ env.BOTAN_MODULES }}
 
       - name: Build Botan
         if: steps.botan-cache.outputs.cache-hit != 'true'
-        env:
-          BOTAN_COMMIT: 01af88c039fcfaedc418b1af4d6d3a139674e591 # tag 3.14.1
         run: |
           cd "$RUNNER_TEMP"
           git init -q botan-src
@@ -66,7 +70,7 @@ jobs:
           cd botan-src
           python3 configure.py --prefix="$HOME/botan" --cc=${{ matrix.cc }} \
             --minimized-build --build-targets=static --without-documentation \
-            --enable-modules=md5,rmd160,sha1,sha2_32,sha2_64,sha3,whirlpool,blake2,blake2s,aes,twofish,serpent,eax,hmac,pbkdf2
+            --enable-modules="$BOTAN_MODULES"
           make -j"$(nproc)"
           make install
 

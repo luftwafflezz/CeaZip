@@ -233,13 +233,160 @@ private slots:
         QVERIFY2(result.error.contains(QStringLiteral("not a PEA archive")), qPrintable(result.error));
     }
 
-    void encryptedIsReported()
+    void encryptedNeedsAPassword()
     {
         const PeaResult result = readPea(fixture(QStringLiteral("eax256.pea")), PeaOptions());
         QVERIFY(!result.ok());
+        QVERIFY(result.passwordNeeded);
+        QVERIFY(!result.wrongPassword);
         QVERIFY(result.info.encrypted);
         QCOMPARE(result.info.encryption, QStringLiteral("EAX256"));
-        QVERIFY2(result.error.contains(QStringLiteral("encrypted")), qPrintable(result.error));
+        QVERIFY(result.entries.isEmpty());
+    }
+
+    void decryptsEveryEncryption_data()
+    {
+        QTest::addColumn<QString>("archive");
+        QTest::addColumn<QString>("encryption");
+        for (const char *name : {"EAX", "TF", "SP", "HMAC", "EAX256", "TF256", "SP256", "TRIATS", "TRITSA",
+                                 "TRISAT", "SRIATS", "SRITSA", "SRISAT", "HRIATS", "HRITSA", "HRISAT"}) {
+            const QString encryption = QString::fromLatin1(name);
+            QTest::newRow(name) << encryption.toLower() + QStringLiteral(".pea") << encryption;
+        }
+        // Iteration multiplier 1 (archive header byte 9).
+        QTest::newRow("TRIATS1") << QStringLiteral("triats1.pea") << QStringLiteral("TRIATS");
+    }
+
+    void decryptsEveryEncryption()
+    {
+        QFETCH(QString, archive);
+        QFETCH(QString, encryption);
+        QTemporaryDir out;
+        PeaOptions options;
+        options.mode = PeaMode::Extract;
+        options.outputFolder = out.path();
+        options.password = "pw";
+        const PeaResult result = readPea(fixture(archive), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QVERIFY(result.info.encrypted);
+        QCOMPARE(result.info.encryption, encryption);
+        QCOMPARE(result.streamOk, std::optional<bool>(true));
+        QCOMPARE(paths(result), (QStringList{"in0/", "in0/a.txt", "in0/dir/", "in0/dir/b.txt"}));
+        QCOMPARE(readFile(out.filePath(QStringLiteral("in0/a.txt"))), QByteArray("hello\n"));
+        QCOMPARE(readFile(out.filePath(QStringLiteral("in0/dir/b.txt"))), QByteArray("world\n"));
+    }
+
+    void listsWithThePassword()
+    {
+        PeaOptions options;
+        options.password = "pw";
+        const PeaResult result = readPea(fixture(QStringLiteral("triats.pea")), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(paths(result), (QStringList{"in0/", "in0/a.txt", "in0/dir/", "in0/dir/b.txt"}));
+    }
+
+    void wrongPasswordIsReported_data()
+    {
+        QTest::addColumn<QString>("archive");
+        QTest::newRow("EAX") << QStringLiteral("eax.pea");
+        QTest::newRow("HMAC") << QStringLiteral("hmac.pea");
+        QTest::newRow("EAX256") << QStringLiteral("eax256.pea");
+        QTest::newRow("TRIATS") << QStringLiteral("triats.pea");
+        QTest::newRow("SRISAT") << QStringLiteral("srisat.pea");
+    }
+
+    void wrongPasswordIsReported()
+    {
+        QFETCH(QString, archive);
+        QTemporaryDir out;
+        PeaOptions options;
+        options.mode = PeaMode::Extract;
+        options.outputFolder = out.path();
+        options.password = "pW";
+        const PeaResult result = readPea(fixture(archive), options);
+        QVERIFY(!result.ok());
+        QVERIFY(result.wrongPassword);
+        QVERIFY(!result.passwordNeeded);
+        QVERIFY(result.entries.isEmpty());
+        QVERIFY(QDir(out.path()).isEmpty());
+    }
+
+    void headersAreBoundToThePassword()
+    {
+        // The first 22 bytes are part of the key: a changed header reads as
+        // a wrong password.
+        QTemporaryDir dir;
+        QByteArray bytes = readFile(fixture(QStringLiteral("eax256.pea")));
+        bytes[5] = char(bytes.at(5) ^ 1); // Creating system.
+        const QString changed = dir.filePath(QStringLiteral("changed.pea"));
+        writeFile(changed, bytes);
+        PeaOptions options;
+        options.mode = PeaMode::Test;
+        options.password = "pw";
+        const PeaResult result = readPea(changed, options);
+        QVERIFY(result.wrongPassword);
+    }
+
+    void encryptedDamageIsFound_data()
+    {
+        QTest::addColumn<QString>("archive");
+        QTest::newRow("EAX256") << QStringLiteral("eax256.pea");
+        QTest::newRow("HMAC") << QStringLiteral("hmac.pea");
+        QTest::newRow("TRIATS") << QStringLiteral("triats.pea");
+    }
+
+    void encryptedDamageIsFound()
+    {
+        // The stream tag's last byte (just before the volume tag, CRC32).
+        QFETCH(QString, archive);
+        QTemporaryDir dir;
+        QByteArray bytes = readFile(fixture(archive));
+        const qsizetype at = bytes.size() - 4 - 1;
+        bytes[at] = char(bytes.at(at) ^ 0x80);
+        const QString damaged = dir.filePath(QStringLiteral("damaged.pea"));
+        writeFile(damaged, bytes);
+        PeaOptions options;
+        options.mode = PeaMode::Test;
+        options.password = "pw";
+        const PeaResult result = readPea(damaged, options);
+        QVERIFY(!result.ok());
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.streamOk, std::optional<bool>(false));
+    }
+
+    void keyfileIsPartOfTheKey()
+    {
+        PeaOptions options;
+        options.mode = PeaMode::Test;
+        options.password = "pw";
+        options.keyfile = fixture(QStringLiteral("keyfile.key"));
+        PeaResult result = readPea(fixture(QStringLiteral("keyfile.pea")), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.entries.size(), 4);
+
+        options.keyfile.clear();
+        result = readPea(fixture(QStringLiteral("keyfile.pea")), options);
+        QVERIFY(result.wrongPassword);
+
+        options.keyfile = fixture(QStringLiteral("no-such.key"));
+        result = readPea(fixture(QStringLiteral("keyfile.pea")), options);
+        QVERIFY(!result.ok());
+        QVERIFY(!result.wrongPassword);
+        QVERIFY2(result.error.contains(QStringLiteral("no-such.key")), qPrintable(result.error));
+    }
+
+    void encryptedVolumes()
+    {
+        QTemporaryDir out;
+        PeaOptions options;
+        options.mode = PeaMode::Extract;
+        options.outputFolder = out.path();
+        options.password = "pw";
+        const PeaResult result = readPea(fixture(QStringLiteral("locked-split.000001.pea")), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.volumesOk.size(), 9);
+        QCOMPARE(paths(result), kInPaths);
+        QCOMPARE(readFile(out.filePath(QStringLiteral("in/text.txt"))), textContents());
     }
 
     void unsafeNamesAreRefused_data()

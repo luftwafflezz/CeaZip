@@ -6,6 +6,10 @@
 add_library(ceazip_pea STATIC
     Checksum.h
     Checksum.cpp
+    PeaCipher.h
+    PeaCipher.cpp
+    PeaKdf.h
+    PeaKdf.cpp
     PeaReader.h
     PeaReader.cpp
     PeaTool.h

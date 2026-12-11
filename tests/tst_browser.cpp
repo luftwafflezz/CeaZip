@@ -525,22 +525,45 @@ private slots:
         QVERIFY(QFile::remove(pea));
     }
 
-    void encryptedPeaSaysSo()
+    void encryptedPeaAsksThePassword()
     {
+        // Asked on opening (names are encrypted too), again when wrong;
+        // then tested and extracted with it, not asked again.
         const QString pea = home("locked.pea");
-        QVERIFY(QFile::copy(peaFixture("eax256.pea"), pea));
-        m_window->openArchive(pea);
-        QTRY_COMPARE(m_window->location(), archiveLocation(pea));
-        QTRY_VERIFY(m_window->statusBar()->currentMessage().contains(QStringLiteral("encrypted")));
-        QString shown;
-        whenShown<QMessageBox>([&shown](QMessageBox *box) {
-            shown = box->text();
-            box->accept();
+        QVERIFY(QFile::copy(peaFixture("triats.pea"), pea));
+        QStringList prompts;
+        whenShown<QInputDialog>([this, &prompts](QInputDialog *dialog) {
+            prompts << dialog->labelText();
+            whenShown<QInputDialog>([&prompts](QInputDialog *again) {
+                prompts << again->labelText();
+                again->setTextValue(QStringLiteral("pw"));
+                again->accept();
+            });
+            dialog->setTextValue(QStringLiteral("pW"));
+            dialog->accept();
         });
+        m_window->openArchive(pea);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->location(), archiveLocation(pea), 20000);
+        QTRY_COMPARE(names(), QStringList{"in0"});
+        QCOMPARE(prompts.size(), 2);
+        QVERIFY2(prompts.at(1).contains(QStringLiteral("Wrong password")), qPrintable(prompts.at(1)));
+
         action("test")->trigger();
-        QTRY_VERIFY(!shown.isEmpty());
-        QVERIFY2(shown.contains(QStringLiteral("encrypted")), qPrintable(shown));
-        QVERIFY(!visibleTaskDialog());
+        QTRY_VERIFY_WITH_TIMEOUT(visibleTaskDialog()
+                                     && taskDialogText().contains(QStringLiteral("Everything is OK")),
+                                 20000);
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+
+        const QString target = m_tmp.filePath(QStringLiteral("pea-locked-out"));
+        QVERIFY(QDir().mkpath(target));
+        m_window->extractArchive(target, false);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(target + QStringLiteral("/locked/in0/a.txt")).isFile(), 20000);
+        QTRY_VERIFY(visibleTaskDialog() && taskDialogText().contains(QStringLiteral("Everything is OK")));
+        visibleTaskDialog()->reject();
+        QTRY_VERIFY(!visibleTaskDialog());
+        QCOMPARE(testsupport::readFile(target + QStringLiteral("/locked/in0/dir/b.txt")), QByteArray("world\n"));
+        QCOMPARE(prompts.size(), 2);
         QVERIFY(QFile::remove(pea));
     }
 

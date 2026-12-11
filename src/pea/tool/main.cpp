@@ -39,5 +39,14 @@ int main(int argc, char *argv[])
     io.out = [](const QString &text) { print(stdout, text); };
     io.err = [](const QString &text) { print(stderr, text); };
     io.stopRequested = [] { return g_stop.load(); };
+    io.readPassword = [] {
+        // One line; the end of line is not part of it.
+        QByteArray line;
+        for (int c = std::fgetc(stdin); c != EOF && c != '\n'; c = std::fgetc(stdin))
+            line += char(c);
+        if (line.endsWith('\r'))
+            line.chop(1);
+        return line;
+    };
     return ceazip::pea::runPeaTool(QCoreApplication::arguments().mid(1), io);
 }

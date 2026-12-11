@@ -222,8 +222,6 @@ private:
     // ceazip-pea: beside CeaZip, else on PATH; empty after telling the user.
     QString peaProgram();
     void extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly);
-    // Warn and return true when the shown PEA archive is encrypted.
-    bool refuseEncryptedPea(const QString &archive);
     // Extracts one file of the archive shown to a temporary folder, then
     // opens it: browsed if CeaZip can browse it, else with its application.
     void openArchivedFile(const core::ArchiveEntry &entry);
