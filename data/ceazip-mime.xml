@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+<!-- PeaZip's PEA archives, which shared-mime-info does not know. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pea">
+    <comment>PEA archive</comment>
+    <generic-icon name="package-x-generic"/>
+    <!-- pea_archive_hdr: 0xEA, the format version and revision, the
+         volume check algorithm and a zero byte; then, in the stream
+         header, "POD". -->
+    <magic priority="40">
+      <match type="byte" value="0xea" offset="0">
+        <match type="byte" value="0x00" offset="4">
+          <match type="string" value="POD" offset="12"/>
+        </match>
+      </match>
+    </magic>
+    <glob pattern="*.pea"/>
+  </mime-type>
+</mime-info>

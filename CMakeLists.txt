@@ -37,6 +37,13 @@ install(DIRECTORY lang/ DESTINATION ${CMAKE_INSTALL_DATADIR}/ceazip/lang
         FILES_MATCHING PATTERN "*.txt")
 install(FILES lang/CREDITS.md DESTINATION ${CMAKE_INSTALL_DOCDIR} RENAME TRANSLATIONS.md)
 
+# Desktop integration: the menu entry, the software centre's description,
+# the PEA file type and the icon in the hicolor theme.
+install(FILES data/io.github.luftwafflezz.CeaZip.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/io.github.luftwafflezz.CeaZip.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+install(FILES data/ceazip-mime.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages RENAME ceazip.xml)
+install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+
 if(CEAZIP_BUILD_TESTS)
     enable_testing()
     find_package(Qt6 REQUIRED COMPONENTS Test)

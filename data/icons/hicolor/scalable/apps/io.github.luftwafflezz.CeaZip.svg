@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- CeaZip's logo: a C cut from horizontal bars. SPDX-License-Identifier: LGPL-3.0-or-later -->
+  <defs>
+    <clipPath id="c"><path d="M188 64 A84 84 0 1 0 188 192 L160 164 A44 44 0 1 1 160 92 Z"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="#0E8C86"/>
+  <g clip-path="url(#c)" fill="#E9FBF9">
+    <rect x="20" y="40" width="200" height="14" rx="3"/>
+    <rect x="20" y="62" width="200" height="14" rx="3"/>
+    <rect x="20" y="84" width="200" height="14" rx="3"/>
+    <rect x="20" y="106" width="200" height="14" rx="3"/>
+    <rect x="20" y="128" width="200" height="14" rx="3"/>
+    <rect x="20" y="150" width="200" height="14" rx="3"/>
+    <rect x="20" y="172" width="200" height="14" rx="3"/>
+    <rect x="20" y="194" width="200" height="14" rx="3"/>
+  </g>
+</svg>

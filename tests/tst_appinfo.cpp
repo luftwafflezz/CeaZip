@@ -30,6 +30,13 @@ private slots:
         QVERIFY(ceazip::core::homepageUrl().startsWith(QStringLiteral("https://")));
     }
 
+    // The freedesktop id: the .desktop file's, the icon's and the
+    // metainfo's name.
+    void applicationId()
+    {
+        QCOMPARE(ceazip::core::applicationId(), QStringLiteral("io.github.luftwafflezz.CeaZip"));
+    }
+
     void creditsPeaZip()
     {
         const QString credit = ceazip::core::peazipCredit();

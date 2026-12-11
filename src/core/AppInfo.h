@@ -13,6 +13,10 @@ namespace ceazip::core {
 // Application name as shown to users and used for settings paths.
 QString applicationName();
 
+// The freedesktop application id: the name of the .desktop file, the
+// icon and the metainfo.
+QString applicationId();
+
 // Organization name used by QSettings and QStandardPaths.
 QString organizationName();
 

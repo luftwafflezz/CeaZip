@@ -49,7 +49,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config zlib1g-dev qt6-base-dev qt6-base-dev-tools libgl1-mesa-dev \
-            qt6-image-formats-plugins \
+            qt6-image-formats-plugins desktop-file-utils appstream \
             7zip zstd brotli zpaq unace-nonfree upx-ucl
 
       # PEA needs Botan 3 (BLAKE2s among others); Ubuntu 24.04 has only

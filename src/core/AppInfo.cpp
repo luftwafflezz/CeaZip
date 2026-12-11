@@ -14,6 +14,11 @@ QString applicationName()
     return QStringLiteral("CeaZip");
 }
 
+QString applicationId()
+{
+    return QStringLiteral("io.github.luftwafflezz.CeaZip");
+}
+
 QString organizationName()
 {
     return QStringLiteral("CeaZip");
