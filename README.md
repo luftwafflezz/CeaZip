@@ -126,6 +126,15 @@ browses folders and archives in one list:
   in base64) goes before the password, so such archives open in PeaZip
   with the same password and keyfile; PEA archives take the keyfile
   itself (with a keyfile only, the password is `default`, as in PeaZip).
+- **Keyfiles and passwords** (*Tools > Keyfiles and passwords...*), as
+  PeaZip's: suggests a random password (4 to 64 characters; letters and
+  digits only, or all printable characters but the space and quotes),
+  creates a keyfile of 256 random bytes (readable by its owner only), and
+  gives any file's hash to use as a password. The random numbers come
+  from the kernel, not from mouse moves as in PeaZip.
+- **Copy paths** (*Edit > Copy paths...*, Ctrl+Shift+C): the selected
+  items' paths, one per line (folders end in `/`), to copy; inside an
+  archive, the archive's place first.
 - **Password manager** (menu *Tools*). A list of passwords, each with what
   it is for, kept encrypted with a master password and/or keyfile in
   PeaZip's own format (AES-256 in EAX mode), as `pm` beside CeaZip's
@@ -223,7 +232,10 @@ browses folders and archives in one list:
   the volumes or the joined file take a free name (`name - 1.ext`).
   *Checksums and hashes* shows PeaZip's common algorithms (CRC32, CRC64,
   MD5, RIPEMD-160, SHA-1, BLAKE2s, SHA-256, SHA3-256) of the selected
-  files and of the files in the selected folders, and *Compare files*
+  files and of the files in the selected folders in a table, as PeaZip's
+  report: *Copy* puts it on the clipboard tab-separated, *Save report*
+  writes it as txt, tsv or csv, and *Save hashes* writes one algorithm's
+  hashes as a list `sha256sum -c` and the like check. And *Compare files*
   compares two files byte by byte (`ceazip-pea CHECK` and `COMPARE`;
   `CHECK` takes all 17 of pea's algorithms, and its `CRC32SAVE`,
   `MD5SAVE`, `SHA1SAVE`, `SHA256SAVE` and `BLAKE2BSAVE` write the same
