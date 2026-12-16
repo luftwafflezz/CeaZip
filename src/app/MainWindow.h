@@ -292,6 +292,8 @@ private:
     // Bookmarks for dropped folders and archives.
     void bookmarkPaths(const QStringList &paths);
     QStringList selectedPaths() const;
+    // Edit > Copy paths: PeaZip's copypaths.
+    void copyPaths();
     bool browsePackages() const;
 
     core::Settings &m_settings;
@@ -367,6 +369,8 @@ private:
     int m_selectByIndex = 0; // The Select... choices last used.
     int m_selectModeIndex = 0;
     QAction *m_webSearchAction = nullptr;
+    QAction *m_copyPathsAction = nullptr;
+    QAction *m_keyToolsAction = nullptr;
     QList<int> m_webEngines; // Web search choices, as last made.
     bool m_webSeveral = false;
     QAction *m_renameAction = nullptr;

@@ -7,9 +7,11 @@
 #include "app/InputDialog.h"
 #include "app/ImageCropDialog.h"
 #include "app/ImageResizeDialog.h"
+#include "app/KeyToolsDialog.h"
 #include "app/ImageViewer.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
+#include "app/PathsDialog.h"
 #include "app/SelectDialog.h"
 #include "core/Selection.h"
 #include "app/WebSearchDialog.h"
@@ -23,6 +25,8 @@
 #include "core/backends/SevenZipLocator.h"
 
 #include <QAction>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QApplication>
 #include <QImage>
 #include <QSpinBox>
@@ -692,6 +696,69 @@ private slots:
 
     // File > Rename... (F2) and New folder... on the disk (pInputQuery
     // and unitinput): never over an existing item; the new name selected.
+    // Tools > Keyfiles and passwords (PeaZip's FormKF).
+    void keyTools()
+    {
+        bool shown = false;
+        whenShown<app::KeyToolsDialog>([&shown](app::KeyToolsDialog *dialog) {
+            shown = true;
+            dialog->reject();
+        });
+        action("keyTools")->trigger();
+        QTRY_VERIFY(shown);
+    }
+
+    // Edit > Copy paths (PeaZip's copypaths): the selected items' paths,
+    // shown to copy; in an archive, where it is first.
+    void copyPaths()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("paths"));
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/sub")));
+        writeFile(folder + QStringLiteral("/a.txt"), "a");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("a.txt")).isValid() && rowNamed(QStringLiteral("sub")).isValid());
+        m_view->selectAll();
+        QString shown;
+        whenShown<app::PathsDialog>([&shown](app::PathsDialog *dialog) {
+            shown = dialog->findChild<QPlainTextEdit *>(QStringLiteral("paths"))->toPlainText();
+            dialog->findChild<QPushButton *>(QStringLiteral("copy"))->click();
+            dialog->reject();
+        });
+        action("copyPaths")->trigger();
+        QTRY_VERIFY(!shown.isEmpty());
+        QStringList lines = shown.split(QLatin1Char('\n'));
+        lines.sort();
+        QCOMPARE(lines, (QStringList{folder + QStringLiteral("/a.txt"), folder + QStringLiteral("/sub/")}));
+        QCOMPARE(QGuiApplication::clipboard()->text(), shown);
+
+        // In an archive, nothing selected: the place.
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        QTRY_VERIFY(m_view->model()->rowCount(m_view->rootIndex()) > 0);
+        m_view->clearSelection();
+        shown.clear();
+        whenShown<app::PathsDialog>([&shown](app::PathsDialog *dialog) {
+            shown = dialog->findChild<QPlainTextEdit *>(QStringLiteral("paths"))->toPlainText();
+            dialog->reject();
+        });
+        action("copyPaths")->trigger();
+        QTRY_VERIFY(!shown.isEmpty());
+        QCOMPARE(shown, m_window->findChild<QLineEdit *>(QStringLiteral("addressBar"))->text());
+        // One item: the archive, a blank line, its path inside.
+        m_view->selectionModel()->select(rowNamed(QStringLiteral("b.txt")),
+                                         QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        shown.clear();
+        whenShown<app::PathsDialog>([&shown](app::PathsDialog *dialog) {
+            shown = dialog->findChild<QPlainTextEdit *>(QStringLiteral("paths"))->toPlainText();
+            dialog->reject();
+        });
+        action("copyPaths")->trigger();
+        QTRY_VERIFY(!shown.isEmpty());
+        QCOMPARE(shown.split(QLatin1Char('\n')),
+                 (QStringList{m_window->findChild<QLineEdit *>(QStringLiteral("addressBar"))->text(), QString(),
+                              QStringLiteral("b.txt")}));
+    }
+
     void renameAndNewFolder()
     {
         const QString folder = m_tmp.filePath(QStringLiteral("rename"));

@@ -10,6 +10,9 @@
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
 #include "SettingsDialog.h"
+#include "KeyToolsDialog.h"
+#include "PathsDialog.h"
+#include "ReportDialog.h"
 #include "Theme.h"
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
@@ -25,6 +28,7 @@
 #include "SplitFileDialog.h"
 #include "TaskDialog.h"
 
+#include "core/PathList.h"
 #include "core/AppInfo.h"
 #include "core/NameEdits.h"
 #include "core/ArchiveTree.h"
@@ -1561,8 +1565,29 @@ void MainWindow::checksumFiles()
         return;
     const QString title = items.size() == 1 ? tr("Checksums of %1").arg(QFileInfo(items.first()).fileName())
                                             : tr("Checksums of %n item(s)", nullptr, int(items.size()));
-    runTask(title, core::peaCheckArguments(items), QFileInfo(items.first()).absolutePath(), QByteArray(), program,
-            true);
+    launcher::TaskRunner *runner = runTask(title, core::peaCheckArguments(items),
+                                           QFileInfo(items.first()).absolutePath(), QByteArray(), program, true);
+    if (!runner)
+        return;
+    // Done, PeaZip's report shows the checksums; a failure stays in the
+    // task's window.
+    if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
+        dialog->setCloseWhenSucceeded(true);
+    const QString folder = QFileInfo(items.first()).absolutePath();
+    connect(runner, &launcher::TaskRunner::finished, this, [this, title, folder](const launcher::TaskResult &result) {
+        // Exit code 1: done, but some files could not be read; the others'
+        // checksums are still worth the report, those failures in its
+        // notes. The task's window stays for anything else.
+        const bool partly = result.started && !result.crashed && !result.stopped && result.exitCode == 1;
+        if (!result.succeeded() && !partly)
+            return;
+        const core::ChecksumReport parsed = core::parseChecksumOutput(result.output);
+        if (parsed.rows.isEmpty())
+            return;
+        auto *report = new ReportDialog(title, parsed, folder, this);
+        report->setAttribute(Qt::WA_DeleteOnClose);
+        report->open();
+    });
 }
 
 void MainWindow::openPasswordManager()
@@ -1880,6 +1905,27 @@ void MainWindow::selectLike()
                                   QDateTime::currentDateTime(), dialog.sizeOf()));
 }
 
+void MainWindow::copyPaths()
+{
+    // The selected rows, in the list's order.
+    QModelIndexList rows = m_view->selectionModel() ? m_view->selectionModel()->selectedRows() : QModelIndexList();
+    std::sort(rows.begin(), rows.end(), [](const QModelIndex &a, const QModelIndex &b) { return a.row() < b.row(); });
+    QList<core::PathItem> items;
+    for (const QModelIndex &row : std::as_const(rows)) {
+        if (row.parent() != m_view->rootIndex())
+            continue;
+        if (m_view->model() == m_proxy) {
+            const core::ArchiveEntry &entry = m_model->entry(m_proxy->mapToSource(row).row());
+            items.append({entry.path, entry.isFolder});
+        } else if (m_view->model() == m_diskModel) {
+            const QFileInfo info = m_diskModel->fileInfo(row);
+            items.append({info.absoluteFilePath(), info.isDir()});
+        }
+    }
+    PathsDialog dialog(core::pathsToCopy(m_address->text(), location().isInArchive(), items), this);
+    dialog.exec();
+}
+
 QStringList MainWindow::selectedPaths() const
 {
     QStringList paths;
@@ -2039,6 +2085,18 @@ void MainWindow::createActions()
     statusBar()->addPermanentWidget(m_filtersMarker);
     m_filtersMarker->setVisible(m_settings.filters().active());
     // unitweb.
+    m_keyToolsAction = new QAction(tr("&Keyfiles and passwords..."), this);
+    m_keyToolsAction->setObjectName(QStringLiteral("keyTools"));
+    connect(m_keyToolsAction, &QAction::triggered, this, [this]() {
+        KeyToolsDialog dialog(this);
+        dialog.exec();
+    });
+
+    m_copyPathsAction = new QAction(tr("Copy &paths..."), this);
+    m_copyPathsAction->setObjectName(QStringLiteral("copyPaths"));
+    m_copyPathsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
+    connect(m_copyPathsAction, &QAction::triggered, this, &MainWindow::copyPaths);
+
     m_webSearchAction = new QAction(tr("Search the &web..."), this);
     m_webSearchAction->setObjectName(QStringLiteral("webSearch"));
     m_webSearchAction->setToolTip(tr("Search the web for the current item's name"));
@@ -2169,6 +2227,8 @@ void MainWindow::createMenus()
     editMenu->addAction(m_selectAllAction);
     editMenu->addAction(m_invertSelectionAction);
     editMenu->addAction(m_selectAction);
+    editMenu->addSeparator();
+    editMenu->addAction(m_copyPathsAction);
 
     createViewMenu(menuBar()->addMenu(tr("&View")));
 
@@ -2203,6 +2263,7 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_secureDeleteAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_passwordManagerAction);
+    toolsMenu->addAction(m_keyToolsAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_webSearchAction);
     QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));

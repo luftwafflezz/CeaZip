@@ -48,6 +48,12 @@ add_library(ceazip_core STATIC
     ZipComment.cpp
     Selection.h
     Selection.cpp
+    PathList.h
+    PathList.cpp
+    RandomSecrets.h
+    RandomSecrets.cpp
+    ChecksumReport.h
+    ChecksumReport.cpp
     WebSearch.h
     WebSearch.cpp
     NameEdits.h
