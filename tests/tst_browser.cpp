@@ -847,8 +847,17 @@ private slots:
         writeFile(folder + QStringLiteral("/notes.txt"), "text");
         m_window->navigate(diskLocation(folder));
         QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid() && rowNamed(QStringLiteral("c.png")).isValid());
-        // Sorted by name, as shown (the disk model sorts a moment later).
-        QTRY_COMPARE(m_view->model()->index(0, 0, m_view->rootIndex()).data().toString(), QStringLiteral("a.png"));
+        // Sorted by name (an earlier test may have sorted by another
+        // column), as shown; the disk model sorts a moment later.
+        m_view->sortByColumn(0, Qt::AscendingOrder);
+        const auto shownOrder = [this]() {
+            QStringList names;
+            for (int row = 0; row < m_view->model()->rowCount(m_view->rootIndex()); ++row)
+                names << m_view->model()->index(row, 0, m_view->rootIndex()).data().toString();
+            return names;
+        };
+        QTRY_COMPARE(shownOrder(), (QStringList{QStringLiteral("a.png"), QStringLiteral("b.jpg"), QStringLiteral("c.png"),
+                                                QStringLiteral("notes.txt")}));
         m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("notes.txt")),
                                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         QVERIFY(!action("viewImages")->isEnabled());
