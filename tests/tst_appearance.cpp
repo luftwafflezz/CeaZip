@@ -222,9 +222,20 @@ private slots:
         app::MainWindow window(*m_settings);
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // Ctrl+, on every desktop (Qt's Preferences key is unbound on most
+        // Linux ones).
+        QVERIFY(window.findChild<QAction *>(QStringLiteral("settings"))->shortcuts().contains(
+            QKeySequence(Qt::CTRL | Qt::Key_Comma)));
+        // Opens with the window's state.
+        window.findChild<QAction *>(QStringLiteral("themeLight"))->trigger();
         bool shown = false;
         testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shown](app::SettingsDialog *dialog) {
             shown = true;
+            QCOMPARE(dialog->choice().theme, core::Theme::Light);
+            dialog->findChild<QCheckBox *>(QStringLiteral("browsePackages"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("sidePanel"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("navigationBar"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("statusBar"))->setChecked(false);
             auto *theme = dialog->findChild<QComboBox *>(QStringLiteral("theme"));
             theme->setCurrentIndex(theme->findData(int(core::Theme::Dark)));
             auto *overwrite = dialog->findChild<QComboBox *>(QStringLiteral("overwrite"));
@@ -246,6 +257,59 @@ private slots:
         QVERIFY(!window.findChild<QToolBar *>(QStringLiteral("archiveToolBar"))->isVisible());
         QVERIFY(!window.findChild<QAction *>(QStringLiteral("showToolBar"))->isChecked());
         QVERIFY(!m_settings->saveHistory());
+        QVERIFY(!m_settings->browsePackages());
+        const core::Layout layout = m_settings->layout();
+        QVERIFY(!layout.sidePanel && !layout.navigationBar && !layout.statusBar);
+        QVERIFY(!window.findChild<QWidget *>(QStringLiteral("sidePanel"))->isVisible());
+    }
+
+    // OK with nothing changed changes nothing and asks nothing, even with
+    // a saved language whose file is gone.
+    void settingsUnchanged()
+    {
+        m_settings->setLanguageFile(QStringLiteral("gone.txt"));
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        bool asked = false;
+        testsupport::whenShown<QMessageBox>(m_watchers.get(), [&asked](QMessageBox *box) {
+            asked = true;
+            box->button(QMessageBox::No)->click();
+        });
+        bool shown = false;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shown](app::SettingsDialog *dialog) {
+            shown = true;
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_VERIFY(shown);
+        QTest::qWait(100);
+        QVERIFY(!asked);
+        QCOMPARE(m_settings->languageFile(), QStringLiteral("gone.txt"));
+    }
+
+    // The archive view shown is the saved one, which the window's can
+    // differ from (a bookmark opened in the other view).
+    void settingsArchiveViewIsTheSavedOne()
+    {
+        m_settings->setArchiveView(core::ArchiveView::Browse);
+        app::MainWindow window(*m_settings);
+        QAction *flat = window.findChild<QAction *>(QStringLiteral("flatView"));
+        QVERIFY(flat);
+        flat->blockSignals(true);
+        flat->setChecked(true);
+        flat->blockSignals(false);
+        core::ArchiveView shownView = core::ArchiveView::Flat;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shownView](app::SettingsDialog *dialog) {
+            shownView = dialog->choice().archiveView;
+            auto *view = dialog->findChild<QComboBox *>(QStringLiteral("archiveView"));
+            view->setCurrentIndex(view->findData(int(core::ArchiveView::Flat)));
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_COMPARE(shownView, core::ArchiveView::Browse);
+        // Chosen, it is saved, though the window already shows it.
+        QTRY_COMPARE(m_settings->archiveView(), core::ArchiveView::Flat);
     }
 
     // A language chosen there: as from the Language menu, saved and asking

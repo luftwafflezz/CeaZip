@@ -60,6 +60,17 @@ private slots:
         QVERIFY(chosen.browsePackages);
     }
 
+    // A saved language no longer offered (its file gone): kept as it is,
+    // not turned into English.
+    void missingLanguageKept()
+    {
+        app::SettingsChoice current;
+        current.languageFile = QStringLiteral("gone.txt");
+        app::SettingsDialog dialog(current, {{QStringLiteral("English (built in)"), QStringLiteral("default.txt")}},
+                                   QString());
+        QCOMPARE(dialog.choice().languageFile, QStringLiteral("gone.txt"));
+    }
+
     // No 7-Zip: said so.
     void noSevenZip()
     {

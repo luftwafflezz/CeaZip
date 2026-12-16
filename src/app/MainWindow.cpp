@@ -2226,7 +2226,13 @@ void MainWindow::createMenus()
     optionsMenu->addSeparator();
     QAction *settingsAction = optionsMenu->addAction(tr("&Settings..."), this, &MainWindow::openSettings);
     settingsAction->setObjectName(QStringLiteral("settings"));
-    settingsAction->setShortcut(QKeySequence::Preferences);
+    // Ctrl+, everywhere; the desktop's Preferences key too where it has one.
+    QList<QKeySequence> settingsKeys{QKeySequence(Qt::CTRL | Qt::Key_Comma)};
+    for (const QKeySequence &key : QKeySequence::keyBindings(QKeySequence::Preferences)) {
+        if (!settingsKeys.contains(key))
+            settingsKeys << key;
+    }
+    settingsAction->setShortcuts(settingsKeys);
     settingsAction->setMenuRole(QAction::PreferencesRole);
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
@@ -2318,7 +2324,9 @@ void MainWindow::openSettings()
     current.languageFile = m_settings.languageFile();
     current.theme = m_settings.theme();
     current.layout = m_settings.layout();
-    current.archiveView = m_flatAction->isChecked() ? core::ArchiveView::Flat : core::ArchiveView::Browse;
+    // The saved view: the window's can differ (a bookmark opened in the
+    // other view).
+    current.archiveView = m_settings.archiveView();
     current.browsePackages = m_browsePackagesAction->isChecked();
     current.saveHistory = m_saveHistoryAction->isChecked();
     current.overwrite = m_settings.overwritePolicy();
@@ -2346,7 +2354,11 @@ void MainWindow::openSettings()
     m_showNavigationBarAction->setChecked(chosen.layout.navigationBar);
     m_showSidePanelAction->setChecked(chosen.layout.sidePanel);
     m_showStatusBarAction->setChecked(chosen.layout.statusBar);
-    m_flatAction->setChecked(chosen.archiveView == core::ArchiveView::Flat);
+    if (chosen.archiveView != current.archiveView) {
+        m_flatAction->setChecked(chosen.archiveView == core::ArchiveView::Flat);
+        m_settings.setArchiveView(chosen.archiveView);
+        m_settings.sync();
+    }
     m_browsePackagesAction->setChecked(chosen.browsePackages);
     m_saveHistoryAction->setChecked(chosen.saveHistory);
     if (chosen.overwrite != current.overwrite) {

@@ -27,6 +27,9 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <utility>
+
 namespace ceazip::app {
 
 namespace {
@@ -62,7 +65,10 @@ SettingsDialog::SettingsDialog(const SettingsChoice &current, const QList<Langua
     m_language->setObjectName(QStringLiteral("language"));
     for (const LanguageChoice &language : languages)
         m_language->addItem(language.label, language.fileName);
-    m_language->setCurrentIndex(std::max(0, m_language->findData(current.languageFile)));
+    // A saved language not offered (its file gone) stays as it is.
+    if (m_language->findData(current.languageFile) < 0)
+        m_language->addItem(tr("%1 (not found)").arg(current.languageFile), current.languageFile);
+    m_language->setCurrentIndex(m_language->findData(current.languageFile));
     m_language->setToolTip(tr("Changed when CeaZip starts again."));
     m_theme = comboBox("theme",
                        {{tr("As the desktop"), int(core::Theme::System)},
