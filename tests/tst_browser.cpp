@@ -7,6 +7,7 @@
 #include "app/InputDialog.h"
 #include "app/ImageCropDialog.h"
 #include "app/ImageResizeDialog.h"
+#include "app/KeyToolsDialog.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/PathsDialog.h"
@@ -694,6 +695,18 @@ private slots:
 
     // File > Rename... (F2) and New folder... on the disk (pInputQuery
     // and unitinput): never over an existing item; the new name selected.
+    // Tools > Keyfiles and passwords (PeaZip's FormKF).
+    void keyTools()
+    {
+        bool shown = false;
+        whenShown<app::KeyToolsDialog>([&shown](app::KeyToolsDialog *dialog) {
+            shown = true;
+            dialog->reject();
+        });
+        action("keyTools")->trigger();
+        QTRY_VERIFY(shown);
+    }
+
     // Edit > Copy paths (PeaZip's copypaths): the selected items' paths,
     // shown to copy; in an archive, where it is first.
     void copyPaths()

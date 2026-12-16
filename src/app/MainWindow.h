@@ -349,6 +349,7 @@ private:
     int m_selectModeIndex = 0;
     QAction *m_webSearchAction = nullptr;
     QAction *m_copyPathsAction = nullptr;
+    QAction *m_keyToolsAction = nullptr;
     QList<int> m_webEngines; // Web search choices, as last made.
     bool m_webSeveral = false;
     QAction *m_renameAction = nullptr;

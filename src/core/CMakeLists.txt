@@ -50,6 +50,8 @@ add_library(ceazip_core STATIC
     Selection.cpp
     PathList.h
     PathList.cpp
+    RandomSecrets.h
+    RandomSecrets.cpp
     WebSearch.h
     WebSearch.cpp
     NameEdits.h

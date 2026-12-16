@@ -9,6 +9,7 @@
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
+#include "KeyToolsDialog.h"
 #include "PathsDialog.h"
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
@@ -2007,6 +2008,13 @@ void MainWindow::createActions()
     statusBar()->addPermanentWidget(m_filtersMarker);
     m_filtersMarker->setVisible(m_settings.filters().active());
     // unitweb.
+    m_keyToolsAction = new QAction(tr("&Keyfiles and passwords..."), this);
+    m_keyToolsAction->setObjectName(QStringLiteral("keyTools"));
+    connect(m_keyToolsAction, &QAction::triggered, this, [this]() {
+        KeyToolsDialog dialog(this);
+        dialog.exec();
+    });
+
     m_copyPathsAction = new QAction(tr("Copy &paths..."), this);
     m_copyPathsAction->setObjectName(QStringLiteral("copyPaths"));
     m_copyPathsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C));
@@ -2171,6 +2179,7 @@ void MainWindow::createMenus()
     toolsMenu->addAction(m_secureDeleteAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_passwordManagerAction);
+    toolsMenu->addAction(m_keyToolsAction);
     toolsMenu->addSeparator();
     toolsMenu->addAction(m_webSearchAction);
     QMenu *imagesMenu = toolsMenu->addMenu(tr("&Images"));
