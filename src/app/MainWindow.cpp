@@ -9,6 +9,7 @@
 #include "CreateArchiveDialog.h"
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
+#include "SettingsDialog.h"
 #include "KeyToolsDialog.h"
 #include "PathsDialog.h"
 #include "ReportDialog.h"
@@ -2283,6 +2284,17 @@ void MainWindow::createMenus()
     optionsMenu->addAction(m_filtersAction);
     createLanguageMenu(optionsMenu->addMenu(tr("&Language")));
     createThemeMenu(optionsMenu->addMenu(tr("&Theme")));
+    optionsMenu->addSeparator();
+    QAction *settingsAction = optionsMenu->addAction(tr("&Settings..."), this, &MainWindow::openSettings);
+    settingsAction->setObjectName(QStringLiteral("settings"));
+    // Ctrl+, everywhere; the desktop's Preferences key too where it has one.
+    QList<QKeySequence> settingsKeys{QKeySequence(Qt::CTRL | Qt::Key_Comma)};
+    for (const QKeySequence &key : QKeySequence::keyBindings(QKeySequence::Preferences)) {
+        if (!settingsKeys.contains(key))
+            settingsKeys << key;
+    }
+    settingsAction->setShortcuts(settingsKeys);
+    settingsAction->setMenuRole(QAction::PreferencesRole);
 
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction *aboutAction = helpMenu->addAction(tr("&About CeaZip"), this, &MainWindow::showAbout);
@@ -2367,6 +2379,64 @@ void MainWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
+void MainWindow::openSettings()
+{
+    SettingsChoice current;
+    current.languageFile = m_settings.languageFile();
+    current.theme = m_settings.theme();
+    current.layout = m_settings.layout();
+    // The saved view: the window's can differ (a bookmark opened in the
+    // other view).
+    current.archiveView = m_settings.archiveView();
+    current.browsePackages = m_browsePackagesAction->isChecked();
+    current.saveHistory = m_saveHistoryAction->isChecked();
+    current.overwrite = m_settings.overwritePolicy();
+    // The languages the Language menu offers, in its order.
+    QList<LanguageChoice> languages;
+    const auto *languageMenu = findChild<QMenu *>(QStringLiteral("languageMenu"));
+    const QList<QAction *> languageActions = languageMenu ? languageMenu->actions() : QList<QAction *>();
+    for (const QAction *action : languageActions) {
+        if (!action->isSeparator())
+            languages.append({action->text(), action->data().toString()});
+    }
+    SettingsDialog dialog(current, languages, core::findSevenZip(QCoreApplication::applicationDirPath()), this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const SettingsChoice chosen = dialog.choice();
+    // Through the menus' own actions, which save and apply each.
+    if (chosen.theme != current.theme) {
+        const char *name = chosen.theme == core::Theme::Dark    ? "themeDark"
+                           : chosen.theme == core::Theme::Light ? "themeLight"
+                                                                : "themeSystem";
+        if (auto *theme = findChild<QAction *>(QLatin1String(name)))
+            theme->trigger();
+    }
+    m_showToolBarAction->setChecked(chosen.layout.toolBar);
+    m_showNavigationBarAction->setChecked(chosen.layout.navigationBar);
+    m_showSidePanelAction->setChecked(chosen.layout.sidePanel);
+    m_showStatusBarAction->setChecked(chosen.layout.statusBar);
+    if (chosen.archiveView != current.archiveView) {
+        m_flatAction->setChecked(chosen.archiveView == core::ArchiveView::Flat);
+        m_settings.setArchiveView(chosen.archiveView);
+        m_settings.sync();
+    }
+    m_browsePackagesAction->setChecked(chosen.browsePackages);
+    m_saveHistoryAction->setChecked(chosen.saveHistory);
+    if (chosen.overwrite != current.overwrite) {
+        m_settings.setOverwritePolicy(chosen.overwrite);
+        m_settings.sync();
+    }
+    // Last: it may start CeaZip again.
+    if (chosen.languageFile != current.languageFile) {
+        for (QAction *action : languageActions) {
+            if (action->data().toString() == chosen.languageFile) {
+                action->trigger();
+                break;
+            }
+        }
+    }
+}
+
 void MainWindow::createLanguageMenu(QMenu *menu)
 {
     menu->setObjectName(QStringLiteral("languageMenu"));
@@ -2375,6 +2445,7 @@ void MainWindow::createLanguageMenu(QMenu *menu)
 
     auto addLanguage = [&](const QString &label, const QString &fileName) {
         QAction *action = menu->addAction(label);
+        action->setData(fileName);
         action->setCheckable(true);
         action->setChecked(fileName == current);
         action->setActionGroup(group);

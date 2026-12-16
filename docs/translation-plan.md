@@ -186,7 +186,8 @@ maps LCL controls to Qt widgets as a starting point.
 8. **Themes, layout options, settings screen.** (Themes: light and dark
    palettes instead of PeaZip's colour and icon themes. Layout: the bars
    and the side panel shown or hidden, the window's size kept. Settings
-   screen: not yet.)
+   screen: Options > Settings, with CeaZip's settings, not PeaZip's
+   whole options tab.)
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
    AppImage. (Done: the .desktop entry, AppStream metainfo, a MIME type
    for PEA, CeaZip's own icon, and an Arch `packaging/arch/PKGBUILD`.

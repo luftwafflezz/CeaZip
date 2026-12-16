@@ -213,6 +213,11 @@ browses folders and archives in one list:
   Qt's Fusion style). The menu *View* shows or hides the toolbar, the
   address bar, the side panel (F9) and the status bar. The window opens
   again where and as large as it was closed.
+- **Settings** (*Options > Settings...*, Ctrl+,): the language, theme,
+  history, the window's bars, the archive view, browsing non-canonical
+  types, and what extracting does with files already there (skip,
+  rename either, or overwrite), in one place; it also shows the 7-Zip
+  CeaZip uses.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the

@@ -4,15 +4,22 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/MainWindow.h"
+#include "app/SettingsDialog.h"
 #include "app/Theme.h"
 #include "core/Settings.h"
 #include "core/backends/SevenZipCommand.h"
 
+#include "WindowTestSupport.h"
+
 #include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QPalette>
 #include <QSplitter>
 #include <QStatusBar>
@@ -37,12 +44,14 @@ private slots:
 
     void init()
     {
+        m_watchers = std::make_unique<QObject>();
         m_settingsDir = std::make_unique<QTemporaryDir>();
         m_settings = std::make_unique<core::Settings>(m_settingsDir->filePath(QStringLiteral("CeaZip.conf")));
     }
 
     void cleanup()
     {
+        m_watchers.reset();
         m_settings.reset();
         app::applyTheme(core::Theme::System);
     }
@@ -207,6 +216,132 @@ private slots:
         QCOMPARE(qApp->palette().color(QPalette::Window), before.color(QPalette::Window));
     }
 
+    // Options > Settings: everything at once, applied as the menus do.
+    void settingsDialog()
+    {
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        // Ctrl+, on every desktop (Qt's Preferences key is unbound on most
+        // Linux ones).
+        QVERIFY(window.findChild<QAction *>(QStringLiteral("settings"))->shortcuts().contains(
+            QKeySequence(Qt::CTRL | Qt::Key_Comma)));
+        // Opens with the window's state.
+        window.findChild<QAction *>(QStringLiteral("themeLight"))->trigger();
+        bool shown = false;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shown](app::SettingsDialog *dialog) {
+            shown = true;
+            QCOMPARE(dialog->choice().theme, core::Theme::Light);
+            dialog->findChild<QCheckBox *>(QStringLiteral("browsePackages"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("sidePanel"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("navigationBar"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("statusBar"))->setChecked(false);
+            auto *theme = dialog->findChild<QComboBox *>(QStringLiteral("theme"));
+            theme->setCurrentIndex(theme->findData(int(core::Theme::Dark)));
+            auto *overwrite = dialog->findChild<QComboBox *>(QStringLiteral("overwrite"));
+            overwrite->setCurrentIndex(overwrite->findData(int(core::OverwritePolicy::Overwrite)));
+            auto *view = dialog->findChild<QComboBox *>(QStringLiteral("archiveView"));
+            view->setCurrentIndex(view->findData(int(core::ArchiveView::Flat)));
+            dialog->findChild<QCheckBox *>(QStringLiteral("toolBar"))->setChecked(false);
+            dialog->findChild<QCheckBox *>(QStringLiteral("saveHistory"))->setChecked(false);
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_VERIFY(shown);
+        QCOMPARE(m_settings->theme(), core::Theme::Dark);
+        QVERIFY(window.findChild<QAction *>(QStringLiteral("themeDark"))->isChecked());
+        QVERIFY(qApp->palette().color(QPalette::Window).lightness() < 100);
+        QCOMPARE(m_settings->overwritePolicy(), core::OverwritePolicy::Overwrite);
+        QCOMPARE(m_settings->archiveView(), core::ArchiveView::Flat);
+        QVERIFY(!m_settings->layout().toolBar);
+        QVERIFY(!window.findChild<QToolBar *>(QStringLiteral("archiveToolBar"))->isVisible());
+        QVERIFY(!window.findChild<QAction *>(QStringLiteral("showToolBar"))->isChecked());
+        QVERIFY(!m_settings->saveHistory());
+        QVERIFY(!m_settings->browsePackages());
+        const core::Layout layout = m_settings->layout();
+        QVERIFY(!layout.sidePanel && !layout.navigationBar && !layout.statusBar);
+        QVERIFY(!window.findChild<QWidget *>(QStringLiteral("sidePanel"))->isVisible());
+    }
+
+    // OK with nothing changed changes nothing and asks nothing, even with
+    // a saved language whose file is gone.
+    void settingsUnchanged()
+    {
+        m_settings->setLanguageFile(QStringLiteral("gone.txt"));
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        bool asked = false;
+        testsupport::whenShown<QMessageBox>(m_watchers.get(), [&asked](QMessageBox *box) {
+            asked = true;
+            box->button(QMessageBox::No)->click();
+        });
+        bool shown = false;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shown](app::SettingsDialog *dialog) {
+            shown = true;
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_VERIFY(shown);
+        QTest::qWait(100);
+        QVERIFY(!asked);
+        QCOMPARE(m_settings->languageFile(), QStringLiteral("gone.txt"));
+    }
+
+    // The archive view shown is the saved one, which the window's can
+    // differ from (a bookmark opened in the other view).
+    void settingsArchiveViewIsTheSavedOne()
+    {
+        m_settings->setArchiveView(core::ArchiveView::Browse);
+        app::MainWindow window(*m_settings);
+        QAction *flat = window.findChild<QAction *>(QStringLiteral("flatView"));
+        QVERIFY(flat);
+        flat->blockSignals(true);
+        flat->setChecked(true);
+        flat->blockSignals(false);
+        core::ArchiveView shownView = core::ArchiveView::Flat;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [&shownView](app::SettingsDialog *dialog) {
+            shownView = dialog->choice().archiveView;
+            auto *view = dialog->findChild<QComboBox *>(QStringLiteral("archiveView"));
+            view->setCurrentIndex(view->findData(int(core::ArchiveView::Flat)));
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_COMPARE(shownView, core::ArchiveView::Browse);
+        // Chosen, it is saved, though the window already shows it.
+        QTRY_COMPARE(m_settings->archiveView(), core::ArchiveView::Flat);
+    }
+
+    // A language chosen there: as from the Language menu, saved and asking
+    // to restart.
+    void settingsLanguage()
+    {
+        const QString share = m_home.filePath(QStringLiteral("share"));
+        QVERIFY(QDir().mkpath(share + QStringLiteral("/CeaZip/lang")));
+        QVERIFY(QFile::copy(QStringLiteral(CEAZIP_LANG_DIR "/it.txt"), share + QStringLiteral("/CeaZip/lang/it.txt")));
+        qputenv("XDG_DATA_HOME", QFile::encodeName(share));
+        app::MainWindow window(*m_settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        bool restart = false;
+        connect(&window, &app::MainWindow::restartRequested, this, [&restart]() { restart = true; });
+        bool asked = false;
+        testsupport::whenShown<app::SettingsDialog>(m_watchers.get(), [this, &asked](app::SettingsDialog *dialog) {
+            auto *language = dialog->findChild<QComboBox *>(QStringLiteral("language"));
+            language->setCurrentIndex(language->findData(QStringLiteral("it.txt")));
+            QVERIFY(language->currentIndex() > 0);
+            testsupport::whenShown<QMessageBox>(m_watchers.get(), [&asked](QMessageBox *box) {
+                asked = true;
+                box->button(QMessageBox::No)->click();
+            });
+            dialog->accept();
+        });
+        window.findChild<QAction *>(QStringLiteral("settings"))->trigger();
+        QTRY_VERIFY(asked);
+        QCOMPARE(m_settings->languageFile(), QStringLiteral("it.txt"));
+        QVERIFY(!restart);
+    }
+
     // The window's size comes back.
     void geometryIsKept()
     {
@@ -228,6 +363,7 @@ private:
     QTemporaryDir m_home;
     std::unique_ptr<QTemporaryDir> m_settingsDir;
     std::unique_ptr<core::Settings> m_settings;
+    std::unique_ptr<QObject> m_watchers;
 };
 
 QTEST_MAIN(TestAppearance)

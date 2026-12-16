@@ -148,6 +148,8 @@ private:
     void createToolBar();
     void createViewMenu(QMenu *menu);
     void createThemeMenu(QMenu *menu);
+    // Options > Settings: the settings in one place.
+    void openSettings();
     void applyLayout();
     // A message in the status bar that shows it while there, hidden or not.
     void warn(const QString &message);

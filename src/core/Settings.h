@@ -35,6 +35,7 @@ struct Layout
     bool navigationBar = true;
     bool sidePanel = true;
     bool statusBar = true;
+    bool operator==(const Layout &) const = default;
 };
 
 class Settings
