@@ -7,6 +7,7 @@
 #include "app/InputDialog.h"
 #include "app/ImageCropDialog.h"
 #include "app/ImageResizeDialog.h"
+#include "app/ImageViewer.h"
 #include "app/MainWindow.h"
 #include "app/PasswordDialog.h"
 #include "app/SelectDialog.h"
@@ -831,6 +832,49 @@ private slots:
         m_view->selectionModel()->select(rowNamed(QStringLiteral("notes.txt")),
                                          QItemSelectionModel::Select | QItemSelectionModel::Rows);
         QVERIFY(!action("rotateLeft")->isEnabled());
+    }
+
+    // Tools > Images > View (PeaZip's image viewer): the folder's images
+    // in the list's order, from the current one.
+    void viewImages()
+    {
+        const QString folder = m_tmp.filePath(QStringLiteral("viewing"));
+        QVERIFY(QDir().mkpath(folder));
+        QImage image(40, 20, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        for (const char *name : {"a.png", "b.jpg", "c.png"})
+            QVERIFY(image.save(folder + QLatin1Char('/') + QLatin1String(name)));
+        writeFile(folder + QStringLiteral("/notes.txt"), "text");
+        m_window->navigate(diskLocation(folder));
+        QTRY_VERIFY(rowNamed(QStringLiteral("notes.txt")).isValid() && rowNamed(QStringLiteral("c.png")).isValid());
+        // Sorted by name (an earlier test may have sorted by another
+        // column), as shown; the disk model sorts a moment later.
+        m_view->sortByColumn(0, Qt::AscendingOrder);
+        const auto shownOrder = [this]() {
+            QStringList names;
+            for (int row = 0; row < m_view->model()->rowCount(m_view->rootIndex()); ++row)
+                names << m_view->model()->index(row, 0, m_view->rootIndex()).data().toString();
+            return names;
+        };
+        QTRY_COMPARE(shownOrder(), (QStringList{QStringLiteral("a.png"), QStringLiteral("b.jpg"), QStringLiteral("c.png"),
+                                                QStringLiteral("notes.txt")}));
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("notes.txt")),
+                                                  QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QVERIFY(!action("viewImages")->isEnabled());
+        m_view->selectionModel()->setCurrentIndex(rowNamed(QStringLiteral("b.jpg")),
+                                                  QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        QVERIFY(action("viewImages")->isEnabled());
+        action("viewImages")->trigger();
+        app::ImageViewer *viewer = nullptr;
+        QTRY_VERIFY((viewer = m_window->findChild<app::ImageViewer *>()) && viewer->isVisible());
+        QCOMPARE(viewer->currentImage(), folder + QStringLiteral("/b.jpg"));
+        QTest::keyClick(viewer, Qt::Key_Right);
+        QCOMPARE(viewer->currentImage(), folder + QStringLiteral("/c.png"));
+        QTest::keyClick(viewer, Qt::Key_Right); // Not the text file.
+        QCOMPARE(viewer->currentImage(), folder + QStringLiteral("/c.png"));
+        QTest::keyClick(viewer, Qt::Key_Home);
+        QCOMPARE(viewer->currentImage(), folder + QStringLiteral("/a.png"));
+        viewer->close();
     }
 
     void archiveInsideArchiveIsBrowsed()
