@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: FSFAP -->
+<component type="desktop-application">
+  <id>io.github.luftwafflezz.CeaZip</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>LGPL-3.0-or-later</project_license>
+  <name>CeaZip</name>
+  <summary>Open, extract and create archives</summary>
+  <developer id="io.github.luftwafflezz">
+    <name>CeaZip contributors</name>
+  </developer>
+  <description>
+    <p>
+      CeaZip is a file and archive manager for Linux, a C++ and Qt 6 rewrite of
+      Giorgio Tani's PeaZip. It browses the disk and archives alike, extracts,
+      tests and creates archives through 7-Zip and the other backends PeaZip
+      uses, and reads and writes PeaZip's own PEA format.
+    </p>
+    <ul>
+      <li>7Z, ZIP, TAR and its compressed kinds, RAR, ISO, ZPAQ, ACE and many more</li>
+      <li>Passwords, keyfiles and a password manager</li>
+      <li>Split files, checksums and hashes, secure deletion</li>
+      <li>Bookmarks, history, filters and PeaZip's translations</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.luftwafflezz.CeaZip.desktop</launchable>
+  <url type="homepage">https://github.com/luftwafflezz/CeaZip</url>
+  <url type="bugtracker">https://github.com/luftwafflezz/CeaZip/issues</url>
+  <categories>
+    <category>Utility</category>
+    <category>Archiving</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>ceazip</binary>
+  </provides>
+  <releases>
+    <release version="0.1.0" date="2026-12-11"/>
+  </releases>
+</component>

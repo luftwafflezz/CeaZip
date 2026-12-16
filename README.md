@@ -35,6 +35,25 @@ ctest --test-dir build --output-on-failure
 
 The program is `build/src/app/ceazip`.
 
+Installing (`sudo cmake --install build`, to `/usr/local` unless
+`-DCMAKE_INSTALL_PREFIX` says otherwise) puts in the programs, PeaZip's
+language files, a menu entry, the icon, a software centre description,
+and a file type for PEA archives. Under `/usr/local`, run
+`update-mime-database /usr/local/share/mime` and
+`gtk-update-icon-cache /usr/local/share/icons/hicolor` afterwards so the
+desktop sees them (packages do this through their hooks).
+
+### Arch Linux
+
+[`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) builds the
+`ceazip-git` package from this repository, runs the tests, and installs
+it:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
 Build options:
 
 | Option | Default | Effect |

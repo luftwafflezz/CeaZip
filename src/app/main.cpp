@@ -3,6 +3,7 @@
 // CeaZip: application entry point
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "AppIcon.h"
 #include "MainWindow.h"
 #include "PeaZipTranslator.h"
 #include "Startup.h"
@@ -25,6 +26,9 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(ceazip::core::applicationName());
     QApplication::setOrganizationName(ceazip::core::organizationName());
     QApplication::setApplicationVersion(ceazip::core::versionString());
+    // Wayland compositors find the icon and the entry by this name.
+    QGuiApplication::setDesktopFileName(ceazip::core::applicationId());
+    QApplication::setWindowIcon(ceazip::app::applicationIcon());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(ceazip::core::peazipCredit());
