@@ -11,11 +11,12 @@ using namespace ceazip::core;
 
 namespace {
 
-// ceazip-pea CHECK's output, progress included as it prints it.
-const QString kOutput = QStringLiteral("0%/home/u/a.txt (6 bytes)\n"
+// ceazip-pea CHECK's standard output (its progress goes to standard
+// error).
+const QString kOutput = QStringLiteral("/home/u/a.txt (6 bytes)\n"
                                        "  CRC32: 363a3020\n"
                                        "  SHA256: 5891b5b5\n"
-                                       "0%100%/home/u/b c.txt (14795 bytes)\n"
+                                       "/home/u/b c.txt (14795 bytes)\n"
                                        "  CRC32: d99e98fe\n"
                                        "  SHA256: adb42919\n"
                                        "/home/u/locked: cannot be read\n"
@@ -72,6 +73,20 @@ private slots:
         QCOMPARE(report.hashList(QStringLiteral("SHA256"), QStringLiteral("/elsewhere")),
                  QStringLiteral("5891b5b5  ../home/u/a.txt\nadb42919  ../home/u/b c.txt\n"));
         QCOMPARE(report.hashList(QStringLiteral("MD5"), QStringLiteral("/home/u")), QString());
+        // CRCs with the size, as PeaZip's save_hashfn and pea's CRC32SAVE.
+        QCOMPARE(report.hashList(QStringLiteral("CRC32"), QStringLiteral("/home/u")),
+                 QStringLiteral("363a3020 6 a.txt\nd99e98fe 14795 b c.txt\n"));
+    }
+
+    // The format a report is saved in: the typed extension's, else the
+    // chosen file type's.
+    void formatOfName()
+    {
+        QCOMPARE(reportFormatFor(QStringLiteral("/x/r.csv"), ReportFormat::Tsv), ReportFormat::CsvComma);
+        QCOMPARE(reportFormatFor(QStringLiteral("/x/r.csv"), ReportFormat::CsvSemicolon), ReportFormat::CsvSemicolon);
+        QCOMPARE(reportFormatFor(QStringLiteral("/x/r.TXT"), ReportFormat::CsvComma), ReportFormat::Txt);
+        QCOMPARE(reportFormatFor(QStringLiteral("/x/r.tsv"), ReportFormat::Txt), ReportFormat::Tsv);
+        QCOMPARE(reportFormatFor(QStringLiteral("/x/report"), ReportFormat::CsvSemicolon), ReportFormat::CsvSemicolon);
     }
 };
 

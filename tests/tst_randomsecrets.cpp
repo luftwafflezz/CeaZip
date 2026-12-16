@@ -66,6 +66,15 @@ private slots:
         QCOMPARE(QFileInfo(a).permissions() & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther),
                  QFile::Permissions());
         // Into a folder that is not there: an error, no crash.
+        // Over a file anyone could read: owner only too.
+        const QString old = dir.filePath(QStringLiteral("old.key"));
+        QFile oldFile(old);
+        QVERIFY(oldFile.open(QIODevice::WriteOnly) && oldFile.write("x") == 1);
+        oldFile.close();
+        QVERIFY(QFile::setPermissions(old, QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther));
+        QVERIFY(writeKeyfile(old, &error));
+        QCOMPARE(QFileInfo(old).size(), 256);
+        QCOMPARE(QFileInfo(old).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
         QVERIFY(!writeKeyfile(dir.filePath(QStringLiteral("no/such.key")), &error));
         QVERIFY(!error.isEmpty());
     }

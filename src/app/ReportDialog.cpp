@@ -53,9 +53,11 @@ bool writeText(QWidget *parent, const QString &path, const QString &text)
 
 } // namespace
 
-ReportDialog::ReportDialog(const QString &title, const core::ChecksumReport &report, QWidget *parent)
+ReportDialog::ReportDialog(const QString &title, const core::ChecksumReport &report, const QString &folder,
+                           QWidget *parent)
     : QDialog(parent)
     , m_report(report)
+    , m_folder(folder)
 {
     setWindowTitle(title);
     m_table = new QTableWidget(int(report.rows.size()), int(report.algorithms.size()) + 2, this);
@@ -101,7 +103,8 @@ ReportDialog::ReportDialog(const QString &title, const core::ChecksumReport &rep
         m_algorithm->setCurrentIndex(sha256);
     auto *saveHashes = new QPushButton(tr("Save &hashes..."), this);
     saveHashes->setObjectName(QStringLiteral("saveHashes"));
-    saveHashes->setToolTip(tr("One algorithm's hashes as a list sha256sum -c and the like check."));
+    saveHashes->setToolTip(tr("One algorithm's hashes as a list: sha256sum -c and the like check SHA and MD5 "
+                              "lists; CRC lists have the size too, as PeaZip's."));
     saveHashes->setEnabled(!report.algorithms.isEmpty() && !report.rows.isEmpty());
     connect(saveHashes, &QPushButton::clicked, this, &ReportDialog::saveHashes);
 
@@ -129,16 +132,16 @@ void ReportDialog::saveReport()
     const QString comma = tr("Comma-separated values (*.csv)");
     const QString semicolon = tr("Semicolon-separated values (*.csv)");
     QString filter = tsv;
-    const QString base = m_report.rows.isEmpty() ? QDir::homePath() : QFileInfo(m_report.rows.first().path).absolutePath();
-    QString path = QFileDialog::getSaveFileName(this, tr("Save report"), QDir(base).filePath(tr("checksums.tsv")),
+    QString path = QFileDialog::getSaveFileName(this, tr("Save report"), QDir(m_folder).filePath(tr("checksums.tsv")),
                                                 QStringList{txt, tsv, comma, semicolon}.join(QStringLiteral(";;")),
                                                 &filter);
     if (path.isEmpty())
         return;
-    const core::ReportFormat format = filter == txt     ? core::ReportFormat::Txt
-                                      : filter == comma ? core::ReportFormat::CsvComma
+    const core::ReportFormat chosen = filter == txt         ? core::ReportFormat::Txt
+                                      : filter == comma     ? core::ReportFormat::CsvComma
                                       : filter == semicolon ? core::ReportFormat::CsvSemicolon
                                                             : core::ReportFormat::Tsv;
+    const core::ReportFormat format = core::reportFormatFor(path, chosen);
     writeText(this, path, m_report.text(format));
 }
 
@@ -148,9 +151,8 @@ void ReportDialog::saveHashes()
     const QString algorithm = m_algorithm->currentText();
     if (algorithm.isEmpty() || m_report.rows.isEmpty())
         return;
-    const QString base = QFileInfo(m_report.rows.first().path).absolutePath();
     const QString path = QFileDialog::getSaveFileName(this, tr("Save hashes"),
-                                                      QDir(base).filePath(algorithm + QStringLiteral(".txt")));
+                                                      QDir(m_folder).filePath(algorithm + QStringLiteral(".txt")));
     if (path.isEmpty())
         return;
     writeText(this, path, m_report.hashList(algorithm, QFileInfo(path).absolutePath()));

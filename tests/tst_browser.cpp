@@ -754,7 +754,9 @@ private slots:
         });
         action("copyPaths")->trigger();
         QTRY_VERIFY(!shown.isEmpty());
-        QCOMPARE(shown.split(QLatin1Char('\n')).mid(1), (QStringList{QString(), QStringLiteral("b.txt")}));
+        QCOMPARE(shown.split(QLatin1Char('\n')),
+                 (QStringList{m_window->findChild<QLineEdit *>(QStringLiteral("addressBar"))->text(), QString(),
+                              QStringLiteral("b.txt")}));
     }
 
     void renameAndNewFolder()

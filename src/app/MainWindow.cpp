@@ -1572,10 +1572,18 @@ void MainWindow::checksumFiles()
     // task's window.
     if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
         dialog->setCloseWhenSucceeded(true);
-    connect(runner, &launcher::TaskRunner::finished, this, [this, title](const launcher::TaskResult &result) {
-        if (!result.succeeded())
+    const QString folder = QFileInfo(items.first()).absolutePath();
+    connect(runner, &launcher::TaskRunner::finished, this, [this, title, folder](const launcher::TaskResult &result) {
+        // Exit code 1: done, but some files could not be read; the others'
+        // checksums are still worth the report, those failures in its
+        // notes. The task's window stays for anything else.
+        const bool partly = result.started && !result.crashed && !result.stopped && result.exitCode == 1;
+        if (!result.succeeded() && !partly)
             return;
-        auto *report = new ReportDialog(title, core::parseChecksumOutput(result.output), this);
+        const core::ChecksumReport parsed = core::parseChecksumOutput(result.output);
+        if (parsed.rows.isEmpty())
+            return;
+        auto *report = new ReportDialog(title, parsed, folder, this);
         report->setAttribute(Qt::WA_DeleteOnClose);
         report->open();
     });

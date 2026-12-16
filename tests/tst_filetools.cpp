@@ -269,6 +269,32 @@ private slots:
         QVERIFY(!visibleTaskDialog());
     }
 
+    // A file that cannot be read: the others' checksums still in the
+    // report, the failure among its notes.
+    void checksumsWithAnUnreadableFile()
+    {
+        writeFile(path("part/ok.txt"), "123456789");
+        writeFile(path("part/locked.txt"), "secret");
+        QVERIFY(QFile::setPermissions(path("part/locked.txt"), QFileDevice::Permissions()));
+        if (QFile(path("part/locked.txt")).open(QIODevice::ReadOnly))
+            QSKIP("Running with rights that read any file");
+        select({QStringLiteral("part")});
+        QStringList rows;
+        QString notes;
+        testsupport::whenShown<app::ReportDialog>(m_watchers.get(), [&](app::ReportDialog *report) {
+            auto *table = report->findChild<QTableWidget *>(QStringLiteral("table"));
+            for (int r = 0; r < table->rowCount(); ++r)
+                rows << table->item(r, 0)->text();
+            notes = report->findChild<QLabel *>(QStringLiteral("notes"))->text();
+            report->reject();
+        });
+        action("checksums")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!rows.isEmpty(), 30000);
+        QCOMPARE(rows, QStringList{path("part/ok.txt")});
+        QVERIFY2(notes.contains(QStringLiteral("locked.txt")), qPrintable(notes));
+        QVERIFY(QFile::setPermissions(path("part/locked.txt"), QFile::ReadOwner | QFile::WriteOwner));
+    }
+
     void compareNeedsTwoFiles()
     {
         QAction *compare = action("compareFiles");

@@ -69,22 +69,38 @@ QString ChecksumReport::hashList(const QString &algorithm, const QString &folder
     const QDir base(folder);
     for (const ChecksumRow &row : rows) {
         const QString hash = row.hashes.value(algorithm);
-        if (!hash.isEmpty())
-            list += hash + QStringLiteral("  ") + base.relativeFilePath(row.path) + QLatin1Char('\n');
+        if (hash.isEmpty())
+            continue;
+        // CRCs with the size, as save_hashfn (and pea's CRC32SAVE) write
+        // them; the others as sha256sum and the like.
+        if (algorithm.startsWith(QLatin1String("CRC")))
+            list += hash + QLatin1Char(' ') + QString::number(row.size) + QLatin1Char(' ');
+        else
+            list += hash + QStringLiteral("  ");
+        list += base.relativeFilePath(row.path) + QLatin1Char('\n');
     }
     return list;
 }
 
+ReportFormat reportFormatFor(const QString &path, ReportFormat chosen)
+{
+    const QString name = path.section(QLatin1Char('/'), -1).toLower();
+    if (name.endsWith(QLatin1String(".txt")))
+        return ReportFormat::Txt;
+    if (name.endsWith(QLatin1String(".tsv")))
+        return ReportFormat::Tsv;
+    if (name.endsWith(QLatin1String(".csv")))
+        return chosen == ReportFormat::CsvSemicolon ? ReportFormat::CsvSemicolon : ReportFormat::CsvComma;
+    return chosen;
+}
+
 ChecksumReport parseChecksumOutput(const QString &output)
 {
-    // Progress ("0%100%") is printed before a file's line.
-    static const QRegularExpression progress(QStringLiteral("^(\\d{1,3}%)+"));
     static const QRegularExpression file(QStringLiteral("^(.+) \\((\\d+) bytes\\)$"));
     static const QRegularExpression hash(QStringLiteral("^  ([A-Za-z0-9_]+): (\\S+)$"));
     ChecksumReport report;
     const QStringList lines = output.split(QLatin1Char('\n'));
     for (QString line : lines) {
-        line.remove(progress);
         if (line.endsWith(QLatin1Char('\r')))
             line.chop(1);
         if (const QRegularExpressionMatch m = hash.match(line); m.hasMatch() && !report.rows.isEmpty()) {

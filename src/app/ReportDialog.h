@@ -36,13 +36,16 @@ class ReportDialog : public QDialog
     Q_OBJECT
 
 public:
-    ReportDialog(const QString &title, const core::ChecksumReport &report, QWidget *parent = nullptr);
+    // folder: where the check ran, where saving starts.
+    ReportDialog(const QString &title, const core::ChecksumReport &report, const QString &folder,
+                 QWidget *parent = nullptr);
 
 private:
     void saveReport();
     void saveHashes();
 
     core::ChecksumReport m_report;
+    QString m_folder;
     QTableWidget *m_table = nullptr;
     QComboBox *m_algorithm = nullptr;
 };

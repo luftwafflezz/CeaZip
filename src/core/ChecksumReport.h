@@ -53,4 +53,8 @@ struct ChecksumReport
 
 ChecksumReport parseChecksumOutput(const QString &output);
 
+// The format to save a report named path in: its extension's (.txt, .tsv,
+// .csv), else chosen's; a .csv keeps a chosen csv separator.
+ReportFormat reportFormatFor(const QString &path, ReportFormat chosen);
+
 } // namespace ceazip::core
