@@ -179,10 +179,18 @@ maps LCL controls to Qt widgets as a starting point.
    without PeaZip's "sort by selection". Web search: done. Input
    (`unitinput`): renaming and new folders on the disk done; its search
    and "move to" uses are not translated. Image tools (rotate, resize and
-   convert, crop): done; the image viewer is not translated yet.)
-8. **Themes, layout options, settings screen.**
+   convert, crop) and the image viewer: done; the viewer's rename and
+   secure delete are not. Copy paths (`unitpaths`), keyfiles and random
+   passwords (`unitkf`), and the checksum report (`unitreport`; its text
+   and hex preview uses are not translated): done.)
+8. **Themes, layout options, settings screen.** (Themes: light and dark
+   palettes instead of PeaZip's colour and icon themes. Layout: the bars
+   and the side panel shown or hidden, the window's size kept. Settings
+   screen: not yet.)
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
-   AppImage. (Windows shell extension and installer, macOS bundle and
+   AppImage. (Done: the .desktop entry, AppStream metainfo, a MIME type
+   for PEA, CeaZip's own icon, and an Arch `packaging/arch/PKGBUILD`.
+   Flatpak and AppImage: not yet.) (Windows shell extension and installer, macOS bundle and
    services: deferred, see "Platform scope".)
 
 ## Do not translate, or check first

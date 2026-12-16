@@ -3,6 +3,7 @@
 // CeaZip: application entry point
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "AppIcon.h"
 #include "MainWindow.h"
 #include "PeaZipTranslator.h"
 #include "Startup.h"
@@ -25,6 +26,9 @@ int main(int argc, char *argv[])
     QApplication::setApplicationName(ceazip::core::applicationName());
     QApplication::setOrganizationName(ceazip::core::organizationName());
     QApplication::setApplicationVersion(ceazip::core::versionString());
+    // Wayland compositors find the icon and the entry by this name.
+    QGuiApplication::setDesktopFileName(ceazip::core::applicationId());
+    QApplication::setWindowIcon(ceazip::app::applicationIcon());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(ceazip::core::peazipCredit());
@@ -65,7 +69,10 @@ int main(int argc, char *argv[])
             QCoreApplication::translate("main", "Settings imported from PeaZip."));
     }
     QObject::connect(&window, &ceazip::app::MainWindow::restartRequested, &window,
-                     [&window](const QStringList &arguments) {
+                     [&window, &settings](const QStringList &arguments) {
+                         // Saved before the new CeaZip reads it.
+                         settings.setWindowGeometry(window.saveGeometry());
+                         settings.sync();
                          // "--": a place whose name starts with "-" is no option.
                          QStringList all{QStringLiteral("--")};
                          all << arguments;

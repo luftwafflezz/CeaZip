@@ -35,6 +35,25 @@ ctest --test-dir build --output-on-failure
 
 The program is `build/src/app/ceazip`.
 
+Installing (`sudo cmake --install build`, to `/usr/local` unless
+`-DCMAKE_INSTALL_PREFIX` says otherwise) puts in the programs, PeaZip's
+language files, a menu entry, the icon, a software centre description,
+and a file type for PEA archives. Under `/usr/local`, run
+`update-mime-database /usr/local/share/mime` and
+`gtk-update-icon-cache /usr/local/share/icons/hicolor` afterwards so the
+desktop sees them (packages do this through their hooks).
+
+### Arch Linux
+
+[`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) builds the
+`ceazip-git` package from this repository, runs the tests, and installs
+it:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
 Build options:
 
 | Option | Default | Effect |
@@ -107,6 +126,15 @@ browses folders and archives in one list:
   in base64) goes before the password, so such archives open in PeaZip
   with the same password and keyfile; PEA archives take the keyfile
   itself (with a keyfile only, the password is `default`, as in PeaZip).
+- **Keyfiles and passwords** (*Tools > Keyfiles and passwords...*), as
+  PeaZip's: suggests a random password (4 to 64 characters; letters and
+  digits only, or all printable characters but the space and quotes),
+  creates a keyfile of 256 random bytes (readable by its owner only), and
+  gives any file's hash to use as a password. The random numbers come
+  from the kernel, not from mouse moves as in PeaZip.
+- **Copy paths** (*Edit > Copy paths...*, Ctrl+Shift+C): the selected
+  items' paths, one per line (folders end in `/`), to copy; inside an
+  archive, the archive's place first.
 - **Password manager** (menu *Tools*). A list of passwords, each with what
   it is for, kept encrypted with a master password and/or keyfile in
   PeaZip's own format (AES-256 in EAX mode), as `pm` beside CeaZip's
@@ -174,6 +202,17 @@ browses folders and archives in one list:
   (`name - 1.png`); converting always writes a new file, never over
   another. JPEG orientation tags are applied (they are not written
   back), and other metadata is not kept.
+- **Image viewer** (*Tools > Images > View...*): the folder's images, in
+  the list's order, from the current one. Right and Left (or Page Down
+  and Page Up, Space and Backspace, the wheel) move between them, Home
+  and End go to the first and last; + and − zoom by steps, 1 to 5 to
+  100%–500%, 0 fits; Enter or F11 goes full screen; Delete moves the
+  image to the trash, after asking. More in its right-click menu.
+- **Appearance.** *Options > Theme* follows the desktop's colours, or
+  uses CeaZip's own light or dark ones whatever the desktop's (drawn with
+  Qt's Fusion style). The menu *View* shows or hides the toolbar, the
+  address bar, the side panel (F9) and the status bar. The window opens
+  again where and as large as it was closed.
 - **Comments.** The comment of a `.zip` or `.zipx` archive is marked in
   the status bar (its text as the tip) and edited with *Archive >
   Comment...*: loaded from or saved to a text file, and written into the
@@ -193,7 +232,10 @@ browses folders and archives in one list:
   the volumes or the joined file take a free name (`name - 1.ext`).
   *Checksums and hashes* shows PeaZip's common algorithms (CRC32, CRC64,
   MD5, RIPEMD-160, SHA-1, BLAKE2s, SHA-256, SHA3-256) of the selected
-  files and of the files in the selected folders, and *Compare files*
+  files and of the files in the selected folders in a table, as PeaZip's
+  report: *Copy* puts it on the clipboard tab-separated, *Save report*
+  writes it as txt, tsv or csv, and *Save hashes* writes one algorithm's
+  hashes as a list `sha256sum -c` and the like check. And *Compare files*
   compares two files byte by byte (`ceazip-pea CHECK` and `COMPARE`;
   `CHECK` takes all 17 of pea's algorithms, and its `CRC32SAVE`,
   `MD5SAVE`, `SHA1SAVE`, `SHA256SAVE` and `BLAKE2BSAVE` write the same

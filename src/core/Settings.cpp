@@ -30,6 +30,12 @@ const QString kBrowsePackages = QStringLiteral("browse/packages");
 const QString kArchiveView = QStringLiteral("browse/archiveView");
 const QString kBrowse = QStringLiteral("browse");
 const QString kFlat = QStringLiteral("flat");
+const QString kTheme = QStringLiteral("appearance/theme");
+const QString kShowToolBar = QStringLiteral("appearance/toolBar");
+const QString kShowNavigationBar = QStringLiteral("appearance/navigationBar");
+const QString kShowSidePanel = QStringLiteral("appearance/sidePanel");
+const QString kShowStatusBar = QStringLiteral("appearance/statusBar");
+const QString kWindowGeometry = QStringLiteral("window/geometry");
 const QString kBookmarks = QStringLiteral("bookmarks");
 const QString kRecentArchives = QStringLiteral("history/archives");
 const QString kRecentFolders = QStringLiteral("history/folders");
@@ -215,6 +221,51 @@ ArchiveView Settings::archiveView() const
 void Settings::setArchiveView(ArchiveView view)
 {
     m_settings->setValue(kArchiveView, view == ArchiveView::Flat ? kFlat : kBrowse);
+}
+
+Theme Settings::theme() const
+{
+    const QString theme = m_settings->value(kTheme).toString();
+    if (theme == QStringLiteral("light"))
+        return Theme::Light;
+    if (theme == QStringLiteral("dark"))
+        return Theme::Dark;
+    return Theme::System;
+}
+
+void Settings::setTheme(Theme theme)
+{
+    m_settings->setValue(kTheme, theme == Theme::Light  ? QStringLiteral("light")
+                                 : theme == Theme::Dark ? QStringLiteral("dark")
+                                                        : QStringLiteral("system"));
+}
+
+Layout Settings::layout() const
+{
+    Layout layout;
+    layout.toolBar = m_settings->value(kShowToolBar, true).toBool();
+    layout.navigationBar = m_settings->value(kShowNavigationBar, true).toBool();
+    layout.sidePanel = m_settings->value(kShowSidePanel, true).toBool();
+    layout.statusBar = m_settings->value(kShowStatusBar, true).toBool();
+    return layout;
+}
+
+void Settings::setLayout(const Layout &layout)
+{
+    m_settings->setValue(kShowToolBar, layout.toolBar);
+    m_settings->setValue(kShowNavigationBar, layout.navigationBar);
+    m_settings->setValue(kShowSidePanel, layout.sidePanel);
+    m_settings->setValue(kShowStatusBar, layout.statusBar);
+}
+
+QByteArray Settings::windowGeometry() const
+{
+    return m_settings->value(kWindowGeometry).toByteArray();
+}
+
+void Settings::setWindowGeometry(const QByteArray &geometry)
+{
+    m_settings->setValue(kWindowGeometry, geometry);
 }
 
 int Settings::importVersion() const

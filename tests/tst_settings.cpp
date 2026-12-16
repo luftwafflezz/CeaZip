@@ -207,6 +207,28 @@ private slots:
         QVERIFY(!settings.saveHistory());
     }
 
+    // Theme, which bars show, and the window's place: the defaults, and
+    // kept.
+    void appearance()
+    {
+        {
+            Settings settings(m_path);
+            QCOMPARE(settings.theme(), Theme::System);
+            const Layout shown = settings.layout();
+            QVERIFY(shown.toolBar && shown.navigationBar && shown.sidePanel && shown.statusBar);
+            QVERIFY(settings.windowGeometry().isEmpty());
+            settings.setTheme(Theme::Dark);
+            settings.setLayout(Layout{false, true, false, true});
+            settings.setWindowGeometry(QByteArrayLiteral("geometry"));
+            settings.sync();
+        }
+        Settings settings(m_path);
+        QCOMPARE(settings.theme(), Theme::Dark);
+        const Layout layout = settings.layout();
+        QVERIFY(!layout.toolBar && layout.navigationBar && !layout.sidePanel && layout.statusBar);
+        QCOMPARE(settings.windowGeometry(), QByteArrayLiteral("geometry"));
+    }
+
     void importsHistory()
     {
         Settings settings(m_path);

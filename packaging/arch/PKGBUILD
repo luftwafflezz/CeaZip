@@ -1,0 +1,55 @@
+# Maintainer: CeaZip contributors <https://github.com/luftwafflezz/CeaZip>
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
+pkgname=ceazip-git
+_pkgname=ceazip
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='File and archive manager: a C++/Qt 6 rewrite of PeaZip'
+arch=('x86_64' 'aarch64')
+url='https://github.com/luftwafflezz/CeaZip'
+# CeaZip: LGPL-3.0-or-later. The PEA key derivation it translated: Zlib.
+license=('LGPL-3.0-or-later' 'Zlib')
+# 7zip: run, not linked.
+depends=('qt6-base' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
+makedepends=('git' 'cmake' 'ninja')
+checkdepends=('desktop-file-utils' 'appstream')
+optdepends=('zstd: Zstandard files'
+            'brotli: Brotli files'
+            'unace: ACE archives'
+            'upx: UPX-packed programs'
+            'zpaq: ZPAQ archives (AUR)'
+            'qt6-imageformats: the image tools on TIFF images')
+provides=("$_pkgname=$pkgver")
+conflicts=("$_pkgname")
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  local version
+  version=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9.]\+\)[[:space:]]*$/\1/p' CMakeLists.txt | head -n1)
+  [[ $version ]] || return 1
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cmake -S "$_pkgname" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_DOCDIR=share/doc/$_pkgname \
+    -Wno-dev
+  cmake --build build
+}
+
+check() {
+  # Window tests run without a display; those needing 7-Zip find it on PATH.
+  QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure -j"$(nproc)" --timeout 400
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$_pkgname"/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  install -Dm644 "$_pkgname"/NOTICE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  cp -r "$_pkgname"/LICENSES "$pkgdir"/usr/share/licenses/$pkgname/
+}

@@ -25,6 +25,18 @@ struct PeaZipConfData;
 // as their defaults.
 enum class ArchiveView { Browse, Flat };
 
+// The colours: the desktop's, or light or dark whatever the desktop's.
+enum class Theme { System, Light, Dark };
+
+// Which parts of the window show.
+struct Layout
+{
+    bool toolBar = true;
+    bool navigationBar = true;
+    bool sidePanel = true;
+    bool statusBar = true;
+};
+
 class Settings
 {
 public:
@@ -59,6 +71,15 @@ public:
     // How the inside of an archive is shown: one folder at a time, or every
     // item with its full path. Browse by default.
     ArchiveView archiveView() const;
+
+    // Appearance: the theme, the parts of the window shown, and the
+    // window's place and size (QWidget::saveGeometry; empty at first).
+    Theme theme() const;
+    void setTheme(Theme theme);
+    Layout layout() const;
+    void setLayout(const Layout &layout);
+    QByteArray windowGeometry() const;
+    void setWindowGeometry(const QByteArray &geometry);
     void setArchiveView(ArchiveView view);
 
     // Bookmarks, in order. hasBookmarks() tells whether a list was ever
