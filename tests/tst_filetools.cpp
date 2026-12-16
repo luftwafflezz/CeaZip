@@ -5,6 +5,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "app/MainWindow.h"
+#include "app/ReportDialog.h"
 #include "app/SecureDeleteDialog.h"
 #include "app/SplitFileDialog.h"
 #include "app/TaskDialog.h"
@@ -13,6 +14,11 @@
 #include "core/Settings.h"
 
 #include <QAction>
+#include <QTableWidget>
+#include <QLineEdit>
+#include <QGuiApplication>
+#include <QFileDialog>
+#include <QClipboard>
 #include <QApplication>
 #include <QComboBox>
 #include <QCryptographicHash>
@@ -217,17 +223,50 @@ private slots:
         QVERIFY(checksums->isEnabled());
     }
 
+    // PeaZip's report: the checksums in a table, to copy or save, and a
+    // hash list as sha256sum reads it.
     void checksumsOfFilesAndFolders()
     {
         writeFile(path("folder/inner.txt"), "123456789");
         select({QStringLiteral("data.bin"), QStringLiteral("folder")});
-        const QString text = runAction("checksums");
-        QVERIFY2(text.contains(QStringLiteral("successfully")), qPrintable(text));
         const QString sha = QString::fromLatin1(
             QCryptographicHash::hash(noise(2500), QCryptographicHash::Sha256).toHex());
-        QVERIFY2(text.contains(QStringLiteral("SHA256: ") + sha), qPrintable(text));
-        QVERIFY(text.contains(QStringLiteral("CRC32: cbf43926"))); // inner.txt
-        QVERIFY(text.contains(QStringLiteral("Files: 2")));
+        const QString list = path("SHA256.txt");
+        QStringList rows;
+        QString notes;
+        QString copied;
+        testsupport::whenShown<QFileDialog>(m_watchers.get(), [&list](QFileDialog *files) {
+            files->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"))->setText(list);
+            static_cast<QDialog *>(files)->accept();
+        });
+        testsupport::whenShown<app::ReportDialog>(m_watchers.get(), [&](app::ReportDialog *report) {
+            auto *table = report->findChild<QTableWidget *>(QStringLiteral("table"));
+            int shaColumn = -1;
+            for (int c = 0; c < table->columnCount(); ++c) {
+                if (table->horizontalHeaderItem(c)->text() == QStringLiteral("SHA256"))
+                    shaColumn = c;
+            }
+            for (int r = 0; r < table->rowCount(); ++r)
+                rows << table->item(r, 0)->text() + QLatin1Char('=') + table->item(r, shaColumn)->text();
+            notes = report->findChild<QLabel *>(QStringLiteral("notes"))->text();
+            report->findChild<QPushButton *>(QStringLiteral("copy"))->click();
+            copied = QGuiApplication::clipboard()->text();
+            auto *algorithm = report->findChild<QComboBox *>(QStringLiteral("hashAlgorithm"));
+            algorithm->setCurrentIndex(algorithm->findText(QStringLiteral("SHA256")));
+            report->findChild<QPushButton *>(QStringLiteral("saveHashes"))->click();
+            report->reject();
+        });
+        action("checksums")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!rows.isEmpty(), 30000);
+        QCOMPARE(rows.size(), 2);
+        QVERIFY2(rows.contains(path("data.bin") + QLatin1Char('=') + sha), qPrintable(rows.join(QLatin1Char('\n'))));
+        QVERIFY(notes.contains(QStringLiteral("Files: 2")));
+        QVERIFY(copied.startsWith(QStringLiteral("File\tSize\t")));
+        QVERIFY(copied.contains(sha));
+        QTRY_VERIFY(QFile::exists(list));
+        QVERIFY(testsupport::readFile(list).contains((sha + QStringLiteral("  data.bin\n")).toLatin1()));
+        // The task's own window closed, its work shown in the report.
+        QVERIFY(!visibleTaskDialog());
     }
 
     void compareNeedsTwoFiles()

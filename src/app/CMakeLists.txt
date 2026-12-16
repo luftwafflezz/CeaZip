@@ -26,6 +26,8 @@ add_library(ceazip_app STATIC
     ImageTools.cpp
     KeyToolsDialog.h
     KeyToolsDialog.cpp
+    ReportDialog.h
+    ReportDialog.cpp
     PathsDialog.h
     PathsDialog.cpp
     CommentDialog.h

@@ -11,6 +11,7 @@
 #include "CommentDialog.h"
 #include "KeyToolsDialog.h"
 #include "PathsDialog.h"
+#include "ReportDialog.h"
 #include "FiltersDialog.h"
 #include "PasswordDialog.h"
 #include "PasswordManagerDialog.h"
@@ -1543,8 +1544,21 @@ void MainWindow::checksumFiles()
         return;
     const QString title = items.size() == 1 ? tr("Checksums of %1").arg(QFileInfo(items.first()).fileName())
                                             : tr("Checksums of %n item(s)", nullptr, int(items.size()));
-    runTask(title, core::peaCheckArguments(items), QFileInfo(items.first()).absolutePath(), QByteArray(), program,
-            true);
+    launcher::TaskRunner *runner = runTask(title, core::peaCheckArguments(items),
+                                           QFileInfo(items.first()).absolutePath(), QByteArray(), program, true);
+    if (!runner)
+        return;
+    // Done, PeaZip's report shows the checksums; a failure stays in the
+    // task's window.
+    if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
+        dialog->setCloseWhenSucceeded(true);
+    connect(runner, &launcher::TaskRunner::finished, this, [this, title](const launcher::TaskResult &result) {
+        if (!result.succeeded())
+            return;
+        auto *report = new ReportDialog(title, core::parseChecksumOutput(result.output), this);
+        report->setAttribute(Qt::WA_DeleteOnClose);
+        report->open();
+    });
 }
 
 void MainWindow::openPasswordManager()
