@@ -1,5 +1,5 @@
 ﻿=== PeaZip language file ===
-English
+Portuguese (Brazil) - Português (Brasil)
 11.5
 Translated by: Giorgio Tani
 Last rev. by: Giorgio Tani

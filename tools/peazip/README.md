@@ -38,12 +38,16 @@ How it reads the Pascal:
 ## Translations
 
 `import_translations.py` copies PeaZip's language files
-(`res/share/lang/*.txt`) into `lang/`, unchanged, and writes
-`lang/CREDITS.md` from each file's header:
+(`res/share/lang/*.txt`) into `lang/` and writes `lang/CREDITS.md` from
+each file's header. The files are copied unchanged, except for the header
+lines in its `CORRECTIONS` table (`pt-br.txt` names itself "English" in
+PeaZip), which it corrects and lists, with the date, under "Changed by
+CeaZip" in `lang/CREDITS.md`. If PeaZip changes such a line, the script
+stops; update the table.
 
 ```sh
 python3 -I tools/peazip/import_translations.py /path/to/PeaZip --revision <short commit>
 ```
 
 `tst_languagefile` checks that every shipped file parses and keeps its
-translator credit.
+translator credit, and that `lang/CREDITS.md` names each file's language.

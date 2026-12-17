@@ -1344,6 +1344,110 @@ private slots:
         QVERIFY(!askedAgain);
     }
 
+    // Review finding: Up at the root of an archive opened from another went
+    // to the temporary folder it was extracted to; it goes back to the
+    // archive it came from, as in PeaZip.
+    void upFromNestedArchiveGoesBack()
+    {
+        const QString inner = m_tmp.filePath(QStringLiteral("inner.zip"));
+        sevenZip({QStringLiteral("a"), inner, m_tmp.filePath(QStringLiteral("src/b.txt"))});
+        const QString outer = home("outer.7z");
+        sevenZip({QStringLiteral("a"), outer, inner, m_tmp.filePath(QStringLiteral("src/dir"))});
+        m_window->openArchive(outer);
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        activate(QStringLiteral("inner.zip"));
+        QTRY_VERIFY(m_window->location().isInArchive() && m_window->location().archive.endsWith(QStringLiteral("/inner.zip"))
+                    && m_window->location().archive != inner);
+        QTRY_VERIFY(!visibleTaskDialog());
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        QCOMPARE(m_view->currentIndex().data().toString(), QStringLiteral("inner.zip"));
+    }
+
+    // Up from it is a visit: Back returns to the inner archive, whose Up
+    // still goes back to the outer one, and Forward to the outer one.
+    void upFromNestedArchiveThenBackAndForward()
+    {
+        const QString inner = m_tmp.filePath(QStringLiteral("inner.zip"));
+        sevenZip({QStringLiteral("a"), inner, m_tmp.filePath(QStringLiteral("src/b.txt"))});
+        const QString outer = home("outer.7z");
+        sevenZip({QStringLiteral("a"), outer, inner});
+        m_window->openArchive(outer);
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        activate(QStringLiteral("inner.zip"));
+        QTRY_VERIFY(m_window->location().isInArchive() && m_window->location().archive.endsWith(QStringLiteral("/inner.zip")));
+        QTRY_VERIFY(!visibleTaskDialog());
+        const core::Location opened = m_window->location();
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), opened);
+        m_window->goForward();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        m_window->goBack();
+        QTRY_COMPARE(m_window->location(), opened);
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+    }
+
+    // Review finding: where an archive came from was kept under the path
+    // it was extracted to, but looked up by its cleaned path: a zpaq entry
+    // stored as "sub/./inner.zip" lost the way back.
+    void upFromNestedArchiveWithUncleanPath()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zpaq"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        const QString dir = m_tmp.filePath(QStringLiteral("unclean"));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/sub")));
+        sevenZip({QStringLiteral("a"), dir + QStringLiteral("/sub/inner.zip"),
+                  m_tmp.filePath(QStringLiteral("src/b.txt"))});
+        const QString outer = home("unclean.zpaq");
+        QProcess zpaq;
+        zpaq.setWorkingDirectory(dir);
+        zpaq.start(program, {QStringLiteral("a"), outer, QStringLiteral("sub/./inner.zip")});
+        QVERIFY(zpaq.waitForFinished(60000));
+        QCOMPARE(zpaq.exitCode(), 0);
+        m_window->openArchive(outer);
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        flatAction()->setChecked(true);
+        activate(QStringLiteral("sub/./inner.zip"));
+        QTRY_VERIFY(m_window->location().isInArchive() && m_window->location().archive.endsWith(QStringLiteral("/inner.zip")));
+        QTRY_VERIFY(!visibleTaskDialog());
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+    }
+
+    // Review finding: Copy all made no-break spaces in names plain ones,
+    // naming files that are not there.
+    void copyPathsKeepsNoBreakSpaces()
+    {
+        const QString line = QStringLiteral("/tmp/a\u00a0b.txt");
+        app::PathsDialog dialog({line});
+        dialog.findChild<QPushButton *>(QStringLiteral("copy"))->click();
+        QCOMPARE(QGuiApplication::clipboard()->text(), line);
+    }
+
+    // Review finding: Ctrl+C and the text box's Copy (its context menu)
+    // still made them plain.
+    void copySelectedPathsKeepsNoBreakSpaces()
+    {
+        const QStringList lines{QStringLiteral("/tmp/a\u00a0b.txt"), QStringLiteral("/tmp/c\u00a0d.txt")};
+        app::PathsDialog dialog(lines);
+        auto *text = dialog.findChild<QPlainTextEdit *>(QStringLiteral("paths"));
+        QVERIFY(text);
+        text->selectAll();
+        QGuiApplication::clipboard()->clear();
+        QTest::keySequence(text, QKeySequence::Copy);
+        QCOMPARE(QGuiApplication::clipboard()->text(), lines.join(QLatin1Char('\n')));
+        QGuiApplication::clipboard()->clear();
+        text->copy();
+        QCOMPARE(QGuiApplication::clipboard()->text(), lines.join(QLatin1Char('\n')));
+    }
+
     void restartWarnsAboutOpenedFiles()
     {
         // Their folder goes with this window: an editor showing one would

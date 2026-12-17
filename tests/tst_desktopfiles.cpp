@@ -101,14 +101,17 @@ private slots:
         // Known only to newer shared-mime-info than some systems have
         // (Ubuntu 24.04's 2.4); any other unknown name is a mistake.
         const QStringList newer = {QStringLiteral("application/x-brotli"), QStringLiteral("application/vnd.efi.iso"),
-                                   QStringLiteral("application/x-zpaq"), QStringLiteral("application/vnd.squashfs"),
-                                   QStringLiteral("application/x-lz4-compressed-tar")};
+                                   QStringLiteral("application/x-zpaq"), QStringLiteral("application/vnd.squashfs")};
         for (const QString &type : types)
             QVERIFY2(all.contains(type) || newer.contains(type), qPrintable(type));
         // The formats CeaZip opens that were missing.
         for (const char *type : {"application/x-ms-wim", "application/x-zpaq", "application/vnd.squashfs",
-                                 "application/x-lz4", "application/x-brotli"})
+                                 "application/x-brotli"})
             QVERIFY2(types.contains(QLatin1String(type)), type);
+        // Review finding: 7-Zip reads neither lz4 nor lzip, and CeaZip has
+        // nothing else for them.
+        for (const QString &type : types)
+            QVERIFY2(!type.contains(QStringLiteral("lz4")) && !type.contains(QStringLiteral("lzip")), qPrintable(type));
     }
 
     // The metainfo's release is CMake's version.
