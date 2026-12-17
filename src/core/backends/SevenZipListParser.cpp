@@ -140,9 +140,32 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
         lines.append(line);
     }
 
+    const qsizetype headerStart = lines.indexOf(kHeaderStart);
+    // Not in PeaZip: an archive comment of more than one line is printed
+    // as it is, between "{" and "}", in the header, where it could pass
+    // for items, errors or an encryption method. Items' comments are
+    // printed on one line, so the last "}" closes it; its lines are
+    // dropped.
+    if (headerStart >= 0) {
+        for (qsizetype i = headerStart + 1; i + 1 < lines.size(); ++i) {
+            if (lines.at(i) == kItemsStart)
+                break;
+            if (lines.at(i) == QLatin1StringView("Comment = ") && lines.at(i + 1) == QLatin1StringView("{")) {
+                // The last "}" just before a "----------": the header's end.
+                qsizetype end = -1;
+                for (qsizetype k = i + 2; k + 2 < lines.size(); ++k) {
+                    if (lines.at(k) == QLatin1StringView("}") && lines.at(k + 1).isEmpty()
+                        && lines.at(k + 2) == kItemsStart)
+                        end = k;
+                }
+                for (qsizetype k = i + 1; k <= end; ++k)
+                    lines[k] = QStringView();
+                break;
+            }
+        }
+    }
     // find_7z_titles(): the item list starts after the "----------" line.
     const qsizetype itemsStart = lines.indexOf(kItemsStart);
-    const qsizetype headerStart = lines.indexOf(kHeaderStart);
     if (headerStart >= 0)
         parseHeader(lines, headerStart + 1, itemsStart >= 0 ? itemsStart : lines.size(), listing);
     if (itemsStart < 0) {
@@ -226,8 +249,8 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
         } else if (key == QLatin1StringView("Attributes")) {
             entry.attributes = value.toString();
             // The Windows attribute letters come first; 'D' marks a
-            // directory.
-            if (entry.attributes.contains(QLatin1Char('D')))
+            // directory. Bits without a letter follow in hex ("A D0000000").
+            if (entry.attributes.section(QLatin1Char(' '), 0, 0).contains(QLatin1Char('D')))
                 entry.isFolder = true;
         } else if (key == QLatin1StringView("Size")) {
             entry.size = parseSize(value);

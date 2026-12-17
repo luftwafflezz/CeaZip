@@ -30,6 +30,7 @@ SecureDeleteDialog::SecureDeleteDialog(const QStringList &paths, QWidget *parent
     warning->setWordWrap(true);
 
     auto *items = new QLabel(paths.join(QLatin1Char('\n')), this);
+    items->setTextFormat(Qt::PlainText);
     items->setObjectName(QStringLiteral("items"));
     items->setTextInteractionFlags(Qt::TextSelectableByMouse);
     items->setTextFormat(Qt::PlainText);

@@ -31,7 +31,7 @@ namespace ceazip::core {
 // The zpaq program, found on PATH; empty when it is not installed.
 QString findZpaq();
 
-QStringList zpaqListArguments(const QString &archive);
+QStringList zpaqListArguments(const QString &archive, int until = 0);
 // until: the version listed (ArchiveListing::version), so a version added
 // since, unchecked, is not read; 0 for the latest.
 QStringList zpaqTestArguments(const QString &archive, int until);

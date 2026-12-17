@@ -66,6 +66,7 @@ SplitFileDialog::SplitFileDialog(const QString &file, qint64 fileSize, QWidget *
         m_check->addItem(QString::fromLatin1(name), QString::fromLatin1(name));
 
     m_count = new QLabel(this);
+    m_count->setTextFormat(Qt::PlainText); // It may show names.
     m_count->setObjectName(QStringLiteral("volumeCount"));
 
     auto *form = new QFormLayout;

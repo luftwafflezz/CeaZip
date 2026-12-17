@@ -6,6 +6,7 @@
 #include "launcher/ExitCodes.h"
 #include "launcher/TaskRunner.h"
 
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -149,6 +150,42 @@ private slots:
         waitForResult(finished);
         QVERIFY(runner.start(kShell, script(QStringLiteral("true"))));
         QVERIFY(waitForResult(finished).succeeded());
+    }
+
+    // 7-Zip's 1 (and zpaq's): done, with warnings; what was written stays.
+    void warningsComplete()
+    {
+        TaskRunner runner;
+        QSignalSpy finished(&runner, &TaskRunner::finished);
+        QVERIFY(runner.start(kShell, script(QStringLiteral("exit 1"))));
+        TaskResult result = waitForResult(finished);
+        QVERIFY(!result.succeeded());
+        QVERIFY(result.completed());
+        QVERIFY(runner.start(kShell, script(QStringLiteral("exit 2"))));
+        QVERIFY(!waitForResult(finished).completed());
+        runner.setSevenZipExitCodes(false);
+        QVERIFY(runner.start(kShell, script(QStringLiteral("exit 1"))));
+        QVERIFY(!waitForResult(finished).completed());
+    }
+
+    // Review finding: each Stop restarted the wait before killing, so a
+    // program deaf to SIGTERM ran on while Stop was pressed again.
+    void stopAgainStillKills()
+    {
+        TaskRunner runner;
+        QSignalSpy finished(&runner, &TaskRunner::finished);
+        QVERIFY(runner.start(kShell, script(QStringLiteral("trap '' TERM; while :; do sleep 0.1; done"))));
+        QTest::qWait(200);
+        QElapsedTimer clock;
+        clock.start();
+        runner.stop();
+        while (finished.isEmpty() && clock.elapsed() < 10000) {
+            QTest::qWait(1000);
+            runner.stop();
+        }
+        QVERIFY(!finished.isEmpty());
+        QVERIFY2(clock.elapsed() < 5000, qPrintable(QString::number(clock.elapsed())));
+        QVERIFY(waitForResult(finished).stopped);
     }
 
     void stop()

@@ -8,6 +8,7 @@
 // Changed: written for Qt as a dialog, with the options of 7-Zip only.
 
 #include "CreateArchiveDialog.h"
+#include "TextSafety.h"
 
 #include "core/CommandScript.h"
 #include "core/Settings.h"
@@ -106,7 +107,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     items->setObjectName(QStringLiteral("inputs"));
     for (const QString &input : inputs) {
         auto *item = new QListWidgetItem(QFileInfo(input).fileName(), items);
-        item->setToolTip(input);
+        item->setToolTip(plainTip(input));
     }
     items->setMaximumHeight(110);
 
@@ -123,6 +124,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_name = new QLineEdit(this);
     m_name->setObjectName(QStringLiteral("name"));
     m_extension = new QLabel(this);
+    m_extension->setTextFormat(Qt::PlainText); // It may show names.
     auto *nameRow = new QHBoxLayout;
     nameRow->addWidget(m_name);
     nameRow->addWidget(m_extension);
@@ -189,6 +191,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     splitRow->addWidget(m_volumeUnit);
 
     m_problem = new QLabel(this);
+    m_problem->setTextFormat(Qt::PlainText); // It may show names.
     m_problem->setObjectName(QStringLiteral("problem"));
     m_problem->setWordWrap(true);
 

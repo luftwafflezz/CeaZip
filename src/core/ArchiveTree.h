@@ -57,13 +57,14 @@ public:
     static QString normalized(const QString &path);
 
 private:
-    void ensureFolder(const QString &folder);
+    bool ensureFolder(const QString &folder);
 
     QList<ArchiveEntry> m_items;
     int m_listedCount = 0;
     QList<int> m_listedItems;
     QHash<QString, int> m_folders;             // Folder path -> its item.
     QHash<QString, QList<int>> m_children;      // Folder path -> its items.
+    qsizetype m_folderCharacters = 0;          // In the folders made.
 };
 
 } // namespace ceazip::core

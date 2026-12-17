@@ -76,8 +76,11 @@ private slots:
                                            && !item.startsWith(QStringLiteral("-mm="))),
                      qPrintable(item));
         }
-        // Links are stored as links, as PeaZip does (snl7z), for every type.
-        QVERIFY(s.contains(QStringLiteral("-snl")));
+        // Links are stored as links, as PeaZip does (snl7z); not in gzip,
+        // bzip2 or xz, which can hold none: they took the link's text for
+        // the file's (review finding).
+        const bool stream = type == ArchiveType::Gzip || type == ArchiveType::Bzip2 || type == ArchiveType::Xz;
+        QCOMPARE(s.contains(QStringLiteral("-snl")), !stream);
         QCOMPARE(s.contains(QStringLiteral("-mx5")), level);
         for (const QString &item : s)
             QVERIFY2(level || !item.startsWith(QStringLiteral("-mx")), qPrintable(item));

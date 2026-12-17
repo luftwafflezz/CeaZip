@@ -7,6 +7,7 @@
 #include "MainWindow.h"
 #include "PeaZipTranslator.h"
 #include "Startup.h"
+#include "TextSafety.h"
 
 #include "core/AppInfo.h"
 #include "core/LanguageFile.h"
@@ -29,6 +30,7 @@ int main(int argc, char *argv[])
     // Wayland compositors find the icon and the entry by this name.
     QGuiApplication::setDesktopFileName(ceazip::core::applicationId());
     QApplication::setWindowIcon(ceazip::app::applicationIcon());
+    ceazip::app::protectRichText();
 
     QCommandLineParser parser;
     parser.setApplicationDescription(ceazip::core::peazipCredit());

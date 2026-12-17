@@ -19,6 +19,13 @@
 
 #include "core/PathUtils.h"
 
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+
+#include <sys/stat.h>
+
 namespace ceazip::core {
 
 namespace {
@@ -72,6 +79,37 @@ bool isNumber(const QString &text)
 
 } // namespace
 
+QStringList specialFiles(const QStringList &inputs, int limit, bool followLinks)
+{
+    QStringList found;
+    auto special = [](const QString &path, bool follow = false) {
+        struct stat st{};
+        const QByteArray name = QFile::encodeName(path);
+        if ((follow ? ::stat(name.constData(), &st) : ::lstat(name.constData(), &st)) != 0)
+            return false;
+        return S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode);
+    };
+    for (const QString &input : inputs) {
+        if (found.size() >= limit)
+            break;
+        if (special(input, followLinks)) {
+            found << input;
+            continue;
+        }
+        const QFileInfo info(input);
+        if (info.isSymLink() || !info.isDir())
+            continue;
+        QDirIterator it(input, QDir::System | QDir::Hidden | QDir::NoDotAndDotDot | QDir::Files | QDir::Dirs,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext() && found.size() < limit) {
+            const QString path = it.next();
+            if (special(path))
+                found << path;
+        }
+    }
+    return found;
+}
+
 QString extractionFolderName(const QString &archivePath)
 {
     const QString name = archiveFileName(archivePath);
@@ -91,6 +129,8 @@ QString extractionFolderName(const QString &archivePath)
 
     if (stem == name)
         stem += QLatin1StringView("_extracted");
+    // 7-Zip puts the archive's name for a '*' in its output folder.
+    stem.replace(QLatin1Char('*'), QLatin1Char('_'));
     return stem;
 }
 

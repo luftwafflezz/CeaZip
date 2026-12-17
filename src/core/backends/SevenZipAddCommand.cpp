@@ -196,8 +196,11 @@ QStringList sevenZipAddArguments(const QString &archive, const QStringList &inpu
     if (options.volumeSize > 0)
         args << QStringLiteral("-v") + QString::number(options.volumeSize);
     // Links are stored as links, not followed (PeaZip's default, snl7z):
-    // a link to ".." or to a private folder must not pull it in.
-    args << QStringLiteral("-snl");
+    // a link to ".." or to a private folder must not pull it in. Not in
+    // gzip, bzip2 or xz, which hold one file and no link: they would hold
+    // the link's text instead of the file.
+    if (type != ArchiveType::Gzip && type != ArchiveType::Bzip2 && type != ArchiveType::Xz)
+        args << QStringLiteral("-snl");
     // Not in PeaZip: the inputs are real names, not patterns; with
     // exclusions, which -spd would turn off, inputs are checked for
     // wildcards instead (see hasWildcards()).

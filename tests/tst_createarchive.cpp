@@ -32,7 +32,10 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QMessageBox>
 #include <QTest>
+
+#include <sys/stat.h>
 #include <QTreeView>
 
 #include "WindowTestSupport.h"
@@ -260,6 +263,58 @@ private slots:
         QCOMPARE(stored, (QStringList{"docs/", "docs/a.txt", "docs/sub/", "docs/sub/b.txt",
                                       "link.txt"}));
         QTRY_COMPARE(currentName(), archive);
+    }
+
+    // Review finding: zpaq's warning (1: a file it could not read) was
+    // taken for a failure, and the archive of everything else removed.
+    void zpaqWarningsKeepTheArchive()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("zpaq")).isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        writeFile(path("docs/locked.txt"), "secret");
+        QVERIFY(QFile::setPermissions(path("docs/locked.txt"), QFileDevice::Permissions()));
+        if (QFile(path("docs/locked.txt")).open(QIODevice::ReadOnly))
+            QSKIP("Running with rights that read any file");
+        select({QStringLiteral("docs")});
+        bool shown = false;
+        testsupport::whenShown<app::CreateArchiveDialog>(m_watchers.get(), [&shown](app::CreateArchiveDialog *dialog) {
+            shown = true;
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zpaq"));
+            dialog->accept();
+        });
+        addAction()->trigger();
+        QTRY_VERIFY(shown);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QVERIFY(QFile::setPermissions(path("docs/locked.txt"), QFile::ReadOwner | QFile::WriteOwner));
+        QVERIFY(QFile::exists(path("docs.zpaq")));
+    }
+
+    // Review finding: 7-Zip waits forever on a pipe it adds to a zip or a
+    // tar (a single-file type on one given itself): said before, not hung.
+    void pipesAreRefused()
+    {
+        const QString pipe = path("docs/pipe");
+        QCOMPARE(::mkfifo(QFile::encodeName(pipe).constData(), 0600), 0);
+        select({QStringLiteral("docs")});
+        testsupport::whenShown<app::CreateArchiveDialog>(m_watchers.get(), [](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zip"));
+            dialog->accept();
+        });
+        QString shown;
+        testsupport::whenShown<QMessageBox>(m_watchers.get(), [&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        addAction()->trigger();
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(pipe), qPrintable(shown));
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!QFile::exists(path("docs.zip")));
+        QVERIFY(QFile::remove(pipe));
     }
 
     void packsExecutablesWithUpx()

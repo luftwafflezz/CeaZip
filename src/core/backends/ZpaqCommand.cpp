@@ -55,16 +55,16 @@ QString findZpaq()
     return QStandardPaths::findExecutable(QStringLiteral("zpaq"));
 }
 
-QStringList zpaqListArguments(const QString &archive)
-{
-    return {QStringLiteral("l"), archive};
-}
-
 QStringList until(int version)
 {
     if (version <= 0)
         return {};
     return {QStringLiteral("-until"), QString::number(version)};
+}
+
+QStringList zpaqListArguments(const QString &archive, int version)
+{
+    return QStringList{QStringLiteral("l"), archive} << until(version);
 }
 
 QStringList zpaqTestArguments(const QString &archive, int version)

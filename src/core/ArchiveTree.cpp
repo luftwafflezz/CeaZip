@@ -30,6 +30,14 @@ QString parentOf(const QString &key)
     return slash < 0 ? QString() : key.left(slash);
 }
 
+// Longer than a path Linux opens (PATH_MAX): shown whole at the top. Its
+// folders would cost memory growing with the square of its depth (each
+// keeps its whole path), for something no program could extract there.
+constexpr qsizetype kMaxTreePath = 4096;
+// And at most so many characters in all the folders' paths (each folder
+// keeps its whole path): past that, entries are shown whole at the top.
+constexpr qsizetype kMaxFolderCharacters = 16 * 1024 * 1024;
+
 } // namespace
 
 ArchiveTree::ArchiveTree(const ArchiveListing &listing)
@@ -52,25 +60,39 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         if (m_items.at(i).isFolder && m_folders.value(key) != i)
             continue; // A folder listed again.
         const QString parent = parentOf(key);
-        ensureFolder(parent);
+        if (key.size() > kMaxTreePath || !ensureFolder(parent)) {
+            m_items[i].name = key;
+            m_children[QString()].append(i);
+            continue;
+        }
         m_children[parent].append(i);
     }
 }
 
-void ArchiveTree::ensureFolder(const QString &folder)
+bool ArchiveTree::ensureFolder(const QString &folder)
 {
-    if (folder.isEmpty() || m_folders.contains(folder))
-        return;
-    ArchiveEntry entry;
-    entry.path = folder;
-    entry.name = folder.mid(folder.lastIndexOf(QLatin1Char('/')) + 1);
-    entry.isFolder = true;
-    const int index = int(m_items.size());
-    m_items.append(entry);
-    m_folders.insert(folder, index);
-    const QString parent = parentOf(folder);
-    ensureFolder(parent);
-    m_children[parent].append(index);
+    // Up to the first that is there, then each made below its parent: a
+    // loop, not a call per folder.
+    QStringList missing;
+    qsizetype cost = 0;
+    for (QString at = folder; !at.isEmpty() && !m_folders.contains(at); at = parentOf(at)) {
+        missing << at;
+        cost += at.size();
+    }
+    if (m_folderCharacters + cost > kMaxFolderCharacters)
+        return false;
+    m_folderCharacters += cost;
+    for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
+        ArchiveEntry entry;
+        entry.path = *it;
+        entry.name = it->mid(it->lastIndexOf(QLatin1Char('/')) + 1);
+        entry.isFolder = true;
+        const int index = int(m_items.size());
+        m_items.append(entry);
+        m_folders.insert(*it, index);
+        m_children[parentOf(*it)].append(index);
+    }
+    return true;
 }
 
 QList<int> ArchiveTree::children(const QString &folder) const

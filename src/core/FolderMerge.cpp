@@ -11,6 +11,11 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+
 namespace ceazip::core {
 
 namespace {
@@ -95,6 +100,57 @@ QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy po
     if (!QDir().rmdir(from) && failed.isEmpty())
         failed << from;
     return failed;
+}
+
+namespace {
+
+// Each item under the folder dirFd (not following links): files to their
+// permission bits under the umask; folders too, and readable, writable
+// and enterable by their owner first, so what they hold is reached.
+void dropModesIn(int dirFd, mode_t mask, int depth)
+{
+    if (depth > 4096)
+        return;
+    DIR *dir = ::fdopendir(dirFd);
+    if (!dir) {
+        ::close(dirFd);
+        return;
+    }
+    QList<QByteArray> folders;
+    while (const struct dirent *entry = ::readdir(dir)) {
+        const QByteArray name(entry->d_name);
+        if (name == "." || name == "..")
+            continue;
+        struct stat st{};
+        if (::fstatat(::dirfd(dir), name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0 || S_ISLNK(st.st_mode))
+            continue;
+        mode_t wanted = st.st_mode & 0777 & ~mask;
+        if (S_ISDIR(st.st_mode)) {
+            wanted |= S_IRWXU;
+            folders << name;
+        }
+        // One that cannot be changed is left: it is the user's own file.
+        if ((st.st_mode & 07777) != wanted && ::fchmodat(::dirfd(dir), name.constData(), wanted, 0) != 0)
+            continue;
+    }
+    for (const QByteArray &name : folders) {
+        const int fd = ::openat(::dirfd(dir), name.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd >= 0)
+            dropModesIn(fd, mask, depth + 1);
+    }
+    ::closedir(dir);
+}
+
+} // namespace
+
+void dropUnsafeModes(const QString &root)
+{
+    // Read by setting it: there is no other way.
+    const mode_t mask = ::umask(022);
+    ::umask(mask);
+    const int fd = ::open(QFile::encodeName(root).constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd >= 0)
+        dropModesIn(fd, mask, 0);
 }
 
 } // namespace ceazip::core
