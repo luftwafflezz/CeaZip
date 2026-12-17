@@ -14,6 +14,20 @@ using namespace ceazip::core;
 
 namespace {
 
+// Time allowed for the look-alike searches below: a sanitizer build runs
+// them some twenty times slower (the old search took seconds even without).
+#if defined(__SANITIZE_ADDRESS__)
+constexpr qint64 kQuick = 15000;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+constexpr qint64 kQuick = 15000;
+#else
+constexpr qint64 kQuick = 1000;
+#endif
+#else
+constexpr qint64 kQuick = 1000;
+#endif
+
 // '?' any one character, '*' any run of them: plainly, for reference.
 bool wildcardMatches(QStringView pattern, QStringView name)
 {
@@ -128,7 +142,7 @@ private slots:
         const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
         const qint64 elapsed = timer.elapsed();
         QCOMPARE(alike, std::optional<QStringList>(expected));
-        QVERIFY2(elapsed < 1000, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
     }
 
     // Review finding: still slow when the names' undecodable characters
@@ -167,7 +181,7 @@ private slots:
         const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
         const qint64 elapsed = timer.elapsed();
         QVERIFY(alike.has_value());
-        QVERIFY2(elapsed < 1000, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
     }
 
     // The same names, in the same order, as each pattern matched against
