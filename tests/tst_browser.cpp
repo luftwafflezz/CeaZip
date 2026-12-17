@@ -48,7 +48,6 @@
 #include <QMessageBox>
 #include <QProcess>
 #include <QSignalSpy>
-#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
