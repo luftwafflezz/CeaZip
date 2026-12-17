@@ -167,10 +167,10 @@ private slots:
         writeFile(path("k99"), QByteArray(99, 'k'));
         writeFile(path("k100"), QByteArray(100, 'k'));
         const auto mode = [&dialog]() {
-            const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
-            return command.contains(QStringLiteral(" SRIATS ")) ? QStringLiteral("SRIATS")
-                   : command.contains(QStringLiteral(" EAX256 ")) ? QStringLiteral("EAX256")
-                                                                  : command;
+            const QString shown = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+            return shown.contains(QStringLiteral(" SRIATS ")) ? QStringLiteral("SRIATS")
+                   : shown.contains(QStringLiteral(" EAX256 ")) ? QStringLiteral("EAX256")
+                                                                  : shown;
         };
         keyfile->setText(path("k99"));
         QCOMPARE(mode(), QStringLiteral("SRIATS"));
