@@ -22,7 +22,10 @@
 #include "core/backends/SevenZipAddCommand.h"
 
 #include <QString>
+#include <QByteArray>
 #include <QStringList>
+
+#include <optional>
 
 #include <functional>
 
@@ -68,5 +71,14 @@ QStringList peaWipeArguments(const QString &level, const QStringList &paths);
 
 // Whether name is the first of raw split volumes (name.001).
 bool isFirstRawVolume(const QString &name);
+
+// A command line with paths too many for Linux (2 MiB in all, 128 KiB
+// each): its paths go in a list file instead.
+bool commandLineTooLong(const QStringList &arguments);
+// Paths as a list file holds them (UTF-8, one a line); none for a name
+// with a line break.
+std::optional<QByteArray> listFileContents(const QStringList &paths);
+// CHECK, WIPE or PEA arguments with their inputs read from listFile.
+QStringList peaWithListFile(const QStringList &arguments, const QString &listFile);
 
 } // namespace ceazip::core

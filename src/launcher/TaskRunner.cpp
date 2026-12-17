@@ -131,6 +131,12 @@ void TaskRunner::onFinished(int exitCode, QProcess::ExitStatus status)
         result.message = QCoreApplication::translate("ceazip::launcher::TaskRunner",
                                                      "%1 ended unexpectedly.")
                              .arg(m_program);
+    } else if (exitCode == 0 && m_sevenZipCodes && m_nothingIsWarning
+               && m_output.contains(QStringLiteral("\nNo files to process"))) {
+        result.exitCode = Warning;
+        result.warnings = true;
+        result.message = QCoreApplication::translate("ceazip::launcher::TaskRunner",
+                                                     "7-Zip found none of the items asked for: nothing was done.");
     } else if (exitCode == 0 || m_sevenZipCodes) {
         result.message = describeExitCode(exitCode);
     } else {

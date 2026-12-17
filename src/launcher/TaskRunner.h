@@ -51,6 +51,9 @@ public:
     // brotli) any code other than 0 is a failure, and standard error
     // carries messages, shown as output.
     void setSevenZipExitCodes(bool sevenZip) { m_sevenZipCodes = sevenZip; }
+    // 7-Zip's "No files to process" (none of the items asked for is in
+    // the archive) a warning, not a success: for a selection.
+    void setNothingProcessedIsAWarning(bool warning) { m_nothingIsWarning = warning; }
 
     // Starts program with arguments, writes input to its standard input
     // and closes it. Only one task runs at a time; starting while running
@@ -86,6 +89,7 @@ private:
     QString m_errorOutput;
     QString m_program;
     bool m_sevenZipCodes = true;
+    bool m_nothingIsWarning = false;
     int m_progress = -1;
     bool m_stopRequested = false;
     bool m_finished = true;

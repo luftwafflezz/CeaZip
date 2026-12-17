@@ -6,6 +6,7 @@
 #include "core/ArchiveTree.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QTest>
 
 #include <utility>
@@ -81,6 +82,140 @@ private slots:
         QCOMPARE(found, 300);
     }
 
+    // Review finding: the cap counted the folders' keys only, but each
+    // folder made up for "a/./././.../a/./././.../f" kept its spelled path,
+    // far longer: 400 MB for one 400k-character entry.
+    void spelledPathsStayCheap()
+    {
+        const QString part = QStringLiteral("a/") + QStringLiteral("./").repeated(50);
+        QList<std::pair<QString, bool>> items;
+        for (int i = 0; i < 4; ++i)
+            items.append({QStringLiteral("%1/").arg(i) + part.repeated(1000) + QStringLiteral("f"), false});
+        const ArchiveTree tree(listingOf(items));
+        qsizetype characters = 0;
+        for (int i = tree.listedCount(); i < tree.items().size(); ++i) {
+            for (const QString &spelling : tree.spellings(i))
+                characters += spelling.size();
+        }
+        QVERIFY2(characters < 16 * 1024 * 1024, qPrintable(QString::number(characters)));
+        int found = 0;
+        for (const ArchiveEntry &entry : tree.items())
+            found += entry.isFolder ? 0 : 1;
+        QCOMPARE(found, 4);
+    }
+
+    // Review finding: with "./d/f1" and "d/f2" in one tar, the folder made
+    // up was "./d" only, and -i!./d extracted f1 alone, saying it was done.
+    // It keeps each spelling.
+    void madeUpFoldersKeepEachSpelling()
+    {
+        const ArchiveTree tree(listingOf({{"./d/e/f1", false}, {"d/e/f2", false}, {"./d/g", false},
+                                          {"/d/e/f3", false}, {"x/y", false}}));
+        QHash<QString, QStringList> spellings;
+        for (int i = tree.listedCount(); i < tree.items().size(); ++i)
+            spellings.insert(ArchiveTree::normalized(tree.items().at(i).path), tree.spellings(i));
+        QCOMPARE(spellings.value(QStringLiteral("d")), (QStringList{"./d", "d", "/d"}));
+        QCOMPARE(spellings.value(QStringLiteral("d/e")), (QStringList{"./d/e", "d/e", "/d/e"}));
+        QCOMPARE(spellings.value(QStringLiteral("x")), QStringList{"x"});
+        // Listed items: their path.
+        QCOMPARE(tree.spellings(0), QStringList{"./d/e/f1"});
+        // Spelled after one listed between ("d/e" here): the folders above
+        // it as well.
+        const ArchiveTree listed(listingOf({{"./d/e/f1", false}, {"d/e", true}, {"d/e/f2", false}, {"d/h", false}}));
+        for (int i = listed.listedCount(); i < listed.items().size(); ++i) {
+            if (ArchiveTree::normalized(listed.items().at(i).path) == QStringLiteral("d"))
+                QCOMPARE(listed.spellings(i), (QStringList{"./d", "d"}));
+        }
+        // At most a few each.
+        QList<std::pair<QString, bool>> many;
+        for (int i = 0; i < 100; ++i)
+            many.append({QStringLiteral("./").repeated(i) + QStringLiteral("m/f%1").arg(i), false});
+        const ArchiveTree capped(listingOf(many));
+        QVERIFY(capped.spellings(capped.items().size() - 1).size() <= 8);
+    }
+
+    // Review finding: a folder the tar lists itself ("d/") was found by
+    // that name alone: with "d/f1" and "./d/f2" in it, -i!d extracted f1
+    // and said done. Listed folders keep their children's spellings too.
+    void listedFoldersKeepEachSpelling()
+    {
+        const ArchiveTree tree(listingOf({{"d/", true}, {"d/f1", false}, {"./d/f2", false}, {"./d/e/f3", false},
+                                          {"d/e", true}}));
+        QCOMPARE(tree.spellings(0), (QStringList{"d/", "./d"}));
+        QCOMPARE(tree.spellings(4), (QStringList{"d/e", "./d/e"}));
+        QVERIFY(tree.spelledFully(0));
+        QVERIFY(tree.spelledFully(4));
+        // Spelled more ways than kept: it, and the folders above it, say so.
+        QList<std::pair<QString, bool>> many{{"top/", true}, {"top/m/", true}};
+        for (int i = 0; i < 20; ++i)
+            many.append({QStringLiteral("./").repeated(i) + QStringLiteral("top/m/f%1").arg(i), false});
+        many.append({QStringLiteral("other/g"), false});
+        const ArchiveTree capped(listingOf(many));
+        QVERIFY(capped.spellings(1).size() <= 8);
+        QVERIFY(!capped.spelledFully(0));
+        QVERIFY(!capped.spelledFully(1));
+        for (int i = capped.listedCount(); i < capped.items().size(); ++i)
+            QVERIFY(capped.spelledFully(i)); // "other"
+    }
+
+    // Review finding: a folder listed again under another spelling ("./d/"
+    // and "d/") is a row of its own in the flat view, but not the tree's
+    // folder: its spellings were its path alone, said to be full, and
+    // extracting it left ./d/f2 out. Its spellings are the folder's.
+    void folderListedAgainHasTheFoldersSpellings()
+    {
+        const ArchiveTree tree(listingOf({{"./d/", true}, {"d/", true}, {"d/f1", false}, {"./d/f2", false}}));
+        QCOMPARE(tree.listedItems(), (QList<int>{0, 1, 2, 3}));
+        QCOMPARE(tree.spellings(0), (QStringList{"./d/", "d"}));
+        QCOMPARE(tree.spellings(1), tree.spellings(0));
+        QVERIFY(tree.spelledFully(1));
+        // Its own spelling counts too, as a child's would.
+        const ArchiveTree own(listingOf({{"./d/", true}, {"d/", true}, {"./d/f2", false}}));
+        QCOMPARE(own.spellings(1), (QStringList{"./d/", "d"}));
+        // Spelled more ways than kept: so is the one listed again.
+        QList<std::pair<QString, bool>> many{{"top/", true}, {"./top/", true}};
+        for (int i = 0; i < 20; ++i)
+            many.append({QStringLiteral("./").repeated(i) + QStringLiteral("top/f%1").arg(i), false});
+        const ArchiveTree capped(listingOf(many));
+        QVERIFY(!capped.spelledFully(0));
+        QVERIFY(!capped.spelledFully(1));
+        QCOMPARE(capped.spellings(1), capped.spellings(0));
+    }
+
+    // Review finding: a folder made up for "./d/f" (tar) or "/abs/d/f" was
+    // named "d" or "abs", which 7-Zip's -i! does not find: Extract selected
+    // wrote nothing and said it was done. It keeps its children's spelling.
+    void madeUpFoldersKeepTheirSpelling()
+    {
+        const ArchiveTree tree(listingOf({{"./d/f", false}, {"/abs/dir/g", false}, {"plain/h", false}}));
+        QHash<QString, QString> paths;
+        for (const ArchiveEntry &entry : tree.items()) {
+            if (entry.isFolder)
+                paths.insert(ArchiveTree::normalized(entry.path), entry.path);
+        }
+        QCOMPARE(paths.value(QStringLiteral("d")), QStringLiteral("./d"));
+        QCOMPARE(paths.value(QStringLiteral("abs")), QStringLiteral("/abs"));
+        QCOMPARE(paths.value(QStringLiteral("abs/dir")), QStringLiteral("/abs/dir"));
+        QCOMPARE(paths.value(QStringLiteral("plain")), QStringLiteral("plain"));
+    }
+
+    // Review finding: "a//b/f" and "c/./d/f" made folders named "" and
+    // ".", which could not be entered.
+    void emptyAndDotNamesAreSkipped()
+    {
+        QCOMPARE(ArchiveTree::normalized(QStringLiteral("a//b/./f")), QStringLiteral("a/b/f"));
+        QCOMPARE(ArchiveTree::normalized(QStringLiteral("./c/.")), QStringLiteral("c"));
+        const ArchiveTree tree(listingOf({{"a//b/f1.txt", false}, {"c/./d/f2.txt", false}}));
+        QStringList names;
+        for (int i : tree.children(QStringLiteral("a")))
+            names << tree.items().at(i).name;
+        QCOMPARE(names, QStringList{QStringLiteral("b")});
+        names.clear();
+        for (int i : tree.children(QStringLiteral("c/d")))
+            names << tree.items().at(i).name;
+        QCOMPARE(names, QStringList{QStringLiteral("f2.txt")});
+    }
+
     void allFoldersRecorded()
     {
         const ArchiveTree tree(listingOf({{"dir", true},
@@ -115,7 +250,9 @@ private slots:
     void leadingSlashAndDot()
     {
         const ArchiveTree tree(listingOf({{"/x/y.txt", false}, {"./z.txt", false}}));
-        QCOMPARE(childPaths(tree, QString()), (QStringList{"./z.txt", "x"}));
+        // The made-up folder "x" is spelled as its entry has it: 7-Zip finds
+        // it by that name.
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"./z.txt", "/x"}));
         // Listed paths stay as listed: extraction needs them.
         QCOMPARE(childPaths(tree, "x"), QStringList{"/x/y.txt"});
     }

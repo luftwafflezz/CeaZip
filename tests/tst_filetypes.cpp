@@ -196,12 +196,15 @@ private slots:
             QVERIFY2(filter.startsWith(QStringLiteral("*.")), qPrintable(filter));
             QVERIFY2(filter == filter.toLower(), qPrintable(filter));
         }
+        // Review finding: zpaq, ACE, zstd, brotli and CeaZip's own PEA were
+        // missing.
         const QStringList included{"*.7z", "*.zip", "*.cbr", "*.tgz", "*.deb", "*.iso",
-                                   "*.exe", "*.001", "*.rar.00"};
+                                   "*.exe", "*.001", "*.rar.00", "*.pea", "*.zpaq", "*.ace",
+                                   "*.zst", "*.tzst", "*.br"};
         for (const QString &filter : included)
             QVERIFY2(set.contains(filter), qPrintable(filter));
         // Not opened as archives, or not with 7-Zip.
-        const QStringList excluded{"*.docx", "*.epub", "*.pea", "*.zst", "*.zpaq", "*.arc", "*.00"};
+        const QStringList excluded{"*.docx", "*.epub", "*.arc", "*.00"};
         for (const QString &filter : excluded)
             QVERIFY2(!set.contains(filter), qPrintable(filter));
     }

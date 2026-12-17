@@ -86,6 +86,28 @@ private slots:
                  (QStringList{"WIPE", "VERY_FAST", "/d/a", "/d/b"}));
     }
 
+    // Review finding: tens of thousands of paths overflow the command
+    // line (2 MiB): then they go in a list file.
+    void listFiles()
+    {
+        QCOMPARE(peaWithListFile(peaCheckArguments({QStringLiteral("/d/a")}), QStringLiteral("/t/list")),
+                 (QStringList{"CHECK", "HEX", "CRC32", "CRC64", "MD5", "RIPEMD160", "SHA1", "BLAKE2S", "SHA256",
+                              "SHA3_256", "ON", "FROMFILE", "/t/list"}));
+        QCOMPARE(peaWithListFile(peaWipeArguments(QStringLiteral("FAST"), {QStringLiteral("/d/a")}),
+                                 QStringLiteral("/t/list")),
+                 (QStringList{"WIPE", "FAST", "FROMFILE", "/t/list"}));
+        SevenZipAddOptions options;
+        const QStringList pea = peaCreateArguments(QStringLiteral("/o/x.pea"), {QStringLiteral("/d/a")}, options);
+        QCOMPARE(peaWithListFile(pea, QStringLiteral("/t/list")).mid(pea.size() - 2),
+                 (QStringList{"FROMFILE", "/t/list"}));
+        QVERIFY(!commandLineTooLong(QStringList(1000, QString(100, QLatin1Char('a')))));
+        QVERIFY(commandLineTooLong(QStringList(20000, QString(100, QLatin1Char('a')))));
+        QVERIFY(commandLineTooLong({QString(200 * 1024, QLatin1Char('a'))}));
+        QCOMPARE(listFileContents({QStringLiteral("/d/a"), QStringLiteral("/d/é b")}),
+                 std::optional<QByteArray>("/d/a\n/d/\xc3\xa9 b\n"));
+        QCOMPARE(listFileContents({QStringLiteral("/d/a\nb")}), std::optional<QByteArray>());
+    }
+
     void firstVolumes()
     {
         QVERIFY(isFirstRawVolume(QStringLiteral("a.iso.001")));

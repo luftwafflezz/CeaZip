@@ -371,6 +371,71 @@ private slots:
         QTRY_COMPARE(offered, (QStringList{path("notes.txt"), other}));
     }
 
+    // Review finding: inputs too many for the command line go in a list
+    // file, from which 7-Zip trims spaces, tabs and quotes: a name ending
+    // in a space would be another. 7z and PEA archives made through a list
+    // hold every input; a name 7-Zip's list would change is refused.
+    void manyInputsGoThroughAListFile()
+    {
+        // Over 1 MiB of paths: 320 files in folders with long names.
+        QString deep = m_work->path();
+        for (int i = 0; i < 15; ++i)
+            deep += QLatin1Char('/') + QString(240, QLatin1Char(char('a' + i)));
+        QVERIFY(QDir().mkpath(deep));
+        QStringList inputs;
+        for (int i = 0; i < 320; ++i) {
+            inputs << deep + QStringLiteral("/f%1").arg(i);
+            writeFile(inputs.last(), QByteArray::number(i));
+        }
+        const QString spaced = deep + QStringLiteral("/ends with space ");
+        writeFile(spaced, "space\n");
+        auto create = [this](const QStringList &files, const QString &type, QString *warned) {
+            testsupport::whenShown<app::CreateArchiveDialog>(m_watchers.get(), [type](app::CreateArchiveDialog *dialog) {
+                dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(type);
+                dialog->accept();
+            });
+            testsupport::whenShown<QMessageBox>(m_watchers.get(), [warned](QMessageBox *box) {
+                *warned = box->text();
+                box->accept();
+            });
+            dropFiles(files);
+            QTRY_VERIFY_WITH_TIMEOUT(!warned->isEmpty() || taskDialogFinished(), 60000);
+            if (!visibleTaskDialog())
+                return;
+            QStringList texts;
+            for (const QLabel *label : visibleTaskDialog()->findChildren<QLabel *>())
+                texts << label->text();
+            closeTaskDialog();
+            QVERIFY2(texts.join(QLatin1Char('\n')).contains(QStringLiteral("successfully")),
+                     qPrintable(texts.join(QLatin1Char('\n'))));
+        };
+        const QString archive = deep + QLatin1Char('/') + QString(240, QLatin1Char('o'));
+        QString warned;
+        create(inputs + QStringList{spaced}, QStringLiteral("7z"), &warned);
+        QVERIFY2(warned.contains(QStringLiteral("ends with space ")), qPrintable(warned));
+        QVERIFY(!QFileInfo::exists(archive + QStringLiteral(".7z")));
+
+        warned.clear();
+        create(inputs, QStringLiteral("7z"), &warned);
+        QVERIFY2(warned.isEmpty(), qPrintable(warned));
+        QStringList contents = list(archive + QStringLiteral(".7z"));
+        QCOMPARE(contents.size(), 320);
+        QVERIFY(contents.contains(QStringLiteral("f319")));
+
+        // ceazip-pea's list keeps the space.
+        create(inputs + QStringList{spaced}, QStringLiteral("pea"), &warned);
+        QVERIFY2(warned.isEmpty(), qPrintable(warned));
+        pea::PeaOptions options;
+        options.mode = pea::PeaMode::Test;
+        const pea::PeaResult result = pea::readPea(archive + QStringLiteral(".pea"), options);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QStringList stored;
+        for (const pea::PeaEntry &entry : result.entries)
+            stored << entry.path;
+        QCOMPARE(stored.size(), 321);
+        QVERIFY(stored.contains(QStringLiteral("ends with space ")));
+    }
+
     void stoppedStreamLeavesNothing()
     {
         const QString program = QStandardPaths::findExecutable(QStringLiteral("zstd"));
@@ -601,6 +666,25 @@ private:
                     index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
         }
         QCOMPARE(m_view->selectionModel()->selectedRows().size(), wanted.size());
+    }
+
+    // Drops files on the window, as from a file manager.
+    void dropFiles(const QStringList &files)
+    {
+        QMimeData data;
+        QList<QUrl> urls;
+        for (const QString &file : files)
+            urls << QUrl::fromLocalFile(file);
+        data.setUrls(urls);
+        const QPoint at = m_view->viewport()->mapTo(m_window.get(), m_view->viewport()->rect().center());
+        QT_WARNING_PUSH
+        QT_WARNING_DISABLE_DEPRECATED
+        QDragEnterEvent enter(at, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QT_WARNING_POP
+        QApplication::sendEvent(m_window.get(), &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent dropped(QPointF(at), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(m_window.get(), &dropped);
     }
 
     // Opens the dialog, lets set() choose, creates, and waits for the task.

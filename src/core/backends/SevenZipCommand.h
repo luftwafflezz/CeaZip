@@ -19,9 +19,13 @@
 
 #pragma once
 
+#include "core/backends/ArchiveListing.h"
+
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
+
+#include <optional>
 
 namespace ceazip::core {
 
@@ -95,5 +99,25 @@ QByteArray sevenZipPasswordInput(const QString &password);
 
 // True when 7z's output says the password was missing or wrong.
 bool sevenZipOutputReportsWrongPassword(const QString &output);
+
+// 7-Zip add arguments with the inputs read from listFile (-scsUTF-8
+// @listFile, before any "--", after which it is a name).
+QStringList sevenZipWithListFile(const QStringList &arguments, const QString &listFile);
+
+// Whether path comes through a 7-Zip list file as it is: 7-Zip trims
+// spaces and tabs from each line, then a pair of quotes around it.
+bool sevenZipListKeeps(const QString &path);
+
+// Names 7-Zip printed in bytes that are not UTF-8 come with U+FFFD in
+// their place, which matches nothing: -i! items with one match it with
+// '?' instead (with wildcards on: no -spd).
+QStringList sevenZipMatchingUndecodable(const QStringList &arguments);
+
+// What that '?' matches besides: the names listed in entries to leave out
+// with -x! (cafe.txt for caf\uFFFD.txt), but not those selected or in a
+// folder selected. nullopt when one cannot be named alone: it has '*', '?'
+// or U+FFFD too, or holds an item selected; unnamed is then set to it.
+std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
+                                              QString *unnamed);
 
 } // namespace ceazip::core

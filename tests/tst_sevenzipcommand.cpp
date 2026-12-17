@@ -5,15 +5,248 @@
 
 #include "core/backends/SevenZipCommand.h"
 
+#include <QElapsedTimer>
+#include <QRandomGenerator>
+#include <QSet>
 #include <QTest>
 
 using namespace ceazip::core;
+
+namespace {
+
+// Time allowed for the look-alike searches below: a sanitizer build runs
+// them some twenty times slower (the old search took seconds even without).
+#if defined(__SANITIZE_ADDRESS__)
+constexpr qint64 kQuick = 15000;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+constexpr qint64 kQuick = 15000;
+#else
+constexpr qint64 kQuick = 1000;
+#endif
+#else
+constexpr qint64 kQuick = 1000;
+#endif
+
+// '?' any one character, '*' any run of them: plainly, for reference.
+bool wildcardMatches(QStringView pattern, QStringView name)
+{
+    if (pattern.isEmpty())
+        return name.isEmpty();
+    if (pattern.front() == QLatin1Char('*'))
+        return wildcardMatches(pattern.mid(1), name) || (!name.isEmpty() && wildcardMatches(pattern, name.mid(1)));
+    return !name.isEmpty() && (pattern.front() == QLatin1Char('?') || pattern.front() == name.front())
+           && wildcardMatches(pattern.mid(1), name.mid(1));
+}
+
+// sevenZipLookAlikes() as its header says, each pattern against each entry.
+std::optional<QStringList> referenceLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
+                                               QString *unnamed)
+{
+    auto under = [](const QString &path, const QString &folder) {
+        return path == folder || path.startsWith(folder + QLatin1Char('/'));
+    };
+    QStringList excluded;
+    for (const QString &item : selected) {
+        if (!item.contains(QChar::ReplacementCharacter))
+            continue;
+        QString pattern = item;
+        pattern.replace(QChar::ReplacementCharacter, QLatin1Char('?'));
+        const QStringList parts = pattern.split(QLatin1Char('/'));
+        for (const ArchiveEntry &entry : entries) {
+            const QStringList names = entry.path.split(QLatin1Char('/'));
+            bool matches = names.size() >= parts.size();
+            for (qsizetype p = 0; matches && p < parts.size(); ++p)
+                matches = wildcardMatches(parts.at(p), names.at(p));
+            if (!matches)
+                continue;
+            const QString alike = names.mid(0, parts.size()).join(QLatin1Char('/'));
+            if (alike == item || excluded.contains(alike))
+                continue;
+            if (std::any_of(selected.cbegin(), selected.cend(),
+                            [&](const QString &chosen) { return under(alike, chosen); }))
+                continue;
+            if (hasWildcards(alike) || alike.contains(QChar::ReplacementCharacter)
+                || std::any_of(selected.cbegin(), selected.cend(),
+                               [&](const QString &chosen) { return under(chosen, alike); })) {
+                if (unnamed)
+                    *unnamed = alike;
+                return std::nullopt;
+            }
+            excluded << alike;
+        }
+    }
+    return excluded;
+}
+
+} // namespace
 
 class TestSevenZipCommand : public QObject
 {
     Q_OBJECT
 
 private slots:
+    // The '?' for a name that is not UTF-8 matches others: they are left
+    // out by name, unless selected; refused when that cannot be done.
+    void lookAlikes()
+    {
+        QList<ArchiveEntry> entries;
+        for (const char *path : {"caf\xef\xbf\xbd.txt", "cafe.txt", "cafX.txt", "sub/cafe.txt", "d\xef\xbf\xbd",
+                                 "d\xef\xbf\xbd/f", "de/f", "dx", "dx/g", "a*b"}) {
+            ArchiveEntry entry;
+            entry.path = QString::fromUtf8(path);
+            entries << entry;
+        }
+        const QString odd = QStringLiteral("caf\uFFFD.txt");
+        QString unnamed;
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("cafe.txt")}, entries, &unnamed), std::optional<QStringList>(QStringList()));
+        QCOMPARE(sevenZipLookAlikes({odd}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"cafe.txt", "cafX.txt"}));
+        QCOMPARE(sevenZipLookAlikes({odd, QStringLiteral("cafe.txt")}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"cafX.txt"}));
+        // A folder: what is in its look-alikes goes with them.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("d\uFFFD")}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"de", "dx"}));
+        // A look-alike holding something selected cannot be left out.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("d\uFFFD"), QStringLiteral("dx/g")}, entries, &unnamed),
+                 std::optional<QStringList>());
+        QCOMPARE(unnamed, QStringLiteral("dx"));
+        // Nor one 7-Zip would read as a pattern itself.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("a\uFFFDb")}, entries, &unnamed), std::optional<QStringList>());
+        QCOMPARE(unnamed, QStringLiteral("a*b"));
+    }
+
+    // Many names that are not UTF-8 selected among many entries: quick
+    // (each was matched against every entry: seconds on the GUI thread).
+    void lookAlikesMany()
+    {
+        const int count = 20000;
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        for (int i = 0; i < count; ++i) {
+            const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/f\uFFFD") + number + QStringLiteral(".txt");
+            entries << entry;
+            selected << entry.path;
+            if (i % 10 == 0) {
+                entry.path = QStringLiteral("d/fX") + number + QStringLiteral(".txt");
+                entries << entry;
+                expected << entry.path;
+            }
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
+    // Review finding: still slow when the names' undecodable characters
+    // sit at varied places, each place a table of its own.
+    void lookAlikesVaried_data()
+    {
+        QTest::addColumn<int>("shortest");
+        QTest::addColumn<int>("longest");
+        QTest::newRow("16") << 16 << 16;
+        QTest::newRow("8 to 40") << 8 << 40;
+    }
+
+    void lookAlikesVaried()
+    {
+        QFETCH(int, shortest);
+        QFETCH(int, longest);
+        QRandomGenerator random(1234);
+        const QString letters = QStringLiteral("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        for (int i = 0; i < 20000; ++i) {
+            const int length = shortest + int(random.bounded(longest - shortest + 1));
+            QString name;
+            for (int c = 0; c < length; ++c)
+                name += letters.at(random.bounded(int(letters.size())));
+            for (int k = 0; k < 3; ++k)
+                name[random.bounded(length)] = QChar::ReplacementCharacter;
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/") + name;
+            entries << entry;
+            selected << entry.path;
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        QVERIFY(alike.has_value());
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
+    // The same names, in the same order, as each pattern matched against
+    // each entry: random archives of few letters, so many look alike.
+    void lookAlikesMatchReference()
+    {
+        QRandomGenerator random(42);
+        const QString letters = QStringLiteral("ab?*\uFFFD");
+        auto name = [&random, &letters]() {
+            QString made;
+            const int length = 1 + int(random.bounded(3));
+            for (int c = 0; c < length; ++c) {
+                // Mostly plain letters.
+                const int pick = int(random.bounded(10));
+                made += letters.at(pick < 7 ? pick % 2 : pick - 5);
+            }
+            return made;
+        };
+        int named = 0;
+        int refused = 0;
+        for (int round = 0; round < 20000; ++round) {
+            QList<ArchiveEntry> entries;
+            QSet<QString> paths;
+            // Some large enough to be narrowed by range, not checked one by one.
+            const int count = 1 + int(random.bounded(round % 10 == 0 ? 300 : 30));
+            for (int i = 0; i < count; ++i) {
+                QString path = name();
+                const int depth = int(random.bounded(3));
+                for (int d = 0; d < depth; ++d)
+                    path += QLatin1Char('/') + name();
+                if (paths.contains(path))
+                    continue;
+                paths.insert(path);
+                ArchiveEntry entry;
+                entry.path = path;
+                entries << entry;
+            }
+            QStringList selected;
+            for (const ArchiveEntry &entry : std::as_const(entries)) {
+                if (random.bounded(4) == 0)
+                    selected << entry.path;
+            }
+            // Folders above entries, selected as the tree has them.
+            if (random.bounded(4) == 0 && !entries.isEmpty()) {
+                const QString path = entries.at(random.bounded(int(entries.size()))).path;
+                if (path.contains(QLatin1Char('/')))
+                    selected << path.section(QLatin1Char('/'), 0, 0);
+            }
+            QString unnamed;
+            QString expectedUnnamed;
+            const std::optional<QStringList> expected = referenceLookAlikes(selected, entries, &expectedUnnamed);
+            const std::optional<QStringList> actual = sevenZipLookAlikes(selected, entries, &unnamed);
+            QVERIFY2(actual == expected, qPrintable(QStringLiteral("round %1: %2 for %3")
+                                                        .arg(round)
+                                                        .arg(actual ? actual->join(QLatin1Char('|')) : unnamed)
+                                                        .arg(selected.join(QLatin1Char('|')))));
+            if (!expected)
+                QCOMPARE(unnamed, expectedUnnamed);
+            named += expected && !expected->isEmpty();
+            refused += !expected;
+        }
+        // Both kinds of answer were checked, often.
+        QVERIFY2(named > 500 && refused > 500, qPrintable(QStringLiteral("%1 %2").arg(named).arg(refused)));
+    }
+
     void list()
     {
         // -spd: the archive's name is a name ("q*.7z" is not also qZ.7z).

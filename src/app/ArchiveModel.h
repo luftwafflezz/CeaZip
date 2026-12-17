@@ -41,6 +41,12 @@ public:
     static constexpr int PathRole = Qt::UserRole + 2;
     // True for folders.
     static constexpr int IsFolderRole = Qt::UserRole + 3;
+    // The names 7-Zip finds the item by: its path, and other spellings of
+    // a folder the archive does not record (core::ArchiveTree::spellings).
+    static constexpr int SpellingsRole = Qt::UserRole + 4;
+    // False for a folder spelled more ways than SpellingsRole gives
+    // (core::ArchiveTree::spelledFully).
+    static constexpr int SpelledFullyRole = Qt::UserRole + 5;
 
     explicit ArchiveModel(QObject *parent = nullptr);
 

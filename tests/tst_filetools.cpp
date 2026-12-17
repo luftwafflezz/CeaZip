@@ -269,6 +269,31 @@ private slots:
         QVERIFY(!visibleTaskDialog());
     }
 
+    // Review finding: tens of thousands of selected files overflowed the
+    // command line ("Argument list too long").
+    void checksumsOfManyFiles()
+    {
+        const QString many = path("many");
+        QVERIFY(QDir().mkpath(many));
+        const QString stem(200, QLatin1Char('x'));
+        for (int i = 0; i < 12000; ++i) {
+            QFile file(many + QLatin1Char('/') + stem + QString::number(i));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        m_window->navigate(core::diskLocation(many));
+        QTRY_COMPARE(m_view->model()->rowCount(m_view->rootIndex()), 12000);
+        m_view->selectAll();
+        int rows = 0;
+        testsupport::whenShown<app::ReportDialog>(m_watchers.get(), [&rows](app::ReportDialog *report) {
+            rows = report->findChild<QTableWidget *>(QStringLiteral("table"))->rowCount();
+            report->reject();
+        });
+        action("checksums")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(rows > 0 || taskDialogFinished(), 120000);
+        QCOMPARE(rows, 12000);
+        QDir(many).removeRecursively();
+    }
+
     // A file that cannot be read: the others' checksums still in the
     // report, the failure among its notes.
     void checksumsWithAnUnreadableFile()

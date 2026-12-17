@@ -23,6 +23,9 @@
 
 #include <QHash>
 
+#include <algorithm>
+#include <iterator>
+
 namespace ceazip::core {
 
 namespace {
@@ -157,7 +160,11 @@ QStringList archiveNameFilters()
 {
     QStringList filters;
     for (const FileTypeEntry &entry : fileTypeTable()) {
-        if ((entry.code >= 0 && entry.code <= 500) || entry.code == kSplitVolume) {
+        // The types of other programs CeaZip opens too: zpaq, ACE, brotli,
+        // zstd, and its own PEA.
+        static constexpr int kOthers[] = {2000, 3001, 5001, 5002, 10001};
+        const bool other = std::find(std::begin(kOthers), std::end(kOthers), entry.code) != std::end(kOthers);
+        if ((entry.code >= 0 && entry.code <= 500) || entry.code == kSplitVolume || other) {
             filters << QLatin1String("*")
                            + QLatin1String(entry.extension.data(), qsizetype(entry.extension.size()));
         }
