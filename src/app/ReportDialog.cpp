@@ -84,6 +84,7 @@ ReportDialog::ReportDialog(const QString &title, const core::ChecksumReport &rep
     m_table->resizeColumnsToContents();
 
     auto *notes = new QLabel(report.notes.join(QLatin1Char('\n')), this);
+    notes->setTextFormat(Qt::PlainText);
     notes->setObjectName(QStringLiteral("notes"));
     notes->setTextInteractionFlags(Qt::TextSelectableByMouse);
     notes->setWordWrap(true);

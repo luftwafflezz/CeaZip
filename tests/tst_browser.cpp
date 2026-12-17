@@ -52,6 +52,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextDocument>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QUrl>
@@ -80,6 +81,16 @@ public:
 public slots:
     void open(const QUrl &url) { urls << url; }
 };
+
+// What a tooltip shows: its text as Qt renders it.
+QString tipText(const QString &tip)
+{
+    if (!Qt::mightBeRichText(tip))
+        return tip;
+    QTextDocument document;
+    document.setHtml(tip);
+    return document.toPlainText().replace(QChar::LineSeparator, QLatin1Char('\n'));
+}
 
 class TestBrowser : public QObject
 {
@@ -467,17 +478,20 @@ private slots:
         auto *marker = m_window->findChild<QLabel *>(QStringLiteral("commentMarker"));
         QVERIFY(marker);
         QTRY_VERIFY(marker->isVisible());
-        QCOMPARE(marker->toolTip(), QStringLiteral("hello"));
+        QCOMPARE(tipText(marker->toolTip()), QStringLiteral("hello"));
         QVERIFY(action("comment")->isEnabled());
 
         whenShown<app::CommentDialog>([](app::CommentDialog *dialog) {
             QCOMPARE(dialog->comment(), QStringLiteral("hello"));
-            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))->setPlainText(QStringLiteral("changed"));
+            // Review finding: shown as HTML, a comment could load any
+            // local file (<img src="/dev/zero"> never ends).
+            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))
+                ->setPlainText(QStringLiteral("<img src=\"/dev/zero\"> changed"));
             dialog->accept();
         });
         action("comment")->trigger();
-        QTRY_COMPARE(core::readZipComment(zip)->bytes, QByteArray("changed"));
-        QTRY_COMPARE(marker->toolTip(), QStringLiteral("changed"));
+        QTRY_COMPARE(core::readZipComment(zip)->bytes, QByteArray("<img src=\"/dev/zero\"> changed"));
+        QTRY_COMPARE(tipText(marker->toolTip()), QStringLiteral("<img src=\"/dev/zero\"> changed"));
         // Still a sound archive.
         QTRY_COMPARE(names(), QStringList{"b.txt"});
 
@@ -1589,7 +1603,7 @@ private slots:
         QVERIFY(m_settings->bookmarks().first().created.isValid());
         QCOMPARE(bookmarkList()->topLevelItemCount(), 1);
         QCOMPARE(bookmarkList()->topLevelItem(0)->text(0), QStringLiteral("folder"));
-        QCOMPARE(bookmarkList()->topLevelItem(0)->toolTip(0), home("folder"));
+        QCOMPARE(tipText(bookmarkList()->topLevelItem(0)->toolTip(0)), home("folder"));
     }
 
     void bookmarkOpensInItsView()
@@ -1659,7 +1673,7 @@ private slots:
         m_window->navigate(diskLocation(m_home));
         m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(2);
         QTreeWidgetItem *inner = historyList()->topLevelItem(1)->child(2);
-        QCOMPARE(inner->toolTip(0), home("folder/inner"));
+        QCOMPARE(tipText(inner->toolTip(0)), home("folder/inner"));
         const QRect rect = historyList()->visualItemRect(inner);
         doubleClick(historyList()->viewport(), rect.center());
         QTRY_COMPARE(m_window->location(), diskLocation(home("folder/inner")));
@@ -1714,7 +1728,7 @@ private slots:
         QCOMPARE(archives->text(0), QStringLiteral("Recent archives"));
         QCOMPARE(archives->childCount(), 1);
         QCOMPARE(archives->child(0)->text(0), QStringLiteral("plain.7z"));
-        QCOMPARE(archives->child(0)->toolTip(0), home("plain.7z"));
+        QCOMPARE(tipText(archives->child(0)->toolTip(0)), home("plain.7z"));
         QCOMPARE(historyList()->topLevelItem(1)->text(0), QStringLiteral("Recent folders"));
         QCOMPARE(historyList()->topLevelItem(1)->child(0)->text(0), QStringLiteral("folder"));
     }
@@ -1730,7 +1744,7 @@ private slots:
         QTreeWidgetItem *folders = historyList()->topLevelItem(1);
         QTreeWidgetItem *folder = nullptr;
         for (int i = 0; i < folders->childCount(); ++i) {
-            if (folders->child(i)->toolTip(0) == home("folder"))
+            if (tipText(folders->child(i)->toolTip(0)) == home("folder"))
                 folder = folders->child(i);
         }
         QVERIFY(folder);
@@ -1768,7 +1782,7 @@ private slots:
         m_window->navigate(diskLocation(home("folder")));
         QTreeWidgetItem *folders = historyList()->topLevelItem(1);
         for (int i = 0; i < folders->childCount(); ++i)
-            QVERIFY(folders->child(i)->toolTip(0) != home("passing"));
+            QVERIFY(tipText(folders->child(i)->toolTip(0)) != home("passing"));
     }
 
     void bookmarkMenuOnlyOverBookmarks()

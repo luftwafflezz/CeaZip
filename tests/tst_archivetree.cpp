@@ -45,6 +45,42 @@ class TestArchiveTree : public QObject
     Q_OBJECT
 
 private slots:
+    // Review finding: a 117 KB zip with one entry 30000 folders deep
+    // crashed CeaZip (a call per folder) after 1.6 GB (each folder's whole
+    // path kept). Deeper than a path Linux can open: shown whole at the
+    // top, its folders not made.
+    void deepNamesStayCheap()
+    {
+        const QString deep = QStringLiteral("a/").repeated(30000) + QStringLiteral("f.txt");
+        const QString usual = QStringLiteral("b/").repeated(100) + QStringLiteral("g.txt");
+        const ArchiveTree tree(listingOf({{deep, false}, {usual, false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{deep, QStringLiteral("b")}));
+        QVERIFY(!tree.contains(QStringLiteral("a")));
+        // Fewer than a few thousand folders made.
+        QVERIFY(tree.items().size() < 200);
+        QCOMPARE(childPaths(tree, QStringLiteral("b/").repeated(99) + QLatin1Char('b')), QStringList{usual});
+    }
+
+    // Review finding: under that limit, many entries each 2000 folders
+    // deep still cost gigabytes. The folders made are capped in all: past
+    // that, entries are shown whole at the top.
+    void manyDeepNamesStayCheap()
+    {
+        QList<std::pair<QString, bool>> items;
+        for (int i = 0; i < 300; ++i)
+            items.append({QStringLiteral("%1/").arg(i) + QStringLiteral("a/").repeated(2040) + QStringLiteral("f"), false});
+        const ArchiveTree tree(listingOf(items));
+        qsizetype characters = 0;
+        for (const ArchiveEntry &entry : tree.items())
+            characters += entry.isFolder ? entry.path.size() : 0;
+        QVERIFY2(characters < 64 * 1024 * 1024, qPrintable(QString::number(characters)));
+        // Each entry still reachable: in its folder, or at the top.
+        int found = 0;
+        for (const ArchiveEntry &entry : tree.items())
+            found += entry.isFolder ? 0 : 1;
+        QCOMPARE(found, 300);
+    }
+
     void allFoldersRecorded()
     {
         const ArchiveTree tree(listingOf({{"dir", true},

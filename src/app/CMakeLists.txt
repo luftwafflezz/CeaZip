@@ -36,6 +36,8 @@ add_library(ceazip_app STATIC
     ReportDialog.cpp
     PathsDialog.h
     PathsDialog.cpp
+    TextSafety.h
+    TextSafety.cpp
     Theme.h
     Theme.cpp
     AppIcon.h

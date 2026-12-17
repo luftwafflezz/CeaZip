@@ -138,6 +138,9 @@ private:
         QDateTime modified;
         qint64 size = -1;
         core::Secret secret;
+        // Status change time: any write or replacement moves it, whatever
+        // the modification time is set back to.
+        QDateTime changed;
     };
 
     void createActions();
@@ -243,9 +246,15 @@ private:
     // Runs program with arguments(staging) writing to a new hidden folder
     // beside folder, then moves what it wrote into folder with the
     // overwrite policy.
+    // Its names as of version, checked for any leading out of the folder;
+    // then, if none, then. Listed again when the file changed since.
+    void checkZpaqNames(const QString &archive, int version, const std::function<void()> &then);
+    // A wrong password a task reports is not sent again.
+    void forgetWrongPassword(launcher::TaskRunner *runner);
     void extractThroughStaging(const QString &archive, const QString &folder,
                                const QString &program,
-                               const std::function<QStringList(const QString &staging)> &arguments);
+                               const std::function<QStringList(const QString &staging)> &arguments,
+                               bool sevenZipStyle = false);
     // Warn and return true when there are names leading out of the folder.
     bool refuseUnsafeNames(const QString &archive, const QStringList &unsafe);
     // Warn and return true when the shown ACE archive is encrypted.

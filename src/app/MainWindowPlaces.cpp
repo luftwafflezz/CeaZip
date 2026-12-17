@@ -10,6 +10,7 @@
 // places inside archives keep the folder instead of a filter.
 
 #include "MainWindow.h"
+#include "TextSafety.h"
 
 #include "core/FileTypes.h"
 #include "core/History.h"
@@ -218,7 +219,7 @@ void MainWindow::showBookmarks()
         QString tip = core::addressText(bookmark.location);
         if (!bookmark.description.isEmpty())
             tip += QLatin1Char('\n') + bookmark.description;
-        item->setToolTip(0, tip);
+        item->setToolTip(0, plainTip(tip));
         item->setData(0, kIndexRole, i);
     }
 }
@@ -234,7 +235,7 @@ void MainWindow::fillBookmarksMenu()
         const core::Bookmark &bookmark = m_bookmarks.at(i);
         QAction *action = m_bookmarksMenu->addAction(placeIcon(bookmark.location.isInArchive()),
                                                      core::bookmarkName(bookmark));
-        action->setToolTip(core::addressText(bookmark.location));
+        action->setToolTip(plainTip(core::addressText(bookmark.location)));
         connect(action, &QAction::triggered, this, [this, i]() { openBookmark(i); });
     }
 }
@@ -282,7 +283,7 @@ void MainWindow::showHistory()
             auto *item = new QTreeWidgetItem(group);
             const QString name = info.fileName();
             item->setText(0, name.isEmpty() ? path : name);
-            item->setToolTip(0, path);
+            item->setToolTip(0, plainTip(path));
             item->setIcon(0, placeIcon(isArchive));
             item->setData(0, kPathRole, path);
             item->setData(0, kIsArchiveRole, isArchive);

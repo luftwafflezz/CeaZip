@@ -98,6 +98,7 @@ KeyToolsDialog::KeyToolsDialog(QWidget *parent)
     keyfileButton->setObjectName(QStringLiteral("createKeyfile"));
     connect(keyfileButton, &QPushButton::clicked, this, &KeyToolsDialog::createKeyfile);
     m_keyfileStatus = new QLabel(keyfileBox);
+    m_keyfileStatus->setTextFormat(Qt::PlainText);
     m_keyfileStatus->setObjectName(QStringLiteral("keyfileStatus"));
     m_keyfileStatus->setWordWrap(true);
     auto *keyfileLayout = new QVBoxLayout(keyfileBox);

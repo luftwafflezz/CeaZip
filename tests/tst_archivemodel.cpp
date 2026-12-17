@@ -13,6 +13,7 @@
 #include <QSignalSpy>
 #include <QSortFilterProxyModel>
 #include <QTest>
+#include <QTextDocument>
 
 using namespace ceazip;
 using app::ArchiveModel;
@@ -119,6 +120,23 @@ private slots:
         QCOMPARE(text(1, ArchiveModel::TypeColumn), QStringLiteral("Folder"));
         // Unknown sizes stay blank rather than showing 0.
         QCOMPARE(text(1, ArchiveModel::SizeColumn), QString());
+    }
+
+    // Review finding: a name shown as HTML in its tooltip could load any
+    // local file (<img src="/dev/zero"> never ends). Shown as it is.
+    void tooltipShowsNameAsText()
+    {
+        core::ArchiveListing listing;
+        listing.valid = true;
+        listing.entries << file(QStringLiteral("<img src=\"/dev/zero\">"), 1);
+        ArchiveModel model;
+        model.setListing(listing);
+        model.showFlat();
+        const QString tip = model.data(model.index(0, ArchiveModel::NameColumn), Qt::ToolTipRole).toString();
+        QTextDocument document;
+        document.setHtml(tip);
+        QVERIFY2(Qt::mightBeRichText(tip), qPrintable(tip));
+        QCOMPARE(document.toPlainText(), QStringLiteral("<img src=\"/dev/zero\">"));
     }
 
     void encryptedItemsAreMarked()

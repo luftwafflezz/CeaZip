@@ -54,6 +54,7 @@ CommentDialog::CommentDialog(const QString &archiveName, const QString &comment,
     m_edit->setObjectName(QStringLiteral("comment"));
     m_shown = CommentDialog::comment();
     m_note = new QLabel(this);
+    m_note->setTextFormat(Qt::PlainText); // It may show names.
     m_note->setObjectName(QStringLiteral("note"));
     m_note->setWordWrap(true);
     m_note->setVisible(false);

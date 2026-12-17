@@ -40,6 +40,7 @@ TaskDialog::TaskDialog(const QString &title, launcher::TaskRunner *runner, QWidg
     m_closeButton->setEnabled(false);
 
     auto *layout = new QVBoxLayout(this);
+    m_status->setTextFormat(Qt::PlainText); // Messages may name files.
     layout->addWidget(m_status);
     layout->addWidget(m_progress);
     layout->addWidget(m_log, 1);

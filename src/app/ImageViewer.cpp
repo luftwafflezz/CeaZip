@@ -90,6 +90,7 @@ ImageViewer::ImageViewer(const QStringList &images, int current, QWidget *parent
     m_picture = new Canvas(this);
     m_picture->setObjectName(QStringLiteral("picture"));
     m_message = new QLabel(this);
+    m_message->setTextFormat(Qt::PlainText); // It may show names.
     m_message->setObjectName(QStringLiteral("message"));
     m_message->setAlignment(Qt::AlignCenter);
     m_message->setWordWrap(true);
