@@ -27,6 +27,9 @@
 #include <QPainter>
 #include <QSaveFile>
 #include <QTransform>
+#include <QtEndian>
+
+#include <algorithm>
 
 namespace ceazip::app {
 
@@ -168,6 +171,36 @@ QImage turned(const QImage &image, Turn turn)
     return image;
 }
 
+namespace {
+
+// The frames an animated PNG says it has (its acTL chunk, before the
+// image data); 1 for any other file. Qt reads the first frame only, and
+// counts one.
+int pngFrames(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.read(8) != QByteArray("\x89PNG\r\n\x1a\n", 8))
+        return 1;
+    while (true) {
+        const QByteArray head = file.read(8);
+        if (head.size() != 8)
+            return 1;
+        const quint32 length = qFromBigEndian<quint32>(head.constData());
+        const QByteArray type = head.mid(4);
+        if (type == "IDAT" || type == "IEND")
+            return 1;
+        if (type == "acTL") {
+            const QByteArray data = file.read(4);
+            return data.size() == 4 ? std::max<int>(2, int(std::min<quint32>(qFromBigEndian<quint32>(data.constData()), 1u << 30)))
+                                    : 2;
+        }
+        if (!file.seek(file.pos() + qint64(length) + 4))
+            return 1;
+    }
+}
+
+} // namespace
+
 QString runImageJob(const QString &path, const ImageJob &job, QString *error)
 {
     const QString name = QFileInfo(path).fileName();
@@ -178,11 +211,12 @@ QString runImageJob(const QString &path, const ImageJob &job, QString *error)
     const QByteArray sourceFormat = reader.format();
     // Only the first page or frame is read: written over the file, the
     // others would be lost.
-    if (job.replace && job.format == ImageFormat::Keep && reader.imageCount() > 1) {
+    const int frames = std::max(reader.imageCount(), pngFrames(path));
+    if (job.replace && job.format == ImageFormat::Keep && frames > 1) {
         *error = tr("%1 has %2 pages or frames, and only the first can be edited: replacing it would lose the "
                     "others. Write new files instead.")
                      .arg(name)
-                     .arg(reader.imageCount());
+                     .arg(frames);
         return QString();
     }
     QImage image = reader.read();

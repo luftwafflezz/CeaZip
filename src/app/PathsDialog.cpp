@@ -30,6 +30,7 @@ namespace ceazip::app {
 
 PathsDialog::PathsDialog(const QStringList &lines, QWidget *parent)
     : QDialog(parent)
+    , m_lines(lines)
 {
     setWindowTitle(tr("Copy paths"));
     m_text = new QPlainTextEdit(this);
@@ -42,7 +43,8 @@ PathsDialog::PathsDialog(const QStringList &lines, QWidget *parent)
     copy->setObjectName(QStringLiteral("copy"));
     copy->setDefault(true);
     connect(copy, &QPushButton::clicked, this, [this]() {
-        QGuiApplication::clipboard()->setText(m_text->toPlainText());
+        // The lines as given: toPlainText() makes no-break spaces plain.
+        QGuiApplication::clipboard()->setText(m_lines.join(QLatin1Char('\n')));
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *layout = new QVBoxLayout(this);

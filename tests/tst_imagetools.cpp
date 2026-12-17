@@ -6,6 +6,7 @@
 #include "app/ImageTools.h"
 
 #include <QFile>
+#include <QtEndian>
 #include <QImage>
 #include <QImageReader>
 #include <QTemporaryDir>
@@ -145,10 +146,55 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray("not an image"));
     }
 
+    // Review finding: Qt reads an animated PNG as its first frame only,
+    // and says it has one: replacing it kept that frame alone.
+    void animatedPngIsNotReplaced()
+    {
+        QTemporaryDir dir;
+        const QString png = dir.filePath(QStringLiteral("moving.png"));
+        QImage image(4, 2, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(png));
+        // An acTL chunk after IHDR makes it animated (its frames are not
+        // needed for the check).
+        QFile file(png);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray bytes = file.readAll();
+        file.close();
+        QByteArray chunk("acTL");
+        chunk += QByteArray::fromHex("0000000200000000");
+        QByteArray crc(4, '\0');
+        quint32 sum = 0xffffffffu; // PNG's CRC-32, over the type and data.
+        for (const char c : std::as_const(chunk)) {
+            sum ^= quint8(c);
+            for (int bit = 0; bit < 8; ++bit)
+                sum = (sum >> 1) ^ (0xedb88320u & (0u - (sum & 1u)));
+        }
+        qToBigEndian<quint32>(~sum, crc.data());
+        QByteArray length(4, '\0');
+        qToBigEndian<quint32>(8, length.data());
+        bytes.insert(8 + 25, length + chunk + crc); // After the signature and IHDR.
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(bytes);
+        file.close();
+        QVERIFY(!QImage(png).isNull());
+        ImageJob job;
+        job.turn = Turn::Right;
+        QString error;
+        QCOMPARE(runImageJob(png, job, &error), QString());
+        QVERIFY2(error.contains(QStringLiteral("moving.png")), qPrintable(error));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bytes);
+    }
+
     // An image of several pages (TIFF): replacing would keep the first
     // only, so it is refused; beside it, the first page is written.
     void severalPagesAreNotReplaced()
     {
+        // Review finding: without qt6-imageformats (no TIFF), makepkg's
+        // check failed here.
+        if (!QImageReader::supportedImageFormats().contains("tiff"))
+            QSKIP("Qt reads no TIFF here (qt6-imageformats)");
         QTemporaryDir dir;
         const QString tif = dir.filePath(QStringLiteral("pages.tif"));
         QVERIFY(QFile::copy(QStringLiteral(CEAZIP_TEST_DATA_DIR "/images/three-pages.tif"), tif));
@@ -210,6 +256,8 @@ private slots:
     // exists; b.png stays.
     void convertingKeepsOtherFiles()
     {
+        if (!QImageReader::supportedImageFormats().contains("tiff"))
+            QSKIP("Qt reads no TIFF here (qt6-imageformats)");
         QTemporaryDir dir;
         const QString png = dir.filePath(QStringLiteral("b.png"));
         QVERIFY(marked(8, 8).save(png));

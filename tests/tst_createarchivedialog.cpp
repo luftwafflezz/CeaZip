@@ -216,6 +216,12 @@ private slots:
         QVERIFY(!dialog.problem().isEmpty());
         child<QLineEdit>(dialog, "name")->setText(QStringLiteral("a/b"));
         QVERIFY(!dialog.problem().isEmpty());
+        // Review finding: "." and ".." wrote beside or above the folder
+        // (UPX), or hidden "..7z" files.
+        for (const char *name : {".", ".."}) {
+            child<QLineEdit>(dialog, "name")->setText(QLatin1String(name));
+            QVERIFY2(!dialog.problem().isEmpty(), name);
+        }
         child<QLineEdit>(dialog, "name")->setText(QStringLiteral("ok"));
         child<QLineEdit>(dialog, "folder")->setText(path("missing"));
         QVERIFY(!dialog.problem().isEmpty());

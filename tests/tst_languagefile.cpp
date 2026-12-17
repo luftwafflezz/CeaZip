@@ -148,6 +148,34 @@ private slots:
         QCOMPARE(files[1].path, QDir(kFirst).filePath(QStringLiteral("xx.txt")));
     }
 
+    // Review finding: fr.txt and fr_alt.txt both showed as "Français";
+    // the same name shows its file too.
+    void sameNamesShowTheirFiles()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"fr.txt", "fr_alt.txt"}) {
+            QFile file(dir.filePath(QLatin1String(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QFile sample(kFirst + QStringLiteral("/xx.txt"));
+            QVERIFY(sample.open(QIODevice::ReadOnly));
+            file.write(sample.readAll().replace("Testish", "Fran\xc3\xa7" "ais"));
+        }
+        const QList<LanguageFileInfo> files = findLanguageFiles({dir.path()});
+        QCOMPARE(files.size(), 2);
+        QStringList names{files[0].languageName, files[1].languageName};
+        names.sort();
+        QCOMPARE(names, (QStringList{QStringLiteral("Français (fr.txt)"), QStringLiteral("Français (fr_alt.txt)")}));
+    }
+
+    // Review finding: the shipped pt-br.txt called itself "English".
+    void shippedNamesAreTheirLanguages()
+    {
+        const std::optional<LanguageFile> file =
+            readLanguageFile(QStringLiteral(CEAZIP_LANG_DIR "/pt-br.txt"));
+        QVERIFY(file);
+        QVERIFY2(file->languageName.contains(QStringLiteral("Portugu")), qPrintable(file->languageName));
+    }
+
     void findSkipsInvalidAndMissingFolders()
     {
         const QList<LanguageFileInfo> files =

@@ -16,6 +16,7 @@
 #include "pea/PasswordList.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QMainWindow>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -339,6 +340,9 @@ private:
     // its own; removed with the window.
     std::unique_ptr<QTemporaryDir> m_openedFiles;
     int m_openedCount = 0;
+    // Archives opened from inside others: where each came from, for Up
+    // at its root (PeaZip goes back there too).
+    QHash<QString, core::Location> m_openedFrom;
     QString m_pendingSelect; // Name to select once the disk folder loads.
 
     QAction *m_openAction = nullptr;

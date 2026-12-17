@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QStringList>
 
 class QPlainTextEdit;
 
@@ -35,6 +36,7 @@ public:
     explicit PathsDialog(const QStringList &lines, QWidget *parent = nullptr);
 
 private:
+    QStringList m_lines;
     QPlainTextEdit *m_text = nullptr;
 };
 

@@ -982,6 +982,36 @@ private slots:
         QCOMPARE(offered, m_home);
     }
 
+    // Review finding: Up at the root of an archive opened from another went
+    // to the temporary folder it was extracted to; it goes back to the
+    // archive it came from, as in PeaZip.
+    void upFromNestedArchiveGoesBack()
+    {
+        const QString inner = m_tmp.filePath(QStringLiteral("inner.zip"));
+        sevenZip({QStringLiteral("a"), inner, m_tmp.filePath(QStringLiteral("src/b.txt"))});
+        const QString outer = home("outer.7z");
+        sevenZip({QStringLiteral("a"), outer, inner, m_tmp.filePath(QStringLiteral("src/dir"))});
+        m_window->openArchive(outer);
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        activate(QStringLiteral("inner.zip"));
+        QTRY_VERIFY(m_window->location().isInArchive() && m_window->location().archive.endsWith(QStringLiteral("/inner.zip"))
+                    && m_window->location().archive != inner);
+        QTRY_VERIFY(!visibleTaskDialog());
+        m_window->goUp();
+        QTRY_COMPARE(m_window->location(), archiveLocation(outer));
+        QCOMPARE(m_view->currentIndex().data().toString(), QStringLiteral("inner.zip"));
+    }
+
+    // Review finding: Copy all made no-break spaces in names plain ones,
+    // naming files that are not there.
+    void copyPathsKeepsNoBreakSpaces()
+    {
+        const QString line = QStringLiteral("/tmp/a\u00a0b.txt");
+        app::PathsDialog dialog({line});
+        dialog.findChild<QPushButton *>(QStringLiteral("copy"))->click();
+        QCOMPARE(QGuiApplication::clipboard()->text(), line);
+    }
+
     void restartWarnsAboutOpenedFiles()
     {
         // Their folder goes with this window: an editor showing one would

@@ -22,6 +22,7 @@
 #include "core/TextLines.h"
 
 #include <QDir>
+#include <QHash>
 #include <QFile>
 #include <QSet>
 #include <QStandardPaths>
@@ -178,6 +179,19 @@ QList<LanguageFileInfo> findLanguageFiles(const QStringList &folders)
             seen.insert(name);
             found.append({name, path, file->languageName});
         }
+    }
+    // Names shown twice (fr.txt and fr_alt.txt are both "Français") show
+    // their files too. default.txt is not shown: CeaZip has its English
+    // built in.
+    const QString builtIn = QStringLiteral("default.txt");
+    QHash<QString, int> uses;
+    for (const LanguageFileInfo &info : std::as_const(found)) {
+        if (info.fileName != builtIn)
+            ++uses[info.languageName];
+    }
+    for (LanguageFileInfo &info : found) {
+        if (info.fileName != builtIn && uses.value(info.languageName) > 1)
+            info.languageName += QStringLiteral(" (%1)").arg(info.fileName);
     }
     std::sort(found.begin(), found.end(), [](const LanguageFileInfo &a, const LanguageFileInfo &b) {
         return QString::localeAwareCompare(a.languageName, b.languageName) < 0;
