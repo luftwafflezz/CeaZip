@@ -45,6 +45,22 @@ class TestArchiveTree : public QObject
     Q_OBJECT
 
 private slots:
+    // Review finding: a 117 KB zip with one entry 30000 folders deep
+    // crashed CeaZip (a call per folder) after 1.6 GB (each folder's whole
+    // path kept). Deeper than a path Linux can open: shown whole at the
+    // top, its folders not made.
+    void deepNamesStayCheap()
+    {
+        const QString deep = QStringLiteral("a/").repeated(30000) + QStringLiteral("f.txt");
+        const QString usual = QStringLiteral("b/").repeated(100) + QStringLiteral("g.txt");
+        const ArchiveTree tree(listingOf({{deep, false}, {usual, false}}));
+        QCOMPARE(childPaths(tree, QString()), (QStringList{deep, QStringLiteral("b")}));
+        QVERIFY(!tree.contains(QStringLiteral("a")));
+        // Fewer than a few thousand folders made.
+        QVERIFY(tree.items().size() < 200);
+        QCOMPARE(childPaths(tree, QStringLiteral("b/").repeated(99) + QLatin1Char('b')), QStringList{usual});
+    }
+
     void allFoldersRecorded()
     {
         const ArchiveTree tree(listingOf({{"dir", true},
