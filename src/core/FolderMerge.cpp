@@ -129,8 +129,9 @@ void dropModesIn(int dirFd, mode_t mask, int depth)
             wanted |= S_IRWXU;
             folders << name;
         }
-        if ((st.st_mode & 07777) != wanted)
-            ::fchmodat(::dirfd(dir), name.constData(), wanted, 0);
+        // One that cannot be changed is left: it is the user's own file.
+        if ((st.st_mode & 07777) != wanted && ::fchmodat(::dirfd(dir), name.constData(), wanted, 0) != 0)
+            continue;
     }
     for (const QByteArray &name : folders) {
         const int fd = ::openat(::dirfd(dir), name.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
