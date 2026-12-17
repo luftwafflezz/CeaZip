@@ -46,6 +46,7 @@
 #include <chrono>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -100,22 +101,91 @@ QByteArray pbkdf2(const std::string &hash, size_t iterations, const QByteArray &
 
 // Botan's scrypt does not stop midway, and at multipliers 5-7 takes some
 // 13 s and 1 GiB: it runs on its own thread, and a stop is heard within a
-// moment, the thread left to end alone with its own copies.
+// moment. A stopped one goes on with its own copies; at most two do, and
+// the process waits for them as it ends, before Botan's own statics go.
+struct ScryptWork
+{
+    QByteArray material;
+    QByteArray salt;
+    QByteArray out;
+    std::exception_ptr error;
+    std::atomic<bool> done{false};
+    ~ScryptWork()
+    {
+        material.fill(0);
+        out.fill(0);
+    }
+};
+
+class StoppedScrypts
+{
+public:
+    static StoppedScrypts &instance()
+    {
+        // Botan's statics made first, by a derivation too small to take
+        // time: then they are destroyed after this, which joins.
+        static const bool warmed = [] {
+            uint8_t out[16];
+            Botan::PasswordHashFamily::create_or_throw("Scrypt")
+                ->from_params(2, 1, 1)
+                ->derive_key(out, sizeof out, "w", 1, reinterpret_cast<const uint8_t *>("salt"), 4);
+            return true;
+        }();
+        Q_UNUSED(warmed);
+        static StoppedScrypts stopped;
+        return stopped;
+    }
+
+    void add(std::thread thread, std::shared_ptr<ScryptWork> work)
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_running.push_back({std::move(thread), std::move(work)});
+    }
+
+    int running()
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        // The ended ones joined.
+        for (auto it = m_running.begin(); it != m_running.end();) {
+            if (it->work->done) {
+                it->thread.join();
+                it = m_running.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        return int(m_running.size());
+    }
+
+    ~StoppedScrypts()
+    {
+        for (Running &stopped : m_running)
+            stopped.thread.join();
+    }
+
+private:
+    struct Running
+    {
+        std::thread thread;
+        std::shared_ptr<ScryptWork> work;
+    };
+    std::mutex m_mutex;
+    std::vector<Running> m_running;
+};
+
 QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, const QByteArray &salt, int size,
                   const std::function<bool()> &keepGoing)
 {
+    StoppedScrypts &stopped = StoppedScrypts::instance();
+    // At most two stopped ones go on: a third waits for one to end.
+    while (stopped.running() >= 2) {
+        if (keepGoing && !keepGoing())
+            return {};
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
     if (keepGoing && !keepGoing())
         return {};
-    struct Work
-    {
-        QByteArray material;
-        QByteArray salt;
-        QByteArray out;
-        std::exception_ptr error;
-        std::atomic<bool> done{false};
-        ~Work() { material.fill(0); out.fill(0); }
-    };
-    auto work = std::make_shared<Work>();
+    auto work = std::make_shared<ScryptWork>();
     work->material = material;
     work->material.detach();
     work->salt = salt;
@@ -134,7 +204,7 @@ QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, cons
     });
     while (!work->done) {
         if (keepGoing && !keepGoing()) {
-            thread.detach();
+            stopped.add(std::move(thread), work);
             return {};
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -157,6 +227,11 @@ std::optional<DerivedKey> finish(QByteArray *bytes, int keySize)
 }
 
 } // namespace
+
+int scryptThreadsRunning()
+{
+    return StoppedScrypts::instance().running();
+}
 
 std::optional<DerivedKey> deriveKey(Cipher cipher, KeySchedule schedule, int multiplier,
                                     const QByteArray &material, const QByteArray &salt,

@@ -349,6 +349,8 @@ private slots:
         QTest::addColumn<QString>("name");
         QTest::newRow("brackets") << QStringLiteral("Movie [1080p].mkv");
         QTest::newRow("hidden") << QStringLiteral(".hidden.bin");
+        // Wildcards match themselves too: this one guards the comparison,
+        // it did not fail before.
         QTest::newRow("star") << QStringLiteral("a*b?.bin");
     }
 

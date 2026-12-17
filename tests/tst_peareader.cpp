@@ -322,6 +322,25 @@ private slots:
         QVERIFY2(clock.elapsed() < 2000, qPrintable(QString::number(clock.elapsed())));
     }
 
+    // Review finding: each stopped scrypt went on alone (1 GiB, some 13 s),
+    // as many as were stopped, and the process could end under them. They
+    // are counted, at most two at a time, and waited for at exit.
+    void stoppedScryptsAreKept()
+    {
+        QElapsedTimer clock;
+        auto stopSoon = [&clock] { return clock.elapsed() < 100; };
+        for (int i = 0; i < 2; ++i) {
+            clock.start();
+            QVERIFY(!deriveKey(Cipher::Aes, KeySchedule::Scrypt, 5, QByteArray("m"), QByteArray(16, 's'), stopSoon));
+        }
+        QCOMPARE(scryptThreadsRunning(), 2);
+        // A third waits for one of them; stopped meanwhile, it starts none.
+        clock.start();
+        QVERIFY(!deriveKey(Cipher::Aes, KeySchedule::Scrypt, 5, QByteArray("m"), QByteArray(16, 's'), stopSoon));
+        QVERIFY(scryptThreadsRunning() <= 2);
+        QTRY_COMPARE_WITH_TIMEOUT(scryptThreadsRunning(), 0, 120000);
+    }
+
     void wrongPasswordIsReported_data()
     {
         QTest::addColumn<QString>("archive");

@@ -313,20 +313,38 @@ private:
         }
         int fd = ::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
         // Read-only (all of .git/objects): its owner may write it after
-        // all, as PeaZip clears the read-only attribute first. The file
-        // opened is checked to be the one looked at, below.
-        if (fd < 0 && errno == EACCES && st.st_uid == ::geteuid() && S_ISREG(st.st_mode)
-            && ::fchmodat(dirFd, name.constData(), (st.st_mode & 07777) | S_IWUSR, 0) == 0)
-            fd = ::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+        // all, as PeaZip clears the read-only attribute first. Changed
+        // through a handle on the file looked at (not its name, which could
+        // be a link by now), and put back if it is not wiped.
+        int made = -1;
+        if (fd < 0 && errno == EACCES && st.st_uid == ::geteuid() && S_ISREG(st.st_mode)) {
+            made = ::openat(dirFd, name.constData(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+            struct stat held {};
+            if (made >= 0 && ::fstat(made, &held) == 0 && held.st_dev == st.st_dev && held.st_ino == st.st_ino
+                && S_ISREG(held.st_mode)) {
+                const QByteArray self = "/proc/self/fd/" + QByteArray::number(made);
+                if (::chmod(self.constData(), (st.st_mode & 07777) | S_IWUSR) == 0)
+                    fd = ::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+            }
+        }
+        const Fd writable(made);
+        auto restoreMode = [&writable, &st]() {
+            if (writable.fd >= 0) {
+                const QByteArray self = "/proc/self/fd/" + QByteArray::number(writable.fd);
+                (void)!::chmod(self.constData(), st.st_mode & 07777);
+            }
+        };
         const Fd file(fd);
         struct stat opened {};
         if (file.fd < 0 || ::fstat(file.fd, &opened) != 0) {
             m_result->failed << tr("%1: %2").arg(path, systemError());
+            restoreMode();
             return true;
         }
         // The file opened is the one looked at, still with one name.
         if (opened.st_dev != st.st_dev || opened.st_ino != st.st_ino || opened.st_nlink != 1) {
             m_result->failed << tr("%1: changed while it was deleted; left").arg(path);
+            restoreMode();
             return true;
         }
         const qint64 size = opened.st_size;

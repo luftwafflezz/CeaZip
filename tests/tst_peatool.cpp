@@ -456,6 +456,16 @@ private slots:
         QCOMPARE(result.exit, int(PeaToolWarning));
         QVERIFY(!result.out.contains(QStringLiteral("Everything is OK")));
         QVERIFY2(result.out.contains(QStringLiteral("caf")), qPrintable(result.out));
+
+        // A pipe is skipped whatever its name, as pipes are (review
+        // finding: one with such a name made a warning).
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("piped")));
+        writeTo(dir.filePath(QStringLiteral("piped/ok.txt")), "1");
+        const QByteArray pipe = QFile::encodeName(dir.filePath(QStringLiteral("piped"))) + "/p\xe9pe";
+        QCOMPARE(::mkfifo(pipe.constData(), 0600), 0);
+        const Run piped = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"),
+                               QStringLiteral("ON"), dir.filePath(QStringLiteral("piped"))});
+        QCOMPARE(piped.exit, int(PeaToolOk));
     }
 
     void checkFollowsLinkedInputsOnly()

@@ -346,8 +346,11 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
         // With a keyfile and no password, "default", as PeaZip.
         const QString password =
             m_password->text().isEmpty() && !options.keyfile.isEmpty() ? QStringLiteral("default") : m_password->text();
-        options.peaCascade = pea::peaCascadeFits(password.toUtf8().size(),
-                                                 options.keyfile.isEmpty() ? 0 : QFileInfo(options.keyfile).size());
+        // What ceazip-pea reads of the keyfile: its first 2048 bytes; all
+        // of them from a pipe or device, whose size says 0.
+        const QFileInfo keyfile(options.keyfile);
+        const qint64 keyfileBytes = options.keyfile.isEmpty() ? 0 : keyfile.isFile() ? keyfile.size() : 2048;
+        options.peaCascade = pea::peaCascadeFits(password.toUtf8().size(), keyfileBytes);
     }
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();

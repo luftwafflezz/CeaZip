@@ -30,6 +30,7 @@
 #include <QFile>
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -51,7 +52,15 @@ QList<QByteArray> undecodableNames(const QString &folder)
         return names;
     while (const struct dirent *entry = ::readdir(dir)) {
         const QByteArray raw(entry->d_name);
-        if (raw != "." && raw != ".." && QFile::encodeName(QFile::decodeName(raw)) != raw)
+        if (raw == "." || raw == ".." || QFile::encodeName(QFile::decodeName(raw)) == raw)
+            continue;
+        // Only what would be checked: files and folders, or links to files.
+        struct stat st {};
+        if (::fstatat(::dirfd(dir), raw.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0)
+            continue;
+        if (S_ISLNK(st.st_mode) && (::fstatat(::dirfd(dir), raw.constData(), &st, 0) != 0 || !S_ISREG(st.st_mode)))
+            continue;
+        if (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode))
             names << raw;
     }
     ::closedir(dir);
