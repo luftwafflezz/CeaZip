@@ -113,6 +113,9 @@ private slots:
         QTest::newRow("relative") << "docs" << false << Location() << "";
         QTest::newRow("empty") << "" << false << Location() << "";
         QTest::newRow("other user's home") << "~bob/x" << false << Location() << "";
+        // Review finding: a name ending in a space, given on the command
+        // line, lost it. The address bar trims what is typed itself.
+        QTest::newRow("trailing space kept") << "/home/u/a.zip " << false << Location() << "";
     }
 
     void parseAddress()

@@ -54,10 +54,10 @@ QString usage()
               "stream-check|encryption mode [password keyfile | keyfile] FROMCL inputs... | FROMFILE list\n"
               "       ceazip-pea RFS output|AUTONAME volume-size check BATCH[_REPORT]|HIDDEN[_REPORT] file\n"
               "       ceazip-pea RFJ first-volume.001 BATCH[_REPORT]|HIDDEN[_REPORT] output|AUTONAME\n"
-              "       ceazip-pea CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders...\n"
+              "       ceazip-pea CHECK HEX|LSBHEX|BASE64 algorithms...|ALL ON files-and-folders... | FROMFILE list\n"
               "       ceazip-pea COMPARE file file\n"
               "       ceazip-pea WIPE QUICK|RECYCLE|ZERO|ONE|VERY_FAST|FAST|MEDIUM|SLOW|VERY_SLOW|HEADER "
-              "files-and-folders...\n");
+              "files-and-folders... | FROMFILE list\n");
 }
 
 // A check algorithm by PeaZip's name ("CRC32", "NOALGO"...).
@@ -260,6 +260,30 @@ struct Secret
     QString keyfile;
 };
 
+// The paths of a list file, one a line (FROMFILE); none if unreadable.
+std::optional<QStringList> readListFile(const QString &path, const PeaToolIo &io)
+{
+    QFile list(path);
+    if (!list.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        io.out(tr("The list %1 could not be read.\n").arg(path));
+        return std::nullopt;
+    }
+    QStringList paths;
+    for (const QByteArray &line : list.readAll().split('\n')) {
+        if (!line.trimmed().isEmpty())
+            paths << QString::fromUtf8(line.endsWith('\r') ? line.chopped(1) : line);
+    }
+    return paths;
+}
+
+// Inputs given as paths, or as FROMFILE and a list.
+std::optional<QStringList> inputsOf(const QStringList &given, const PeaToolIo &io)
+{
+    if (given.size() == 2 && given.first().toUpper() == QStringLiteral("FROMFILE"))
+        return readListFile(given.at(1), io);
+    return given;
+}
+
 int pea(const QStringList &arguments, const PeaToolIo &io)
 {
     // parse_pea_cl
@@ -345,15 +369,10 @@ int pea(const QStringList &arguments, const PeaToolIo &io)
     if (method == QStringLiteral("FROMCL")) {
         inputs = arguments.mid(next + 1);
     } else if (method == QStringLiteral("FROMFILE") && arguments.size() > next + 1) {
-        QFile list(arguments.at(next + 1));
-        if (!list.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            io.out(tr("The list %1 could not be read.\n").arg(arguments.at(next + 1)));
+        const std::optional<QStringList> listed = readListFile(arguments.at(next + 1), io);
+        if (!listed)
             return PeaToolUsage;
-        }
-        for (const QByteArray &line : list.readAll().split('\n')) {
-            if (!line.trimmed().isEmpty())
-                inputs << QString::fromUtf8(line.endsWith('\r') ? line.chopped(1) : line);
-        }
+        inputs = *listed;
     } else {
         io.out(tr("\"%1\" is not FROMCL or FROMFILE.\n").arg(arguments.value(next)));
         return PeaToolUsage;
@@ -592,6 +611,14 @@ int check(const QStringList &arguments, const PeaToolIo &io)
         return PeaToolUsage;
     }
 
+    const std::optional<QStringList> inputs = inputsOf(arguments.mid(at + 1), io);
+    if (!inputs)
+        return PeaToolUsage;
+    if (inputs->isEmpty()) {
+        io.out(tr("No input given after ON.\n"));
+        return PeaToolUsage;
+    }
+
     // Regular files, below folders too, in name order. Links inside folders
     // are not followed (they can loop), and pipes and devices are not read
     // (they can wait forever); folders that cannot be listed are reported.
@@ -619,7 +646,7 @@ int check(const QStringList &arguments, const PeaToolIo &io)
             }
         }
     };
-    for (const QString &input : arguments.mid(at + 1)) {
+    for (const QString &input : *inputs) {
         const QFileInfo info(input);
         if (info.isDir()) {
             // A folder given, or a link to one, is read.
@@ -635,7 +662,7 @@ int check(const QStringList &arguments, const PeaToolIo &io)
         }
     }
 
-    const QString folder = QFileInfo(arguments.value(at + 1)).absolutePath();
+    const QString folder = QFileInfo(inputs->first()).absolutePath();
     QByteArray saved;
     qint64 total = 0;
     for (const QString &file : std::as_const(files))
@@ -756,7 +783,10 @@ int wipeFiles(const QStringList &arguments, const PeaToolIo &io)
         io.out(usage());
         return PeaToolUsage;
     }
-    const WipeResult result = wipe(arguments.mid(2), *level, rawProgress(io));
+    const std::optional<QStringList> inputs = inputsOf(arguments.mid(2), io);
+    if (!inputs)
+        return PeaToolUsage;
+    const WipeResult result = wipe(*inputs, *level, rawProgress(io));
     io.err(QStringLiteral("\n"));
     for (const QString &failed : result.failed)
         io.out(tr("Not deleted: %1\n").arg(failed));

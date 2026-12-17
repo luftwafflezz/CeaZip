@@ -82,6 +82,10 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QLockFile>
+#include <QDateTime>
+#include <QPointer>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
@@ -173,6 +177,9 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     , m_sideSelector(new QComboBox(this))
     , m_history(core::diskLocation(QDir::homePath()))
 {
+    // Folders of files opened from archives, left by a CeaZip that ended
+    // without removing them (a crash): they may hold decrypted copies.
+    removeLeftOpenedFolders();
     // Names and comments from archives shown as text, not HTML.
     protectRichText();
     setWindowTitle(core::applicationName());
@@ -567,9 +574,12 @@ void MainWindow::activate(const QModelIndex &index)
         if (entry.isFolder) {
             const core::Location target =
                 core::archiveLocation(location().archive, core::ArchiveTree::normalized(entry.path));
-            // A folder in the flat view: browse it.
-            if (m_model->isFlat())
+            // A folder in the flat view: browse it, not saved as the
+            // default (setFlatView() saves it).
+            if (m_model->isFlat()) {
+                const QSignalBlocker blocker(m_flatAction);
                 m_flatAction->setChecked(false);
+            }
             go(target, Move::Visit);
         } else {
             openArchivedFile(entry);
@@ -594,7 +604,7 @@ void MainWindow::activate(const QModelIndex &index)
 
 void MainWindow::onAddressEntered()
 {
-    const QString text = m_address->text();
+    const QString text = m_address->text().trimmed();
     const std::optional<core::Target> target = core::parseAddress(
         text, QDir::homePath(), core::probeDisk,
         [this](const QString &path) { return core::canBrowse(path, browsePackages()); });
@@ -870,6 +880,20 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         }
     }
     options.outputDirectory = QDir(parentFolder).filePath(core::extractionFolderName(archive));
+    // A file of that name there (notes.txt beside notes.txt.gz, from gzip
+    // -k): another name.
+    auto takenByAFile = [](const QString &path) {
+        const QFileInfo info(path);
+        return (info.exists() || info.isSymLink()) && !info.isDir();
+    };
+    if (takenByAFile(options.outputDirectory))
+        options.outputDirectory += QStringLiteral("_extracted");
+    if (takenByAFile(options.outputDirectory))
+        options.outputDirectory = core::freeNumberedPath(options.outputDirectory, takenByAFile);
+    // Made here for the whole archive: one folder alone in it is lifted
+    // out (a selection keeps its paths in the archive's folder).
+    const bool madeHere = !selectedOnly && !QFileInfo::exists(options.outputDirectory)
+                          && !QFileInfo(options.outputDirectory).isSymLink();
     options.filters = m_settings.filters();
     if (core::backendFor(archive) == core::Backend::Ace) {
         extractAce(archive, options.outputDirectory, selectedOnly);
@@ -898,7 +922,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
                                  .arg(options.outputDirectory));
         return;
     }
-    const QStringList arguments = core::sevenZipExtractArguments(archive, options);
+    // Names that are not UTF-8 matched with '?' (and wildcards on).
+    const QStringList arguments = core::sevenZipMatchingUndecodable(core::sevenZipExtractArguments(archive, options));
     if (core::sevenZipReadsPatterns(arguments)) {
         // With filters, 7-Zip reads these names as patterns.
         QStringList names{archive};
@@ -912,8 +937,57 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
             return;
         }
     }
-    forgetWrongPassword(runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments,
-                                options.outputDirectory, core::sevenZipPasswordInput(m_secret.combined())));
+    launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments,
+                                           options.outputDirectory, core::sevenZipPasswordInput(m_secret.combined()));
+    forgetWrongPassword(runner);
+    if (!runner)
+        return;
+    // A selection 7-Zip finds none of is not "done".
+    runner->setNothingProcessedIsAWarning(selectedOnly);
+    const QList<core::ArchiveEntry> &entries = m_model->listing().entries;
+    const bool tarball = entries.size() == 1 && !entries.first().isFolder
+                         && entries.first().path.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive);
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, runner, folder = options.outputDirectory, madeHere, tarball](const launcher::TaskResult &result) {
+                if (result.succeeded())
+                    afterExtraction(folder, madeHere, tarball, runner);
+            });
+}
+
+void MainWindow::afterExtraction(const QString &folder, bool madeHere, bool untar, launcher::TaskRunner *runner)
+{
+    QPointer<TaskDialog> dialog = qobject_cast<TaskDialog *>(runner->parent());
+    const QFileInfoList inside =
+        QDir(folder).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    if (untar && inside.size() == 1 && inside.first().isFile() && !inside.first().isSymLink()
+        && inside.first().fileName().endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive)) {
+        const QString tar = inside.first().absoluteFilePath();
+        // In a window of its own, once this one is closed.
+        if (dialog)
+            dialog->close();
+        QTimer::singleShot(0, this, [this, tar, folder, madeHere]() {
+            core::SevenZipExtractOptions options;
+            options.overwrite = m_settings.overwritePolicy();
+            options.outputDirectory = folder;
+            launcher::TaskRunner *untarring = runTask(tr("Extracting %1").arg(QFileInfo(tar).fileName()),
+                                                      core::sevenZipExtractArguments(tar, options), folder, QByteArray());
+            if (!untarring)
+                return;
+            connect(untarring, &launcher::TaskRunner::finished, this,
+                    [this, untarring, tar, folder, madeHere](const launcher::TaskResult &result) {
+                        if (!result.succeeded())
+                            return; // The tar is kept.
+                        QFile::remove(tar);
+                        afterExtraction(folder, madeHere, false, untarring);
+                    });
+        });
+        return;
+    }
+    if (!madeHere)
+        return;
+    const QString lifted = core::liftSingleFolder(folder);
+    if (dialog && lifted != folder)
+        dialog->setOutputFolder(lifted);
 }
 
 void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
@@ -938,6 +1012,7 @@ void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
         folder += QStringLiteral("_extracted");
     if (takenByAFile(folder))
         folder = core::freeNumberedPath(folder, takenByAFile);
+    const bool madeHere = !taken(folder);
     if (!QDir().mkpath(folder)) {
         QMessageBox::warning(this, tr("Cannot extract"), tr("%1 could not be created.").arg(folder));
         return;
@@ -960,7 +1035,7 @@ void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
     if (!runner)
         return;
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, part, output, policy, taken](const launcher::TaskResult &result) {
+            [this, runner, part, output, policy, taken, folder, madeHere](const launcher::TaskResult &result) {
                 if (!result.succeeded()) {
                     QFile::remove(part);
                     return;
@@ -992,7 +1067,9 @@ void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
                     QMessageBox::warning(this, tr("Cannot extract"),
                                          tr("%1 could not be written.").arg(target));
                     QFile::remove(part);
+                    return;
                 }
+                afterExtraction(folder, madeHere, target.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive), runner);
             });
 }
 
@@ -1211,6 +1288,10 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
         const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         QDir().mkpath(cache);
         m_openedFiles = std::make_unique<QTemporaryDir>(cache + QStringLiteral("/opened-XXXXXX"));
+        if (m_openedFiles->isValid()) {
+            m_openedLock = std::make_unique<QLockFile>(m_openedFiles->filePath(QStringLiteral(".lock")));
+            m_openedLock->tryLock(0);
+        }
         if (!m_openedFiles->isValid()) {
             m_openedFiles.reset();
             QMessageBox::warning(this, tr("Cannot open"),
@@ -1276,6 +1357,9 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
                 QFile::setPermissions(output, QFile::permissions(output)
                                                   & ~(QFile::ExeOwner | QFile::ExeUser
                                                       | QFile::ExeGroup | QFile::ExeOther));
+                // As it is now: changed later, it is offered on closing.
+                const QFileInfo info(output);
+                m_opened.append({output, info.lastModified(), info.size()});
                 if (core::canBrowse(output, browsePackages()))
                     go(core::archiveLocation(output), Move::Visit);
                 else
@@ -1547,10 +1631,22 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
     }
     // zpaq's codes are 7-Zip's: 1 is a warning (a file it could not read).
     const bool zpaqType = options.type == core::ArchiveType::Zpaq;
+    // Inputs too many for the command line: 7-Zip and ceazip-pea read a
+    // list; zpaq and the single-file tools cannot.
+    std::unique_ptr<QTemporaryFile> list;
+    if (core::commandLineTooLong(command.arguments) && !pea && !core::sevenZipWrites(options.type)) {
+        QMessageBox::warning(this, tr("Add to archive"),
+                             tr("Too many items for one command: put them in a folder and add that."));
+        return;
+    }
+    if (!spillToListFile(command.arguments, dialog.inputs(), !pea, list))
+        return;
     launcher::TaskRunner *runner = runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
                                            command.arguments, folder, input, command.program, pea || zpaqType);
     if (!runner)
         return;
+    if (list)
+        list.release()->setParent(runner);
     if (!core::sevenZipWrites(options.type) && !pea) {
         // Stopped or failed, zstd and brotli leave a cut-off file that
         // looks whole, zpaq one that is not. The name was free: nothing
@@ -1658,6 +1754,27 @@ QString MainWindow::selectedDiskFile() const
     return items.first();
 }
 
+bool MainWindow::spillToListFile(QStringList &arguments, const QStringList &paths, bool sevenZip,
+                                 std::unique_ptr<QTemporaryFile> &list)
+{
+    if (!core::commandLineTooLong(arguments))
+        return true;
+    const std::optional<QByteArray> contents = core::listFileContents(paths);
+    list = std::make_unique<QTemporaryFile>(QDir::tempPath() + QStringLiteral("/ceazip-list-XXXXXX"));
+    if (!contents || !list->open() || list->write(*contents) != contents->size() || !list->flush()) {
+        list.reset();
+        QMessageBox::warning(this, core::applicationName(),
+                             contents ? tr("Too many items for one command, and no list of them could be written.")
+                                      : tr("Too many items for one command, and one has a line break in its name, "
+                                           "which a list of them cannot hold. Choose fewer at a time."));
+        return false;
+    }
+    list->close();
+    arguments = sevenZip ? core::sevenZipWithListFile(arguments, list->fileName())
+                         : core::peaWithListFile(arguments, list->fileName());
+    return true;
+}
+
 void MainWindow::checksumFiles()
 {
     const QStringList items = selectedDiskItems();
@@ -1668,10 +1785,16 @@ void MainWindow::checksumFiles()
         return;
     const QString title = items.size() == 1 ? tr("Checksums of %1").arg(QFileInfo(items.first()).fileName())
                                             : tr("Checksums of %n item(s)", nullptr, int(items.size()));
-    launcher::TaskRunner *runner = runTask(title, core::peaCheckArguments(items),
-                                           QFileInfo(items.first()).absolutePath(), QByteArray(), program, true);
+    QStringList arguments = core::peaCheckArguments(items);
+    std::unique_ptr<QTemporaryFile> list;
+    if (!spillToListFile(arguments, items, false, list))
+        return;
+    launcher::TaskRunner *runner =
+        runTask(title, arguments, QFileInfo(items.first()).absolutePath(), QByteArray(), program, true);
     if (!runner)
         return;
+    if (list)
+        list.release()->setParent(runner);
     // Done, PeaZip's report shows the checksums; a failure stays in the
     // task's window.
     if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
@@ -1862,8 +1985,14 @@ void MainWindow::secureDelete()
         return;
     const QString title = items.size() == 1 ? tr("Deleting %1").arg(QFileInfo(items.first()).fileName())
                                             : tr("Deleting %n item(s)", nullptr, int(items.size()));
-    runTask(title, core::peaWipeArguments(dialog.level(), items), QFileInfo(items.first()).absolutePath(),
-            QByteArray(), program, true);
+    QStringList arguments = core::peaWipeArguments(dialog.level(), items);
+    std::unique_ptr<QTemporaryFile> list;
+    if (!spillToListFile(arguments, items, false, list))
+        return;
+    launcher::TaskRunner *runner =
+        runTask(title, arguments, QFileInfo(items.first()).absolutePath(), QByteArray(), program, true);
+    if (runner && list)
+        list.release()->setParent(runner);
 }
 
 void MainWindow::compareFiles()
@@ -2323,7 +2452,8 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_newFolderAction);
     fileMenu->addAction(m_renameAction);
     fileMenu->addSeparator();
-    QAction *quitAction = fileMenu->addAction(tr("&Quit"), qApp, &QApplication::quit);
+    // Through closing, which offers changed files opened from archives.
+    QAction *quitAction = fileMenu->addAction(tr("&Quit"), this, &QWidget::close);
     quitAction->setShortcut(QKeySequence::Quit);
     quitAction->setMenuRole(QAction::QuitRole);
 
@@ -2479,8 +2609,82 @@ void MainWindow::createThemeMenu(QMenu *menu)
     add(tr("&Dark"), "themeDark", core::Theme::Dark);
 }
 
+bool MainWindow::keepChangedOpenedFiles()
+{
+    QStringList changed;
+    for (const OpenedFile &file : std::as_const(m_opened)) {
+        const QFileInfo info(file.path);
+        if (info.isFile() && (info.lastModified() != file.modified || info.size() != file.size))
+            changed << file.path;
+    }
+    if (changed.isEmpty())
+        return true;
+    // PeaZip asks whether to update the archive; CeaZip saves copies.
+    QMessageBox ask(QMessageBox::Question, tr("Changed files"),
+                    tr("These files opened from archives were changed since:"), QMessageBox::NoButton, this);
+    QStringList names;
+    for (const QString &path : std::as_const(changed))
+        names << QFileInfo(path).fileName();
+    ask.setInformativeText(names.join(QLatin1Char('\n')) + QStringLiteral("\n\n")
+                           + tr("They are in a temporary folder removed when CeaZip closes. Save copies of them "
+                                "elsewhere?"));
+    ask.setStandardButtons(QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    ask.button(QMessageBox::Save)->setText(tr("Save copies..."));
+    ask.setDefaultButton(QMessageBox::Save);
+    const int answer = ask.exec();
+    if (answer == QMessageBox::Discard)
+        return true;
+    if (answer != QMessageBox::Save)
+        return false;
+    const QString folder = QFileDialog::getExistingDirectory(this, tr("Save copies to"), QDir::homePath());
+    if (folder.isEmpty())
+        return false;
+    QStringList failed;
+    for (const QString &path : std::as_const(changed)) {
+        auto taken = [](const QString &p) { return QFileInfo::exists(p) || QFileInfo(p).isSymLink(); };
+        QString target = QDir(folder).filePath(QFileInfo(path).fileName());
+        if (taken(target))
+            target = core::freeNumberedPath(target, taken);
+        if (!QFile::copy(path, target))
+            failed << QFileInfo(path).fileName();
+    }
+    if (!failed.isEmpty()) {
+        QMessageBox::warning(this, tr("Changed files"),
+                             tr("These could not be copied to %1, so CeaZip stays open:\n\n%2")
+                                 .arg(folder, failed.join(QLatin1Char('\n'))));
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::removeLeftOpenedFolders()
+{
+    const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
+    const QFileInfoList folders =
+        cache.entryInfoList({QStringLiteral("opened-*")}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+    for (const QFileInfo &folder : folders) {
+        if (folder.isSymLink())
+            continue;
+        QLockFile lock(folder.filePath() + QStringLiteral("/.lock"));
+        // Held by a running CeaZip: in use. Without a lock (just made, or
+        // from before locks), left for a minute. Its age read first:
+        // locking changes it.
+        const bool recent = folder.lastModified().secsTo(QDateTime::currentDateTime()) < 60;
+        const bool hadLock = QFileInfo::exists(lock.fileName());
+        if (!hadLock && recent)
+            continue;
+        if (!lock.tryLock(0))
+            continue;
+        QDir(folder.filePath()).removeRecursively();
+    }
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!keepChangedOpenedFiles()) {
+        event->ignore();
+        return;
+    }
     m_settings.setWindowGeometry(saveGeometry());
     m_settings.sync();
     QMainWindow::closeEvent(event);

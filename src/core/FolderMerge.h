@@ -23,4 +23,10 @@ QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy po
 // bits, and with the umask applied, as 7-Zip extracts.
 void dropUnsafeModes(const QString &root);
 
+// PeaZip's removeintdir: when folder holds one folder alone, that one
+// takes its place ("x/proj" becomes "proj" beside where x was; "proj/proj"
+// becomes "proj"). Not when the name is taken there. Returns where the
+// contents are now.
+QString liftSingleFolder(const QString &folder);
+
 } // namespace ceazip::core

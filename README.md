@@ -104,10 +104,17 @@ browses folders and archives in one list:
   history, and *Options > Save history data* stops recording it.
 - Inside an archive, *Flat view* (F6) lists every item with its path
   instead of one folder at a time. Extract, Extract selected and Test act
-  on the archive shown. Opening a file inside an archive extracts it to a
-  temporary folder in `~/.cache/CeaZip` (removed when CeaZip closes),
-  without its executable bit, and opens it with its application, or
-  browses it if it is an archive itself.
+  on the archive shown. Extract makes a folder named after the archive
+  (`_extracted` added when a file has that name); as in PeaZip, a
+  compressed tarball (`.tar.gz`, `.tar.zst`...) extracts to its files,
+  not to the tar inside, and a folder alone in the new folder takes its
+  place, so `proj-1.0.tar.gz` gives `proj-1.0/README`, not
+  `proj-1.0/proj-1.0/README`. Opening a file inside an archive extracts
+  it to a temporary folder in `~/.cache/CeaZip`, without its executable
+  bit, and opens it with its application, or browses it if it is an
+  archive itself. That folder is removed when CeaZip closes, which first
+  offers to save copies of the files changed since; one left by a crash
+  is removed the next time CeaZip starts.
 - Files dropped on the window from a file manager: one archive is opened;
   anything else goes to *Add to archive*. Folders and archives dropped on
   the bookmarks become bookmarks.

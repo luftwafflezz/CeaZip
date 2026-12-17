@@ -40,6 +40,28 @@ constexpr qsizetype kMaxFolderCharacters = 16 * 1024 * 1024;
 
 } // namespace
 
+namespace {
+
+// How folder (normalized, with depth names) is spelled at the start of
+// raw, a listed path inside it: "./d" for "d" in "./d/f".
+QString spellingIn(const QString &raw, qsizetype depth)
+{
+    qsizetype counted = 0;
+    qsizetype at = 0;
+    while (at <= raw.size()) {
+        qsizetype end = raw.indexOf(QLatin1Char('/'), at);
+        if (end < 0)
+            end = raw.size();
+        const QStringView part = QStringView(raw).sliced(at, end - at);
+        if (!part.isEmpty() && part != QLatin1Char('.') && ++counted == depth)
+            return raw.left(end);
+        at = end + 1;
+    }
+    return QString();
+}
+
+} // namespace
+
 ArchiveTree::ArchiveTree(const ArchiveListing &listing)
     : m_items(listing.entries)
     , m_listedCount(int(listing.entries.size()))
@@ -60,7 +82,7 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         if (m_items.at(i).isFolder && m_folders.value(key) != i)
             continue; // A folder listed again.
         const QString parent = parentOf(key);
-        if (key.size() > kMaxTreePath || !ensureFolder(parent)) {
+        if (key.size() > kMaxTreePath || !ensureFolder(parent, m_items.at(i).path)) {
             m_items[i].name = key;
             m_children[QString()].append(i);
             continue;
@@ -69,7 +91,7 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
     }
 }
 
-bool ArchiveTree::ensureFolder(const QString &folder)
+bool ArchiveTree::ensureFolder(const QString &folder, const QString &rawChild)
 {
     // Up to the first that is there, then each made below its parent: a
     // loop, not a call per folder.
@@ -77,14 +99,22 @@ bool ArchiveTree::ensureFolder(const QString &folder)
     qsizetype cost = 0;
     for (QString at = folder; !at.isEmpty() && !m_folders.contains(at); at = parentOf(at)) {
         missing << at;
-        cost += at.size();
+        cost += 2 * at.size(); // Its key, and its path as spelled.
     }
     if (m_folderCharacters + cost > kMaxFolderCharacters)
         return false;
     m_folderCharacters += cost;
+    // The depth of the last one made, the first missing below what is
+    // there.
+    qsizetype depth = missing.isEmpty() ? 0 : missing.last().count(QLatin1Char('/'));
+    const bool asIs = rawChild == normalized(rawChild);
     for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
         ArchiveEntry entry;
-        entry.path = *it;
+        // Spelled as the entry that made it has it ("./d", "/abs"): 7-Zip
+        // finds it by that name only.
+        entry.path = asIs ? *it : spellingIn(rawChild, ++depth);
+        if (entry.path.isEmpty())
+            entry.path = *it;
         entry.name = it->mid(it->lastIndexOf(QLatin1Char('/')) + 1);
         entry.isFolder = true;
         const int index = int(m_items.size());
@@ -107,16 +137,23 @@ bool ArchiveTree::contains(const QString &folder) const
 
 QString ArchiveTree::normalized(const QString &path)
 {
-    QStringView key(path);
-    while (key.startsWith(QLatin1Char('/')) || key.startsWith(QStringLiteral("./"))) {
-        key = key.startsWith(QLatin1Char('/')) ? key.sliced(1) : key.sliced(2);
+    // Without empty and "." names: "./a//b/." is "a/b", "." (tar's own
+    // root) is "". ".." stays a name.
+    if (!path.contains(QStringLiteral("//")) && !path.startsWith(QLatin1Char('/'))
+        && !path.endsWith(QLatin1Char('/')) && !path.startsWith(QStringLiteral("./"))
+        && !path.contains(QStringLiteral("/./")) && !path.endsWith(QStringLiteral("/.")) && path != QStringLiteral("."))
+        return path; // The usual case, as it is.
+    QString key;
+    key.reserve(path.size());
+    for (const QStringView part : QStringView(path).split(QLatin1Char('/'))) {
+        if (part.isEmpty() || part == QLatin1Char('.'))
+            continue;
+        if (!key.isEmpty())
+            key += QLatin1Char('/');
+        key += part;
     }
-    while (key.endsWith(QLatin1Char('/')))
-        key.chop(1);
-    // The archive's own root, as tar lists it.
-    if (key == QLatin1Char('.'))
-        return QString();
-    return key.toString();
+    return key;
 }
+
 
 } // namespace ceazip::core

@@ -39,6 +39,10 @@
 #include <QStandardPaths>
 #include <QDateTime>
 #include <QTest>
+#include "core/ArchiveTree.h"
+#include <unistd.h>
+#include <fcntl.h>
+#include <QDirIterator>
 
 #include <sys/stat.h>
 #include <QTimer>
@@ -812,6 +816,157 @@ private slots:
 
     // Options > Filters: extraction takes only what they let through, and
     // the status bar says they are on.
+    // Review findings: a folder of a tar made up for "./d/f" or "/abs/d/f",
+    // and a name that is not UTF-8, were not found by Extract selected,
+    // which wrote nothing and said it was done.
+    void extractsSelectedOddNames()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("odd"));
+        writeFile(dir + QStringLiteral("/src/d/f.txt"), "dot\n");
+        writeFile(dir + QStringLiteral("/src/e/g.txt"), "other\n");
+        const QByteArray latin = QFile::encodeName(dir + QStringLiteral("/src/")) + "caf\xe9.txt";
+        {
+            const int fd = ::open(latin.constData(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            QVERIFY(fd >= 0);
+            QCOMPARE(::write(fd, "latin\n", 6), ssize_t(6));
+            ::close(fd);
+        }
+        auto tar = [&dir](const QStringList &arguments) {
+            QProcess process;
+            process.setWorkingDirectory(dir + QStringLiteral("/src"));
+            process.start(QStringLiteral("tar"), arguments);
+            QVERIFY(process.waitForFinished(30000));
+            QCOMPARE(process.exitCode(), 0);
+        };
+        tar({QStringLiteral("cf"), dir + QStringLiteral("/dot.tar"), QStringLiteral("--no-recursion"),
+             QStringLiteral("./d/f.txt"), QStringLiteral("./e/g.txt")});
+        tar({QStringLiteral("cPf"), dir + QStringLiteral("/abs.tar"), QStringLiteral("--no-recursion"),
+             dir + QStringLiteral("/src/d/f.txt"), dir + QStringLiteral("/src/e/g.txt")});
+        {
+            QProcess process;
+            process.setWorkingDirectory(dir + QStringLiteral("/src"));
+            process.start(QStringLiteral("sh"), {QStringLiteral("-c"), QStringLiteral("tar cf ../lat.tar caf*.txt d/f.txt")});
+            QVERIFY(process.waitForFinished(30000));
+            QCOMPARE(process.exitCode(), 0);
+        }
+        auto extractRow = [this](const QString &archive, const QString &name, const QString &out, QString &text) {
+            m_window->openArchive(archive);
+            QTRY_COMPARE(m_window->archivePath(), archive);
+            // Browsed to its folder: made-up folders are not in the flat view.
+            m_window->findChild<QAction *>(QStringLiteral("flatView"))->setChecked(false);
+            const qsizetype slash = name.lastIndexOf(QLatin1Char('/'));
+            if (slash > 0) {
+                m_window->navigate(core::archiveLocation(archive, name.left(slash)));
+                QTRY_COMPARE(m_window->location(), core::archiveLocation(archive, name.left(slash)));
+            }
+            QAbstractItemModel *model = m_view->model();
+            m_view->clearSelection();
+            QTRY_VERIFY(model->rowCount() > 0);
+            for (int row = 0; row < model->rowCount(); ++row) {
+                const QModelIndex index = model->index(row, 0);
+                if (model->data(index).toString() == name.mid(slash + 1))
+                    m_view->selectionModel()->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+            }
+            QCOMPARE(m_view->selectionModel()->selectedRows().size(), 1);
+            QDir().mkpath(out);
+            m_window->extractArchive(out, true);
+            QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+            text = taskDialogText();
+            closeTaskDialog();
+        };
+        const QString out = dir + QStringLiteral("/out");
+        QString text;
+        extractRow(dir + QStringLiteral("/dot.tar"), QStringLiteral("d"), out + QStringLiteral("/1"), text);
+        // The contents of the files under a folder, whatever their place
+        // (one folder alone is lifted out of the new one).
+        auto contents = [](const QString &folder) {
+            QList<QByteArray> found;
+            QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext())
+                found << readFile(it.next());
+            return found;
+        };
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QCOMPARE(contents(out + QStringLiteral("/1")), QList<QByteArray>{"dot\n"});
+        const QString absFolder = core::ArchiveTree::normalized(dir + QStringLiteral("/src/d"));
+        extractRow(dir + QStringLiteral("/abs.tar"), absFolder, out + QStringLiteral("/2"), text);
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QCOMPARE(contents(out + QStringLiteral("/2")), QList<QByteArray>{"dot\n"});
+        extractRow(dir + QStringLiteral("/lat.tar"), QStringLiteral("caf\uFFFD.txt"), out + QStringLiteral("/3"), text);
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        // Qt lists no name that is not UTF-8: find does.
+        QProcess find;
+        find.start(QStringLiteral("find"), {out + QStringLiteral("/3"), QStringLiteral("-type"), QStringLiteral("f"),
+                                            QStringLiteral("-exec"), QStringLiteral("cat"), QStringLiteral("{}"),
+                                            QStringLiteral("+")});
+        QVERIFY(find.waitForFinished(30000));
+        QCOMPARE(find.readAllStandardOutput(), QByteArray("latin\n"));
+    }
+
+    // PeaZip's tar_atomic: a compressed tarball extracts to its files, not
+    // to the tar inside; and its removeintdir: one folder alone in the new
+    // folder is not nested in it.
+    void tarballsExtractInOneGo()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("tarball"));
+        writeFile(dir + QStringLiteral("/src/proj/a.txt"), "a\n");
+        writeFile(dir + QStringLiteral("/src/proj/sub/b.txt"), "b\n");
+        QProcess process;
+        process.setWorkingDirectory(dir + QStringLiteral("/src"));
+        process.start(QStringLiteral("tar"), {QStringLiteral("czf"), dir + QStringLiteral("/proj.tar.gz"), QStringLiteral("proj")});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+        m_window->openArchive(dir + QStringLiteral("/proj.tar.gz"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/proj.tar.gz"));
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(out + QStringLiteral("/proj/sub/b.txt")), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QCOMPARE(readFile(out + QStringLiteral("/proj/a.txt")), QByteArray("a\n"));
+        QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden), QStringList{"proj"});
+        QCOMPARE(QDir(out + QStringLiteral("/proj")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 (QStringList{"a.txt", "sub"}));
+
+        // One folder of another name: moved up in place of the new folder.
+        sevenZip({QStringLiteral("a"), dir + QStringLiteral("/release.zip"), dir + QStringLiteral("/src/proj")});
+        m_window->openArchive(dir + QStringLiteral("/release.zip"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/release.zip"));
+        const QString out2 = dir + QStringLiteral("/out2");
+        QDir().mkpath(out2);
+        m_window->extractArchive(out2, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QTRY_COMPARE(QDir(out2).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden), QStringList{"proj"});
+        QCOMPARE(readFile(out2 + QStringLiteral("/proj/sub/b.txt")), QByteArray("b\n"));
+        // Again: that name is taken now, so it stays in its own folder.
+        m_window->extractArchive(out2, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out2 + QStringLiteral("/release/proj/a.txt")), QByteArray("a\n"));
+    }
+
+    // Review finding: a file with the new folder's name there (notes.txt
+    // beside notes.txt.gz, gzip -k) made 7-Zip fail; it gets another name.
+    void outputFolderTakenByAFile()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("taken"));
+        writeFile(dir + QStringLiteral("/notes.txt"), "notes\n");
+        QProcess process;
+        process.start(QStringLiteral("gzip"), {QStringLiteral("-k"), dir + QStringLiteral("/notes.txt")});
+        QVERIFY(process.waitForFinished(30000));
+        QCOMPARE(process.exitCode(), 0);
+        m_window->openArchive(dir + QStringLiteral("/notes.txt.gz"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/notes.txt.gz"));
+        m_window->extractArchive(dir, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QCOMPARE(readFile(dir + QStringLiteral("/notes.txt_extracted/notes.txt")), QByteArray("notes\n"));
+    }
+
     void filtersApplyToExtraction()
     {
         whenShown<app::FiltersDialog>([](app::FiltersDialog *dialog) {

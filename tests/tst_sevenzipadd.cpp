@@ -38,6 +38,21 @@ class TestSevenZipAdd : public QObject
     Q_OBJECT
 
 private slots:
+    // A list file for many inputs: -scsUTF-8 and @list, before "--"
+    // (after it, "@list" is a name).
+    void listFile()
+    {
+        const QStringList args = sevenZipAddArguments(QStringLiteral("/o/x.7z"),
+                                                      {QStringLiteral("/d/a"), QStringLiteral("/d/b")}, {});
+        const QStringList listed = sevenZipWithListFile(args, QStringLiteral("/t/list"));
+        QVERIFY(!listed.contains(QStringLiteral("/d/a")));
+        QVERIFY(!listed.contains(QStringLiteral("--")));
+        QCOMPARE(listed.last(), QStringLiteral("@/t/list"));
+        QCOMPARE(listed.at(listed.size() - 2), QStringLiteral("/o/x.7z"));
+        QVERIFY(listed.contains(QStringLiteral("-scsUTF-8")));
+        QVERIFY(listed.contains(QStringLiteral("-spd")));
+    }
+
     void defaults()
     {
         const QStringList args = argsFor(SevenZipAddOptions{});

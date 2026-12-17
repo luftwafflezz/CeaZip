@@ -145,4 +145,36 @@ bool sevenZipOutputReportsWrongPassword(const QString &output)
         || output.contains(QLatin1StringView("Cannot open encrypted archive"), Qt::CaseInsensitive);
 }
 
+QStringList sevenZipMatchingUndecodable(const QStringList &arguments)
+{
+    const qsizetype end = arguments.indexOf(QStringLiteral("--"));
+    QStringList matching = arguments;
+    bool any = false;
+    for (qsizetype i = 0; i < (end < 0 ? matching.size() : end); ++i) {
+        QString &argument = matching[i];
+        if (argument.startsWith(QStringLiteral("-i!")) && argument.contains(QChar::ReplacementCharacter)) {
+            argument.replace(QChar::ReplacementCharacter, QLatin1Char('?'));
+            any = true;
+        }
+    }
+    if (any) {
+        const qsizetype spd = matching.indexOf(QStringLiteral("-spd"));
+        if (spd >= 0 && (end < 0 || spd < end))
+            matching.removeAt(spd);
+    }
+    return matching;
+}
+
+QStringList sevenZipWithListFile(const QStringList &arguments, const QString &listFile)
+{
+    const qsizetype end = arguments.indexOf(QStringLiteral("--"));
+    if (end < 0 || end + 1 >= arguments.size())
+        return arguments;
+    QString archive = arguments.at(end + 1);
+    // Without "--" a name starting so would be a switch or a list.
+    if (archive.startsWith(QLatin1Char('-')) || archive.startsWith(QLatin1Char('@')))
+        archive.prepend(QStringLiteral("./"));
+    return arguments.mid(0, end) + QStringList{QStringLiteral("-scsUTF-8"), archive, QLatin1Char('@') + listFile};
+}
+
 } // namespace ceazip::core

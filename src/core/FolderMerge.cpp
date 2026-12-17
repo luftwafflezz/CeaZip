@@ -143,6 +143,36 @@ void dropModesIn(int dirFd, mode_t mask, int depth)
 
 } // namespace
 
+QString liftSingleFolder(const QString &folder)
+{
+    const QFileInfoList inside =
+        QDir(folder).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    if (inside.size() != 1 || !inside.first().isDir() || inside.first().isSymLink())
+        return folder;
+    auto taken = [](const QString &path) { return QFileInfo::exists(path) || QFileInfo(path).isSymLink(); };
+    const QString name = inside.first().fileName();
+    const QFileInfo outer(folder);
+    const QString parent = outer.absolutePath();
+    const QString lifted = QDir(parent).filePath(name);
+    QDir dir;
+    if (name == outer.fileName()) {
+        // Through a free name beside: the two have the same.
+        const QString aside = freeNumberedPath(QDir(parent).filePath(QLatin1Char('.') + name + QStringLiteral(".lift")), taken);
+        if (!dir.rename(folder, aside))
+            return folder;
+        if (!dir.rename(QDir(aside).filePath(name), folder)) {
+            dir.rename(aside, folder);
+            return folder;
+        }
+        dir.rmdir(aside);
+        return folder;
+    }
+    if (taken(lifted) || !dir.rename(inside.first().absoluteFilePath(), lifted))
+        return folder;
+    dir.rmdir(folder);
+    return lifted;
+}
+
 void dropUnsafeModes(const QString &root)
 {
     // Read by setting it: there is no other way.

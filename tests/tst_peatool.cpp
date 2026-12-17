@@ -568,6 +568,26 @@ private slots:
         QVERIFY(!result.out.isEmpty());
     }
 
+    // CHECK and WIPE read their inputs from a list too, as PEA does.
+    void checkAndWipeReadListFiles()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("nine.txt")), "123456789");
+        writeTo(dir.filePath(QStringLiteral("é b.txt")), "123456789");
+        writeTo(dir.filePath(QStringLiteral("list")),
+                (dir.filePath(QStringLiteral("nine.txt")) + QLatin1Char('\n') + dir.filePath(QStringLiteral("é b.txt"))
+                 + QLatin1Char('\n')).toUtf8());
+        Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"), QStringLiteral("ON"),
+                          QStringLiteral("FROMFILE"), dir.filePath(QStringLiteral("list"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(result.out.count(QStringLiteral("CRC32: cbf43926")), 2);
+        result = run({QStringLiteral("WIPE"), QStringLiteral("FAST"), QStringLiteral("FROMFILE"),
+                      dir.filePath(QStringLiteral("list"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("é b.txt"))));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("list"))));
+    }
+
     void wipesFiles()
     {
         QTemporaryDir dir;

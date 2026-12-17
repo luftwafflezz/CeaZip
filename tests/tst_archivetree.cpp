@@ -6,6 +6,7 @@
 #include "core/ArchiveTree.h"
 
 #include <QElapsedTimer>
+#include <QHash>
 #include <QTest>
 
 #include <utility>
@@ -81,6 +82,40 @@ private slots:
         QCOMPARE(found, 300);
     }
 
+    // Review finding: a folder made up for "./d/f" (tar) or "/abs/d/f" was
+    // named "d" or "abs", which 7-Zip's -i! does not find: Extract selected
+    // wrote nothing and said it was done. It keeps its children's spelling.
+    void madeUpFoldersKeepTheirSpelling()
+    {
+        const ArchiveTree tree(listingOf({{"./d/f", false}, {"/abs/dir/g", false}, {"plain/h", false}}));
+        QHash<QString, QString> paths;
+        for (const ArchiveEntry &entry : tree.items()) {
+            if (entry.isFolder)
+                paths.insert(ArchiveTree::normalized(entry.path), entry.path);
+        }
+        QCOMPARE(paths.value(QStringLiteral("d")), QStringLiteral("./d"));
+        QCOMPARE(paths.value(QStringLiteral("abs")), QStringLiteral("/abs"));
+        QCOMPARE(paths.value(QStringLiteral("abs/dir")), QStringLiteral("/abs/dir"));
+        QCOMPARE(paths.value(QStringLiteral("plain")), QStringLiteral("plain"));
+    }
+
+    // Review finding: "a//b/f" and "c/./d/f" made folders named "" and
+    // ".", which could not be entered.
+    void emptyAndDotNamesAreSkipped()
+    {
+        QCOMPARE(ArchiveTree::normalized(QStringLiteral("a//b/./f")), QStringLiteral("a/b/f"));
+        QCOMPARE(ArchiveTree::normalized(QStringLiteral("./c/.")), QStringLiteral("c"));
+        const ArchiveTree tree(listingOf({{"a//b/f1.txt", false}, {"c/./d/f2.txt", false}}));
+        QStringList names;
+        for (int i : tree.children(QStringLiteral("a")))
+            names << tree.items().at(i).name;
+        QCOMPARE(names, QStringList{QStringLiteral("b")});
+        names.clear();
+        for (int i : tree.children(QStringLiteral("c/d")))
+            names << tree.items().at(i).name;
+        QCOMPARE(names, QStringList{QStringLiteral("f2.txt")});
+    }
+
     void allFoldersRecorded()
     {
         const ArchiveTree tree(listingOf({{"dir", true},
@@ -115,7 +150,9 @@ private slots:
     void leadingSlashAndDot()
     {
         const ArchiveTree tree(listingOf({{"/x/y.txt", false}, {"./z.txt", false}}));
-        QCOMPARE(childPaths(tree, QString()), (QStringList{"./z.txt", "x"}));
+        // The made-up folder "x" is spelled as its entry has it: 7-Zip finds
+        // it by that name.
+        QCOMPARE(childPaths(tree, QString()), (QStringList{"./z.txt", "/x"}));
         // Listed paths stay as listed: extraction needs them.
         QCOMPARE(childPaths(tree, "x"), QStringList{"/x/y.txt"});
     }

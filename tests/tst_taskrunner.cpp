@@ -168,6 +168,23 @@ private slots:
         QVERIFY(!waitForResult(finished).completed());
     }
 
+    // Review finding: 7-Zip says "No files to process" and 0 when none of
+    // the items asked for is in the archive: nothing written, "done".
+    void nothingProcessedIsAWarning()
+    {
+        TaskRunner runner;
+        QSignalSpy finished(&runner, &TaskRunner::finished);
+        const QStringList nothing = script(QStringLiteral("printf 'x\\n\\nNo files to process\\nEverything is Ok\\n'"));
+        QVERIFY(runner.start(kShell, nothing));
+        QVERIFY(waitForResult(finished).succeeded()); // Not asked for.
+        runner.setNothingProcessedIsAWarning(true);
+        QVERIFY(runner.start(kShell, nothing));
+        const TaskResult result = waitForResult(finished);
+        QVERIFY(!result.succeeded());
+        QVERIFY(result.warnings);
+        QVERIFY2(result.message.contains(QStringLiteral("none")), qPrintable(result.message));
+    }
+
     // Review finding: each Stop restarted the wait before killing, so a
     // program deaf to SIGTERM ran on while Stop was pressed again.
     void stopAgainStillKills()

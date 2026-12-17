@@ -38,8 +38,8 @@ public:
 
     // The listing's entries in order, then synthetic folders for folders
     // the archive does not record (common in zip files). Listed paths stay
-    // as listed, since extraction needs them; synthetic folders have
-    // normalized paths.
+    // as listed, since extraction needs them; synthetic folders are spelled
+    // as the first entry inside them has them ("./d" in tar, "/abs").
     const QList<ArchiveEntry> &items() const { return m_items; }
     // How many of items() come from the listing.
     int listedCount() const { return m_listedCount; }
@@ -57,7 +57,7 @@ public:
     static QString normalized(const QString &path);
 
 private:
-    bool ensureFolder(const QString &folder);
+    bool ensureFolder(const QString &folder, const QString &rawChild);
 
     QList<ArchiveEntry> m_items;
     int m_listedCount = 0;

@@ -63,7 +63,9 @@ QString addressText(const Location &location)
 std::optional<Target> parseAddress(const QString &text, const QString &homePath,
                                    const PathProbe &probe, const BrowseRule &canBrowse)
 {
-    QString path = text.trimmed();
+    // As given: a name may end in a space (the address bar trims what is
+    // typed).
+    QString path = text;
     if (path == QStringLiteral("~"))
         path = homePath;
     else if (path.startsWith(QStringLiteral("~/")))

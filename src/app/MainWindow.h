@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QMainWindow>
 #include <QStringList>
+#include <QLockFile>
 #include <QTemporaryDir>
 
 #include <atomic>
@@ -26,6 +27,7 @@
 #include <optional>
 
 class QAbstractItemModel;
+class QTemporaryFile;
 class QAction;
 class QLabel;
 class QComboBox;
@@ -251,6 +253,16 @@ private:
     void checkZpaqNames(const QString &archive, int version, const std::function<void()> &then);
     // A wrong password a task reports is not sent again.
     void forgetWrongPassword(launcher::TaskRunner *runner);
+    // Once an extraction into folder succeeded: a tar alone there (from a
+    // compressed tarball) extracted in its place, as PeaZip's tar_atomic;
+    // then, if folder was made for it, one folder alone lifted out of it
+    // (removeintdir). runner's window is told where the files are.
+    void afterExtraction(const QString &folder, bool madeHere, bool untar, launcher::TaskRunner *runner);
+    // Paths of a task given in a list file (list) when the command line
+    // cannot hold them; false (and said) if they cannot be. Kept for the
+    // task: list's owner then is its runner.
+    bool spillToListFile(QStringList &arguments, const QStringList &paths, bool sevenZip,
+                         std::unique_ptr<QTemporaryFile> &list);
     void extractThroughStaging(const QString &archive, const QString &folder,
                                const QString &program,
                                const std::function<QStringList(const QString &staging)> &arguments,
@@ -338,6 +350,20 @@ private:
     // Files opened from archives are extracted here, each to a folder of
     // its own; removed with the window.
     std::unique_ptr<QTemporaryDir> m_openedFiles;
+    // Held while this window uses m_openedFiles: folders no running CeaZip
+    // holds are left from a crash, and removed on start.
+    std::unique_ptr<QLockFile> m_openedLock;
+    struct OpenedFile
+    {
+        QString path;
+        QDateTime modified;
+        qint64 size = -1;
+    };
+    QList<OpenedFile> m_opened;
+    // Files opened from archives changed since: offered to be kept before
+    // their folder goes. False: stay open.
+    bool keepChangedOpenedFiles();
+    void removeLeftOpenedFolders();
     int m_openedCount = 0;
     QString m_pendingSelect; // Name to select once the disk folder loads.
 

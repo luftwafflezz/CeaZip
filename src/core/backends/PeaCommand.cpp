@@ -145,4 +145,46 @@ bool isFirstRawVolume(const QString &name)
     return name.size() > 4 && name.endsWith(QStringLiteral(".001"));
 }
 
+bool commandLineTooLong(const QStringList &arguments)
+{
+    // Linux: 128 KiB an argument; 2 MiB with the environment and the
+    // pointers, of which half is left to them.
+    constexpr qsizetype kEach = 128 * 1024 - 1;
+    constexpr qsizetype kAll = 1024 * 1024;
+    qsizetype total = 0;
+    for (const QString &argument : arguments) {
+        const qsizetype size = argument.toUtf8().size() + 1;
+        if (size > kEach)
+            return true;
+        total += size + qsizetype(sizeof(char *));
+    }
+    return total > kAll;
+}
+
+std::optional<QByteArray> listFileContents(const QStringList &paths)
+{
+    QByteArray contents;
+    for (const QString &path : paths) {
+        if (path.contains(QLatin1Char('\n')) || path.contains(QLatin1Char('\r')))
+            return std::nullopt;
+        contents += path.toUtf8() + '\n';
+    }
+    return contents;
+}
+
+QStringList peaWithListFile(const QStringList &arguments, const QString &listFile)
+{
+    const QString command = arguments.value(0).toUpper();
+    qsizetype inputs = -1;
+    if (command == QStringLiteral("CHECK"))
+        inputs = arguments.indexOf(QStringLiteral("ON")) + 1;
+    else if (command == QStringLiteral("WIPE"))
+        inputs = 2;
+    else if (command == QStringLiteral("PEA"))
+        inputs = arguments.indexOf(QStringLiteral("FROMCL"));
+    if (inputs <= 0)
+        return arguments;
+    return arguments.mid(0, inputs) + QStringList{QStringLiteral("FROMFILE"), listFile};
+}
+
 } // namespace ceazip::core

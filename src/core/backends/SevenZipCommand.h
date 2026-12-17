@@ -96,4 +96,13 @@ QByteArray sevenZipPasswordInput(const QString &password);
 // True when 7z's output says the password was missing or wrong.
 bool sevenZipOutputReportsWrongPassword(const QString &output);
 
+// 7-Zip add arguments with the inputs read from listFile (-scsUTF-8
+// @listFile, before any "--", after which it is a name).
+QStringList sevenZipWithListFile(const QStringList &arguments, const QString &listFile);
+
+// Names 7-Zip printed in bytes that are not UTF-8 come with U+FFFD in
+// their place, which matches nothing: -i! items with one match it with
+// '?' instead (with wildcards on: no -spd).
+QStringList sevenZipMatchingUndecodable(const QStringList &arguments);
+
 } // namespace ceazip::core
