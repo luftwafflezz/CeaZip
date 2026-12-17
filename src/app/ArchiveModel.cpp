@@ -4,6 +4,7 @@
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
 #include "ArchiveModel.h"
+#include "TextSafety.h"
 
 #include "core/StringUtils.h"
 
@@ -99,7 +100,7 @@ QVariant ArchiveModel::data(const QModelIndex &index, int role) const
         return QVariant();
     case Qt::ToolTipRole:
         if (index.column() == NameColumn)
-            return e.encrypted ? tr("%1 (encrypted)").arg(e.path) : e.path;
+            return plainTip(e.encrypted ? tr("%1 (encrypted)").arg(e.path) : e.path);
         return QVariant();
     case SortRole:
         return sortData(e, index.column());

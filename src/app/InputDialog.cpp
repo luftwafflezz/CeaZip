@@ -40,6 +40,7 @@ InputDialog::InputDialog(const QString &title, const QString &prompt, const QStr
 {
     setWindowTitle(title);
     auto *label = new QLabel(prompt, this);
+    label->setTextFormat(Qt::PlainText);
     m_edit = new QLineEdit(text, this);
     m_edit->setObjectName(QStringLiteral("text"));
     label->setBuddy(m_edit);

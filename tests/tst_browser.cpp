@@ -52,6 +52,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextDocument>
 #include <QTreeView>
 #include <QTreeWidget>
 #include <QUrl>
@@ -80,6 +81,16 @@ public:
 public slots:
     void open(const QUrl &url) { urls << url; }
 };
+
+// What a tooltip shows: its text as Qt renders it.
+QString tipText(const QString &tip)
+{
+    if (!Qt::mightBeRichText(tip))
+        return tip;
+    QTextDocument document;
+    document.setHtml(tip);
+    return document.toPlainText().replace(QChar::LineSeparator, QLatin1Char('\n'));
+}
 
 class TestBrowser : public QObject
 {
@@ -467,17 +478,20 @@ private slots:
         auto *marker = m_window->findChild<QLabel *>(QStringLiteral("commentMarker"));
         QVERIFY(marker);
         QTRY_VERIFY(marker->isVisible());
-        QCOMPARE(marker->toolTip(), QStringLiteral("hello"));
+        QCOMPARE(tipText(marker->toolTip()), QStringLiteral("hello"));
         QVERIFY(action("comment")->isEnabled());
 
         whenShown<app::CommentDialog>([](app::CommentDialog *dialog) {
             QCOMPARE(dialog->comment(), QStringLiteral("hello"));
-            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))->setPlainText(QStringLiteral("changed"));
+            // Review finding: shown as HTML, a comment could load any
+            // local file (<img src="/dev/zero"> never ends).
+            dialog->findChild<QPlainTextEdit *>(QStringLiteral("comment"))
+                ->setPlainText(QStringLiteral("<img src=\"/dev/zero\"> changed"));
             dialog->accept();
         });
         action("comment")->trigger();
-        QTRY_COMPARE(core::readZipComment(zip)->bytes, QByteArray("changed"));
-        QTRY_COMPARE(marker->toolTip(), QStringLiteral("changed"));
+        QTRY_COMPARE(core::readZipComment(zip)->bytes, QByteArray("<img src=\"/dev/zero\"> changed"));
+        QTRY_COMPARE(tipText(marker->toolTip()), QStringLiteral("<img src=\"/dev/zero\"> changed"));
         // Still a sound archive.
         QTRY_COMPARE(names(), QStringList{"b.txt"});
 

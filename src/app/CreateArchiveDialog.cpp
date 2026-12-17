@@ -8,6 +8,7 @@
 // Changed: written for Qt as a dialog, with the options of 7-Zip only.
 
 #include "CreateArchiveDialog.h"
+#include "TextSafety.h"
 
 #include "core/CommandScript.h"
 #include "core/Settings.h"
@@ -106,7 +107,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     items->setObjectName(QStringLiteral("inputs"));
     for (const QString &input : inputs) {
         auto *item = new QListWidgetItem(QFileInfo(input).fileName(), items);
-        item->setToolTip(input);
+        item->setToolTip(plainTip(input));
     }
     items->setMaximumHeight(110);
 

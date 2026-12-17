@@ -39,6 +39,7 @@ PasswordDialog::PasswordDialog(const QString &prompt, QWidget *parent)
     setWindowTitle(tr("Password"));
 
     auto *label = new QLabel(prompt, this);
+    label->setTextFormat(Qt::PlainText);
     label->setObjectName(QStringLiteral("prompt"));
     label->setWordWrap(true);
 

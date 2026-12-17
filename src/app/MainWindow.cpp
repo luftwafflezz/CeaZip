@@ -10,6 +10,7 @@
 #include "FoldersFirstProxy.h"
 #include "CommentDialog.h"
 #include "SettingsDialog.h"
+#include "TextSafety.h"
 #include "KeyToolsDialog.h"
 #include "PathsDialog.h"
 #include "ReportDialog.h"
@@ -172,6 +173,8 @@ MainWindow::MainWindow(core::Settings &settings, QWidget *parent)
     , m_sideSelector(new QComboBox(this))
     , m_history(core::diskLocation(QDir::homePath()))
 {
+    // Names and comments from archives shown as text, not HTML.
+    protectRichText();
     setWindowTitle(core::applicationName());
     resize(960, 600);
     m_bookmarks = m_settings.bookmarks();
@@ -2547,7 +2550,7 @@ void MainWindow::updateActions()
     const bool comment = inArchive && m_zipComment && m_listed.path == location().archive && !isReading();
     m_commentAction->setEnabled(comment);
     m_commentMarker->setVisible(comment && !m_zipComment->bytes.isEmpty());
-    m_commentMarker->setToolTip(comment ? m_zipComment->text() : QString());
+    m_commentMarker->setToolTip(comment ? plainTip(m_zipComment->text()) : QString());
 }
 
 void MainWindow::readComment(const core::ArchiveListing &listing)
@@ -2637,7 +2640,10 @@ void MainWindow::showAbout()
            "option) any later version. It comes with ABSOLUTELY NO WARRANTY.</p>"
            "<p><a href=\"%3\">%3</a></p>")
             .arg(core::versionString(), core::peazipCredit().toHtmlEscaped(), core::homepageUrl());
-    QMessageBox::about(this, tr("About CeaZip"), text);
+    QMessageBox about(QMessageBox::NoIcon, tr("About CeaZip"), text, QMessageBox::Ok, this);
+    about.setIconPixmap(windowIcon().pixmap(64, 64));
+    allowRichText(&about);
+    about.exec();
 }
 
 } // namespace ceazip::app
