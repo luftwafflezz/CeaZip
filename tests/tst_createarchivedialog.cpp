@@ -153,6 +153,37 @@ private slots:
         QVERIFY2(command.contains(QStringLiteral(" SRIATS STDIN ") + path("b.txt") + QStringLiteral(" FROMCL ")),
                  qPrintable(command));
 
+        // Review finding: PeaZip cannot open a cascade over 128 bytes of key
+        // material (password, header, keyfile): EAX256 then.
+        child<QLineEdit>(dialog, "password")->setText(QString(107, QLatin1Char('p')));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QString(107, QLatin1Char('p')));
+        keyfile->clear();
+        QVERIFY2(child<QPlainTextEdit>(dialog, "command")->toPlainText().contains(QStringLiteral(" EAX256 STDIN NOKEYFILE ")),
+                 qPrintable(child<QPlainTextEdit>(dialog, "command")->toPlainText()));
+        // A keyfile alone: "default" (7) + 22 + the keyfile. 99 bytes fit,
+        // 100 do not; a pipe or device gives 2048, whatever its size says.
+        child<QLineEdit>(dialog, "password")->clear();
+        child<QLineEdit>(dialog, "confirmPassword")->clear();
+        writeFile(path("k99"), QByteArray(99, 'k'));
+        writeFile(path("k100"), QByteArray(100, 'k'));
+        const auto mode = [&dialog]() {
+            const QString shown = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+            return shown.contains(QStringLiteral(" SRIATS ")) ? QStringLiteral("SRIATS")
+                   : shown.contains(QStringLiteral(" EAX256 ")) ? QStringLiteral("EAX256")
+                                                                  : shown;
+        };
+        keyfile->setText(path("k99"));
+        QCOMPARE(mode(), QStringLiteral("SRIATS"));
+        keyfile->setText(path("k100"));
+        QCOMPARE(mode(), QStringLiteral("EAX256"));
+        QVERIFY(QFileInfo(QStringLiteral("/dev/zero")).size() == 0);
+        keyfile->setText(QStringLiteral("/dev/zero"));
+        QCOMPARE(mode(), QStringLiteral("EAX256"));
+
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
+        keyfile->setText(path("b.txt"));
+
         child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("tar"));
         child<QLineEdit>(dialog, "password")->clear();
         child<QLineEdit>(dialog, "confirmPassword")->clear();

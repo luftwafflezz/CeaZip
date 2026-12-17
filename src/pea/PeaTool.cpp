@@ -28,6 +28,9 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+
+#include <dirent.h>
+#include <fcntl.h>
 #include <QFileInfo>
 #include <QTemporaryDir>
 
@@ -39,6 +42,30 @@
 namespace ceazip::pea {
 
 namespace {
+
+// The names in folder that do not survive decoding (not UTF-8 here).
+QList<QByteArray> undecodableNames(const QString &folder)
+{
+    QList<QByteArray> names;
+    DIR *dir = ::opendir(QFile::encodeName(folder).constData());
+    if (!dir)
+        return names;
+    while (const struct dirent *entry = ::readdir(dir)) {
+        const QByteArray raw(entry->d_name);
+        if (raw == "." || raw == ".." || QFile::encodeName(QFile::decodeName(raw)) == raw)
+            continue;
+        // Only what would be checked: files and folders, or links to files.
+        struct stat st {};
+        if (::fstatat(::dirfd(dir), raw.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0)
+            continue;
+        if (S_ISLNK(st.st_mode) && (::fstatat(::dirfd(dir), raw.constData(), &st, 0) != 0 || !S_ISREG(st.st_mode)))
+            continue;
+        if (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode))
+            names << raw;
+    }
+    ::closedir(dir);
+    return names;
+}
 
 QString tr(const char *text)
 {
@@ -226,6 +253,9 @@ int unpea(const QStringList &arguments, const PeaToolIo &io)
         options.outputFolder = work->path();
     }
     const PeaResult result = readPea(archive, options);
+    // Its own buffer since password was wiped (which detached the copy):
+    // wiped too (review finding).
+    options.password.fill(0);
     if (result.stopped) {
         io.out(tr("Stopped.\n"));
         return PeaToolStopped;
@@ -645,6 +675,13 @@ int check(const QStringList &arguments, const PeaToolIo &io)
                 *found << entry.absoluteFilePath();
             }
         }
+        // Names that are not valid in this locale, which Qt leaves out of
+        // its listing: reported, not passed over.
+        for (const QByteArray &raw : undecodableNames(folder)) {
+            const QString shown = folder + QLatin1Char('/') + QString::fromLatin1(raw);
+            unreadable << shown;
+            io.out(tr("%1: its name cannot be read in this locale, not checked\n").arg(shown));
+        }
     };
     for (const QString &input : *inputs) {
         const QFileInfo info(input);
@@ -764,7 +801,7 @@ int compare(const QStringList &arguments, const PeaToolIo &io)
         io.out(tr("%1%2 different byte(s), first at byte %3.\n")
                    .arg(result.countStopped ? tr("At least ") : QString())
                    .arg(result.differences)
-                   .arg(result.firstDifference));
+                   .arg(result.firstDifference + 1)); // Counted from 1, as PeaZip and cmp.
     if (result.sizeA != result.sizeB)
         io.out(tr("The sizes differ: %1 and %2 bytes%3.\n")
                    .arg(result.sizeA)

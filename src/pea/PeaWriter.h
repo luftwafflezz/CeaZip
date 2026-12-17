@@ -67,4 +67,9 @@ QStringList peaEncryptions();
 
 PeaWriteResult writePea(const PeaWriteOptions &options);
 
+// PeaZip reads a cascade (TRI, SRI, HRI) only while its key material is
+// at most 128 bytes: the password, 22 bytes of header, and the keyfile's
+// first 2048 bytes. Over that, PeaZip stops with a range error.
+bool peaCascadeFits(qint64 passwordBytes, qint64 keyfileBytes);
+
 } // namespace ceazip::pea

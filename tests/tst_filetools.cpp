@@ -342,7 +342,8 @@ private slots:
         other[100] = char(other.at(100) ^ 1);
         writeFile(path("copy.bin"), other);
         text = runAction("compareFiles");
-        QVERIFY2(text.contains(QStringLiteral("first at byte 100")), qPrintable(text));
+        // Byte 101: counted from 1, as PeaZip and cmp.
+        QVERIFY2(text.contains(QStringLiteral("first at byte 101")), qPrintable(text));
     }
 
     void secureDeleteAsksFirst()

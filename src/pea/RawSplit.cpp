@@ -121,7 +121,9 @@ SplitResult splitFile(const SplitOptions &options)
     for (qint64 n = 1; n <= count; ++n)
         names << rawVolumeName(options.output, int(n));
     const QString checkName = checked ? options.output + QStringLiteral(".check") : QString();
-    for (const QString &name : names + (checked ? QStringList{checkName} : QStringList{})) {
+    // name.check is taken unchecked too: one left there would be read with
+    // these volumes.
+    for (const QString &name : names + QStringList{options.output + QStringLiteral(".check")}) {
         if (QFileInfo::exists(name)) {
             result.error = tr("%1 exists; it is not overwritten.").arg(name);
             return result;
@@ -272,8 +274,12 @@ JoinResult joinFile(const JoinOptions &options)
         expected = std::max<qint64>(expected, (check.size() - 4) / tagSize(result.algorithm));
     const QFileInfo baseInfo(base);
     const QString prefix = baseInfo.fileName() + QLatin1Char('.');
-    const QStringList names = QDir(baseInfo.absolutePath()).entryList({prefix + QLatin1Char('*')}, QDir::Files);
+    // Compared here, not as a pattern: '[' or '*' in a name is a name; and
+    // hidden names too.
+    const QStringList names = QDir(baseInfo.absolutePath()).entryList(QDir::Files | QDir::Hidden | QDir::System);
     for (const QString &name : names) {
+        if (!name.startsWith(prefix))
+            continue;
         bool number = false;
         const qint64 n = name.mid(prefix.size()).toLongLong(&number);
         if (number && name.size() - prefix.size() >= 3 && rawVolumeName(base, int(n)).endsWith(name))
