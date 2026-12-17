@@ -999,6 +999,51 @@ private slots:
         QCOMPARE(readFile(out + QStringLiteral("/mixed/d/f2.txt")), QByteArray("two\n"));
     }
 
+    // Review finding: the same with "d/" listed in the tar too: -i!d found
+    // d/f1 alone, and it said done. Spelled more ways than kept, it is
+    // refused instead.
+    void extractsListedFolderOfMixedSpellings()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("mixedlisted"));
+        writeFile(dir + QStringLiteral("/src/d/f1.txt"), "one\n");
+        writeFile(dir + QStringLiteral("/src/d/f2.txt"), "two\n");
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../m.tar --no-recursion d d/f1.txt ./d/f2.txt"));
+        m_window->openArchive(dir + QStringLiteral("/m.tar"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/m.tar"));
+        m_window->findChild<QAction *>(QStringLiteral("flatView"))->setChecked(false);
+        QTRY_COMPARE(m_view->model()->rowCount(), 1);
+        m_view->selectAll();
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QCOMPARE(readFile(out + QStringLiteral("/m/d/f1.txt")), QByteArray("one\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/m/d/f2.txt")), QByteArray("two\n"));
+
+        QString many = QStringLiteral("tar cf ../many.tar --no-recursion d");
+        for (int i = 0; i < 10; ++i)
+            many += QLatin1Char(' ') + QStringLiteral("./").repeated(i) + QStringLiteral("d/f1.txt");
+        tarIn(dir + QStringLiteral("/src"), many);
+        m_window->openArchive(dir + QStringLiteral("/many.tar"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/many.tar"));
+        QTRY_COMPARE(m_view->model()->rowCount(), 1);
+        m_view->selectAll();
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        const QString out2 = dir + QStringLiteral("/out2");
+        QDir().mkpath(out2);
+        m_window->extractArchive(out2, true);
+        QTRY_VERIFY(!warned.isEmpty());
+        QVERIFY2(warned.contains(QStringLiteral("whole archive")), qPrintable(warned));
+        QVERIFY(QDir(out2).isEmpty());
+    }
+
     // PeaZip's tar_atomic: a compressed tarball extracts to its files, not
     // to the tar inside; and its removeintdir: one folder alone in the new
     // folder is not nested in it.

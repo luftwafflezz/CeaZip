@@ -1093,6 +1093,95 @@ private slots:
         QDir(cache + QStringLiteral("/opened-saved1")).removeRecursively();
     }
 
+    // Review finding: a folder kept for its changed files was told of at
+    // every start, and never removed. The notice offers to open it, to
+    // delete it, or to keep it without telling again.
+    void keptOpenedFoldersCanBeDeletedOrKept()
+    {
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        // An opened file changed since (its manifest says otherwise).
+        auto leave = [&cache](const QString &name) {
+            const QString left = cache + QLatin1Char('/') + name;
+            writeFile(left + QStringLiteral("/1/a.txt"), "edited\n");
+            writeFile(left + QStringLiteral("/.manifest"), "0 1 1%2Fa.txt\n");
+            const struct timeval old[2] = {{1700000000, 0}, {1700000000, 0}};
+            [&]() { QCOMPARE(::utimes(QFile::encodeName(left).constData(), old), 0); }();
+            return left;
+        };
+        auto restart = [this](const char *button, QString *told) {
+            whenShown<QMessageBox>([button, told](QMessageBox *box) {
+                *told = box->text() + QLatin1Char('\n') + box->informativeText();
+                auto *chosen = box->findChild<QAbstractButton *>(QLatin1String(button));
+                if (chosen)
+                    chosen->click();
+                else
+                    box->reject();
+            });
+            m_window.reset();
+            m_window = std::make_unique<app::MainWindow>(*m_settings);
+            m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        };
+        QString told;
+        // Open folder: shown in CeaZip, and kept.
+        const QString shown = leave(QStringLiteral("opened-show1"));
+        restart("openKept", &told);
+        QTRY_COMPARE(m_window->location(), core::diskLocation(shown));
+        QVERIFY2(told.contains(shown), qPrintable(told));
+        QVERIFY(QFileInfo::exists(shown + QStringLiteral("/1/a.txt")));
+        QVERIFY(QDir(shown).removeRecursively());
+
+        const QString deleted = leave(QStringLiteral("opened-delete1"));
+        told.clear();
+        restart("deleteKept", &told);
+        QTRY_VERIFY(!QFileInfo::exists(deleted));
+        QVERIFY2(told.contains(deleted), qPrintable(told));
+
+        const QString kept = leave(QStringLiteral("opened-keep1"));
+        told.clear();
+        restart("keepKept", &told);
+        QTRY_VERIFY(QFileInfo::exists(kept + QStringLiteral("/.kept")));
+        QVERIFY2(told.contains(kept), qPrintable(told));
+        // The next start leaves it, without a word.
+        told.clear();
+        restart("keepKept", &told);
+        QTest::qWait(300);
+        QVERIFY2(told.isEmpty(), qPrintable(told));
+        QCOMPARE(testsupport::readFile(kept + QStringLiteral("/1/a.txt")), QByteArray("edited\n"));
+        QVERIFY(QDir(kept).removeRecursively());
+    }
+
+    // Review finding: a crash while a file was being opened, before its
+    // manifest line was written, kept its plain copy for good, told of as
+    // changed. Never shown to the user, it goes like the rest.
+    void interruptedOpensAreRemoved()
+    {
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const QString bare = cache + QStringLiteral("/opened-bare1");
+        writeFile(bare + QStringLiteral("/1/secret.txt"), "secret\n");
+        // One file opened, a second one being opened.
+        const QString second = cache + QStringLiteral("/opened-second1");
+        writeFile(second + QStringLiteral("/1/a.txt"), "a\n");
+        const QFileInfo first(second + QStringLiteral("/1/a.txt"));
+        writeFile(second + QStringLiteral("/.manifest"),
+                  QByteArray::number(first.lastModified().toMSecsSinceEpoch()) + " 2 1%2Fa.txt\n");
+        writeFile(second + QStringLiteral("/2/secret.txt"), "secret\n");
+        const struct timeval old[2] = {{1700000000, 0}, {1700000000, 0}};
+        QCOMPARE(::utimes(QFile::encodeName(bare).constData(), old), 0);
+        QCOMPARE(::utimes(QFile::encodeName(second).constData(), old), 0);
+        QString told;
+        whenShown<QMessageBox>([&told](QMessageBox *box) {
+            told = box->text() + QLatin1Char('\n') + box->informativeText();
+            box->reject();
+        });
+        m_window.reset();
+        m_window = std::make_unique<app::MainWindow>(*m_settings);
+        m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        QTRY_VERIFY(!QFileInfo::exists(bare));
+        QTRY_VERIFY(!QFileInfo::exists(second));
+        QTest::qWait(100);
+        QVERIFY2(told.isEmpty(), qPrintable(told));
+    }
+
     // Held by another CeaZip, running: kept, however old its lock (QLockFile
     // calls locks over 30 seconds old stale).
     void foldersHeldByAnotherProcessAreKept()
@@ -1150,6 +1239,35 @@ private slots:
                  qPrintable(shown));
         QCOMPARE(testsupport::readFile(kept + QStringLiteral("/saved as.txt")), QByteArray("saved\n"));
         QVERIFY(!QFileInfo::exists(kept + QStringLiteral("/.b.txt.swp")));
+    }
+
+    // Review finding: files in hidden folders, editors' backups, and what
+    // CeaZip itself extracted there were offered on closing as saved there.
+    void backupsAndOwnExtractionsAreNotOffered()
+    {
+        m_window->openArchive(home("plain.7z"));
+        QTRY_COMPARE(m_window->location(), archiveLocation(home("plain.7z")));
+        activate(QStringLiteral("b.txt"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
+        const QString folder = QFileInfo(m_desktop.urls.first().toLocalFile()).absolutePath();
+        writeFile(folder + QStringLiteral("/saved as.txt"), "saved\n");
+        for (const char *name : {"/.git/config", "/b.txt~", "/b.txt.bak", "/b.txt.orig", "/#b.txt#"})
+            writeFile(folder + QLatin1String(name), "backup\n");
+        // The archive extracted there by CeaZip.
+        m_window->extractArchive(folder, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskFinished(), 30000);
+        visibleTaskDialog()->reject();
+        QVERIFY(QFileInfo::exists(folder + QStringLiteral("/plain/dir/a.txt")));
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + QLatin1Char('\n') + box->informativeText();
+            box->button(QMessageBox::Discard)->click();
+        });
+        QVERIFY(m_window->close());
+        QVERIFY2(shown.contains(QStringLiteral("saved as.txt")), qPrintable(shown));
+        for (const char *name : {"config", "b.txt~", ".bak", ".orig", "#b.txt#", "a.txt", "c d.txt"})
+            QVERIFY2(!shown.contains(QLatin1String(name)), qPrintable(shown));
     }
 
     // A hidden file opened and changed is offered too: only hidden ones

@@ -23,6 +23,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -48,10 +49,13 @@ public:
     // Indexes of the listed items the flat view shows: all but entries for
     // the archive's root itself (".").
     const QList<int> &listedItems() const { return m_listedItems; }
-    // The names 7-Zip finds items()[index] by: its path, and for a
-    // synthetic folder the other spellings of it in the listing ("./d" and
-    // "d" when both "./d/f1" and "d/f2" are listed), a few at most.
+    // The names 7-Zip finds items()[index] by: its path, and for a folder
+    // the other spellings of it in the listing ("./d" and "d" when both
+    // "./d/f1" and "d/f2" are listed), a few at most.
     QStringList spellings(int index) const;
+    // False for a folder spelled more ways than spellings() keeps (or too
+    // long): 7-Zip, given those, would miss some of what is in it.
+    bool spelledFully(int index) const;
 
     // Indexes into items() of the items directly inside folder ("" is the
     // root; folder is a normalized path).
@@ -65,7 +69,8 @@ public:
 private:
     bool ensureFolder(const QString &folder);
     void spellFolders(const QList<int> &placed);
-    bool addSpelling(int index, QStringView spelling);
+    enum class Spelling { Added, Had, Lost };
+    Spelling addSpelling(int index, QStringView spelling);
 
     QList<ArchiveEntry> m_items;
     int m_listedCount = 0;
@@ -75,7 +80,8 @@ private:
     qsizetype m_folderCharacters = 0;          // In the folders made.
     QList<int> m_parents;                      // Item -> its folder's item, -1 for the root.
     QList<bool> m_spelled;                     // Synthetic folder: spelled yet.
-    QHash<int, QStringList> m_otherSpellings;  // Synthetic folder -> spellings after its path.
+    QHash<int, QStringList> m_otherSpellings;  // Folder -> spellings after its path.
+    QSet<int> m_partlySpelled;                 // Folders spellings() misses names of.
 };
 
 } // namespace ceazip::core

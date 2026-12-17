@@ -114,9 +114,13 @@ browses folders and archives in one list:
   bit, and opens it with its application, or browses it if it is an
   archive itself. That folder is removed when CeaZip closes, which first
   offers to save copies of the files changed since (and of files saved
-  beside them); one left by a crash is removed the next time CeaZip
-  starts, unless such files are in it: then it is kept, and CeaZip says
-  where.
+  beside them, but not editors' backups such as `a.txt~` or `a.txt.bak`,
+  hidden files and folders, or what CeaZip extracted there itself); one
+  left by a crash is removed the next time CeaZip starts, unless such
+  files are in it: then CeaZip asks whether to open the folder, delete
+  it, or keep it. A kept folder (`~/.cache/CeaZip/opened-*`, marked by a
+  `.kept` file in it) is not asked about again: delete it yourself once
+  done.
 - Files dropped on the window from a file manager: one archive is opened;
   anything else goes to *Add to archive*. Folders and archives dropped on
   the bookmarks become bookmarks.

@@ -20,6 +20,8 @@
 #include "core/backends/SevenZipCommand.h"
 
 #include <QDir>
+#include <QHash>
+#include <QSet>
 
 #include <algorithm>
 
@@ -194,10 +196,17 @@ bool matchesWildcard(QStringView pattern, QStringView name)
     return p == pattern.size();
 }
 
-// path is folder or inside it.
-bool isIn(const QString &path, const QString &folder)
+// How long the start of path with depth names is; -1 when it has fewer.
+qsizetype startLength(const QString &path, qsizetype depth)
 {
-    return path == folder || (path.startsWith(folder) && path.at(folder.size()) == QLatin1Char('/'));
+    qsizetype at = -1;
+    for (qsizetype names = 1; names < depth; ++names) {
+        at = path.indexOf(QLatin1Char('/'), at + 1);
+        if (at < 0)
+            return -1;
+    }
+    const qsizetype end = path.indexOf(QLatin1Char('/'), at + 1);
+    return end < 0 ? path.size() : end;
 }
 
 } // namespace
@@ -206,41 +215,97 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
                                               QString *unnamed)
 {
     QStringList excluded;
-    QList<QStringList> listed; // Each entry's names, once needed.
+    QSet<QString> excludedSet;
+    // Each selected item, and with the folders above it: views into selected.
+    QSet<QStringView> chosen;
+    QSet<QStringView> chosenAndAbove;
+    // Depth -> length -> the entries with a start that long, of so many names.
+    QHash<qsizetype, QHash<qsizetype, QList<int>>> byDepth;
+    // Shape -> entries' starts with its '?' put in -> those entries.
+    QHash<QString, QHash<QString, QList<int>>> byShape;
+    QList<QStringList> listed; // Each entry's names, for patterns with '*'.
     for (const QString &item : selected) {
         if (!item.contains(QChar::ReplacementCharacter))
             continue;
-        if (listed.isEmpty()) {
-            listed.reserve(entries.size());
-            for (const ArchiveEntry &entry : entries)
-                listed << entry.path.split(QLatin1Char('/'));
+        if (chosen.isEmpty()) {
+            for (const QString &each : selected) {
+                const QStringView whole(each);
+                chosen.insert(whole);
+                chosenAndAbove.insert(whole);
+                for (qsizetype at = each.indexOf(QLatin1Char('/')); at >= 0; at = each.indexOf(QLatin1Char('/'), at + 1))
+                    chosenAndAbove.insert(whole.left(at));
+            }
         }
-        QStringList pattern = item.split(QLatin1Char('/'));
-        for (QString &part : pattern)
-            part.replace(QChar::ReplacementCharacter, QLatin1Char('?'));
-        for (const QStringList &names : std::as_const(listed)) {
-            if (names.size() < pattern.size())
+        QString pattern = item;
+        pattern.replace(QChar::ReplacementCharacter, QLatin1Char('?'));
+        const qsizetype depth = pattern.count(QLatin1Char('/')) + 1;
+        // As 7-Zip matches it: the start of the path, as many names.
+        QList<int> matching;
+        if (pattern.contains(QLatin1Char('*'))) {
+            if (listed.isEmpty()) {
+                listed.reserve(entries.size());
+                for (const ArchiveEntry &entry : entries)
+                    listed << entry.path.split(QLatin1Char('/'));
+            }
+            const QStringList parts = pattern.split(QLatin1Char('/'));
+            for (int i = 0; i < listed.size(); ++i) {
+                const QStringList &names = listed.at(i);
+                bool matches = names.size() >= parts.size();
+                for (qsizetype p = 0; matches && p < parts.size(); ++p)
+                    matches = matchesWildcard(parts.at(p), names.at(p));
+                if (matches)
+                    matching << i;
+            }
+        } else {
+            // '?' is one character: only starts as long, of as many names,
+            // and alike where the pattern has its own characters. Patterns
+            // of one shape find theirs in one table.
+            if (!byDepth.contains(depth)) {
+                QHash<qsizetype, QList<int>> &lengths = byDepth[depth];
+                for (int i = 0; i < entries.size(); ++i) {
+                    const qsizetype length = startLength(entries.at(i).path, depth);
+                    if (length >= 0)
+                        lengths[length].append(i);
+                }
+            }
+            QString shape = pattern;
+            for (QChar &c : shape) {
+                if (c != QLatin1Char('?') && c != QLatin1Char('/'))
+                    c = QLatin1Char('x');
+            }
+            auto table = byShape.find(shape);
+            if (table == byShape.end()) {
+                QHash<QString, QList<int>> starts;
+                for (const int i : byDepth.value(depth).value(pattern.size())) {
+                    QString start = entries.at(i).path.left(pattern.size());
+                    for (qsizetype c = 0; c < start.size(); ++c) {
+                        if (shape.at(c) == QLatin1Char('?'))
+                            start[c] = QLatin1Char('?');
+                    }
+                    starts[start].append(i);
+                }
+                table = byShape.insert(shape, starts);
+            }
+            matching = table->value(pattern);
+        }
+        for (const int i : std::as_const(matching)) {
+            const QString alike = entries.at(i).path.left(startLength(entries.at(i).path, depth));
+            if (alike == item || excludedSet.contains(alike))
                 continue;
-            bool matches = true;
-            for (qsizetype i = 0; matches && i < pattern.size(); ++i)
-                matches = matchesWildcard(pattern.at(i), names.at(i));
-            if (!matches)
+            // Selected too: it, or a folder above it.
+            bool selectedToo = chosen.contains(alike);
+            for (qsizetype at = alike.indexOf(QLatin1Char('/')); !selectedToo && at >= 0;
+                 at = alike.indexOf(QLatin1Char('/'), at + 1))
+                selectedToo = chosen.contains(QStringView(alike).left(at));
+            if (selectedToo)
                 continue;
-            // As 7-Zip matches it: the start of the path, as many names.
-            const QString alike = names.mid(0, pattern.size()).join(QLatin1Char('/'));
-            if (alike == item || excluded.contains(alike))
-                continue;
-            if (std::any_of(selected.cbegin(), selected.cend(),
-                            [&alike](const QString &chosen) { return isIn(alike, chosen); }))
-                continue; // Selected too.
-            if (hasWildcards(alike) || alike.contains(QChar::ReplacementCharacter)
-                || std::any_of(selected.cbegin(), selected.cend(),
-                               [&alike](const QString &chosen) { return isIn(chosen, alike); })) {
+            if (hasWildcards(alike) || alike.contains(QChar::ReplacementCharacter) || chosenAndAbove.contains(alike)) {
                 if (unnamed)
                     *unnamed = alike;
                 return std::nullopt;
             }
             excluded << alike;
+            excludedSet.insert(alike);
         }
     }
     return excluded;

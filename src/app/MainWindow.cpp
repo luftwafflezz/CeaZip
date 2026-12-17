@@ -75,6 +75,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -109,38 +110,71 @@ namespace {
 // extracted, a line each: its modification time (ms), its size, and its
 // path in the folder, percent-encoded.
 const QString kManifest = QStringLiteral(".manifest");
+// In a folder of files opened from archives left by a crash, once the user
+// chose to keep it: not asked about again.
+const QString kKeptMarker = QStringLiteral(".kept");
+
+// Names editors give their backups: "a.txt~", "a.txt.bak", "a.txt.orig",
+// "#a.txt#".
+bool isBackupName(const QString &name)
+{
+    return name.endsWith(QLatin1Char('~')) || name.endsWith(QStringLiteral(".bak"))
+           || name.endsWith(QStringLiteral(".orig"))
+           || (name.size() > 1 && name.startsWith(QLatin1Char('#')) && name.endsWith(QLatin1Char('#')));
+}
 
 // Files under root, a folder of files opened from archives, changed since
-// its manifest recorded them, or saved there since: not hidden ones saved
-// there, editors' swap and lock files.
+// its manifest recorded them, or saved there since: not hidden ones or
+// those in hidden folders (editors' swap and lock files, a ".git"), nor
+// editors' backups. Each file is opened from a folder of its own ("1",
+// "2"...), recorded before it is shown: one with nothing recorded is an
+// opening that did not finish (a crash), never shown, as is all of a root
+// without a manifest.
 QStringList changedOpenedFiles(const QString &root)
 {
     QHash<QString, std::pair<qint64, qint64>> recorded;
+    QSet<QString> shown; // Folders of files opened.
     QFile manifest(QDir(root).filePath(kManifest));
-    if (manifest.open(QIODevice::ReadOnly)) {
-        for (const QByteArray &line : manifest.readAll().split('\n')) {
-            const QList<QByteArray> fields = line.split(' ');
-            if (fields.size() == 3)
-                recorded.insert(QString::fromUtf8(QByteArray::fromPercentEncoding(fields.at(2))),
-                                {fields.at(0).toLongLong(), fields.at(1).toLongLong()});
-        }
+    if (!manifest.open(QIODevice::ReadOnly))
+        return {};
+    for (const QByteArray &line : manifest.readAll().split('\n')) {
+        const QList<QByteArray> fields = line.split(' ');
+        if (fields.size() != 3)
+            continue;
+        const QString path = QString::fromUtf8(QByteArray::fromPercentEncoding(fields.at(2)));
+        recorded.insert(path, {fields.at(0).toLongLong(), fields.at(1).toLongLong()});
+        shown.insert(path.section(QLatin1Char('/'), 0, 0));
     }
     QStringList changed;
     QDirIterator it(root, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         const QString path = it.next();
         const QFileInfo info = it.fileInfo();
-        const auto found = recorded.constFind(path.mid(root.size() + 1));
-        if (found == recorded.cend() ? !info.fileName().startsWith(QLatin1Char('.'))
-                                     : found->first != info.lastModified().toMSecsSinceEpoch()
-                                           || found->second != info.size())
-            changed << path;
+        const QString relative = path.mid(root.size() + 1);
+        const auto found = recorded.constFind(relative);
+        if (found != recorded.cend()) {
+            if (found->first != info.lastModified().toMSecsSinceEpoch() || found->second != info.size())
+                changed << path;
+            continue;
+        }
+        const QStringList names = relative.split(QLatin1Char('/'));
+        bool digits = names.size() > 1;
+        for (const QChar c : names.first())
+            digits = digits && c.isDigit();
+        if (digits && !shown.contains(names.first()))
+            continue; // Not opened yet.
+        if (std::any_of(names.cbegin(), names.cend(),
+                        [](const QString &name) { return name.startsWith(QLatin1Char('.')); })
+            || isBackupName(names.last()))
+            continue;
+        changed << path;
     }
     return changed;
 }
 
 // Records files under root as they are now (see changedOpenedFiles()).
-void recordOpenedFiles(const QString &root, const QStringList &files)
+// False if the manifest could not be written.
+bool recordOpenedFiles(const QString &root, const QStringList &files)
 {
     QByteArray lines;
     for (const QString &path : files) {
@@ -149,9 +183,10 @@ void recordOpenedFiles(const QString &root, const QStringList &files)
                  + ' ' + path.mid(root.size() + 1).toUtf8().toPercentEncoding() + '\n';
     }
     QFile manifest(QDir(root).filePath(kManifest));
-    // Not written: the files are offered on closing, as changed.
-    if (manifest.open(QIODevice::WriteOnly | QIODevice::Append))
-        manifest.write(lines);
+    if (!manifest.open(QIODevice::WriteOnly | QIODevice::Append))
+        return false;
+    const bool written = manifest.write(lines) == lines.size();
+    return written && manifest.flush();
 }
 
 // ceazip-pea's arguments, as PeaZip's compose_unpea_cl, but the password
@@ -944,8 +979,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         options.outputDirectory = core::freeNumberedPath(options.outputDirectory, takenByAFile);
     // Made here for the whole archive: one folder alone in it is lifted
     // out (a selection keeps its paths in the archive's folder).
-    const bool madeHere = !selectedOnly && !QFileInfo::exists(options.outputDirectory)
-                          && !QFileInfo(options.outputDirectory).isSymLink();
+    const bool fresh = !QFileInfo::exists(options.outputDirectory) && !QFileInfo(options.outputDirectory).isSymLink();
+    const bool madeHere = !selectedOnly && fresh;
     options.filters = m_settings.filters();
     if (core::backendFor(archive) == core::Backend::Ace) {
         extractAce(archive, options.outputDirectory, selectedOnly);
@@ -965,10 +1000,22 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         extractZpaq(archive, options.outputDirectory, options.items);
         return;
     }
-    // A folder the archive does not record, spelled "./d" and "d" by the
-    // files in it: 7-Zip finds each by its own spelling.
-    if (selectedOnly)
+    // A folder spelled "./d" and "d" by the files in it: 7-Zip finds each
+    // by its own spelling. Spelled more ways than kept, some would be left.
+    if (selectedOnly) {
+        const QModelIndexList rows = m_view->selectionModel()->selectedRows();
+        const auto partly = std::find_if(rows.cbegin(), rows.cend(), [](const QModelIndex &row) {
+            return !row.data(ArchiveModel::SpelledFullyRole).toBool();
+        });
+        if (partly != rows.cend()) {
+            QMessageBox::warning(this, tr("Extract"),
+                                 tr("The archive names %1 in more ways than CeaZip can pass to 7-Zip, which would "
+                                    "leave some of its files out. Extract the whole archive instead.")
+                                     .arg(partly->data(ArchiveModel::PathRole).toString()));
+            return;
+        }
         options.items = selectedPaths(true);
+    }
     // 7-Zip puts the archive's name for a '*' in its output folder: the
     // files would go to another folder than this.
     if (options.outputDirectory.contains(QLatin1Char('*'))) {
@@ -1015,15 +1062,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     }
     for (const QString &name : *alike)
         arguments.insert(arguments.indexOf(QStringLiteral("--")), QStringLiteral("-x!") + name);
-    launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments,
-                                           options.outputDirectory, core::sevenZipPasswordInput(m_secret.combined()));
-    forgetWrongPassword(runner);
-    if (!runner)
-        return;
-    // A selection 7-Zip finds none of is not "done".
-    runner->setNothingProcessedIsAWarning(selectedOnly);
     // A compressed tarball: its tar, unless one of that name was there
-    // already (the user's own, which Skip leaves).
+    // before 7-Zip started (the user's own, which Skip leaves).
     const QList<core::ArchiveEntry> &entries = m_model->listing().entries;
     QString tar;
     if (entries.size() == 1 && !entries.first().isFolder
@@ -1032,14 +1072,24 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         if (QFileInfo::exists(tar) || QFileInfo(tar).isSymLink())
             tar.clear();
     }
+    launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments,
+                                           options.outputDirectory, core::sevenZipPasswordInput(m_secret.combined()));
+    forgetWrongPassword(runner);
+    if (!runner)
+        return;
+    // A selection 7-Zip finds none of is not "done".
+    runner->setNothingProcessedIsAWarning(selectedOnly);
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, runner, folder = options.outputDirectory, madeHere, tar](const launcher::TaskResult &result) {
+            [this, runner, folder = options.outputDirectory, madeHere, fresh, tar](const launcher::TaskResult &result) {
                 if (result.succeeded())
-                    afterExtraction(folder, madeHere, tar, runner);
+                    afterExtraction(folder, madeHere, fresh, tar, runner);
+                else if (fresh)
+                    recordOwnExtraction(folder);
             });
 }
 
-void MainWindow::afterExtraction(const QString &folder, bool madeHere, const QString &tar, launcher::TaskRunner *runner)
+void MainWindow::afterExtraction(const QString &folder, bool madeHere, bool fresh, const QString &tar,
+                                 launcher::TaskRunner *runner)
 {
     QPointer<TaskDialog> dialog = qobject_cast<TaskDialog *>(runner->parent());
     const QFileInfoList inside =
@@ -1049,7 +1099,7 @@ void MainWindow::afterExtraction(const QString &folder, bool madeHere, const QSt
         // In a window of its own, once this one is closed.
         if (dialog)
             dialog->close();
-        QTimer::singleShot(0, this, [this, tar, folder, madeHere]() {
+        QTimer::singleShot(0, this, [this, tar, folder, madeHere, fresh]() {
             core::SevenZipExtractOptions options;
             options.overwrite = m_settings.overwritePolicy();
             options.outputDirectory = folder;
@@ -1058,20 +1108,43 @@ void MainWindow::afterExtraction(const QString &folder, bool madeHere, const QSt
             if (!untarring)
                 return;
             connect(untarring, &launcher::TaskRunner::finished, this,
-                    [this, untarring, tar, folder, madeHere](const launcher::TaskResult &result) {
-                        if (!result.succeeded())
+                    [this, untarring, tar, folder, madeHere, fresh](const launcher::TaskResult &result) {
+                        if (!result.succeeded()) {
+                            if (fresh)
+                                recordOwnExtraction(folder);
                             return; // The tar is kept.
+                        }
                         QFile::remove(tar);
-                        afterExtraction(folder, madeHere, QString(), untarring);
+                        afterExtraction(folder, madeHere, fresh, QString(), untarring);
                     });
         });
         return;
     }
-    if (!madeHere)
+    if (!madeHere) {
+        if (fresh)
+            recordOwnExtraction(folder);
         return;
+    }
     const QString lifted = core::liftSingleFolder(folder);
     if (dialog && lifted != folder)
         dialog->setOutputFolder(lifted);
+    recordOwnExtraction(lifted);
+}
+
+void MainWindow::recordOwnExtraction(const QString &path)
+{
+    if (!m_openedFiles || !path.startsWith(m_openedFiles->path() + QLatin1Char('/')))
+        return;
+    QStringList files;
+    if (QFileInfo(path).isFile()) {
+        files << path;
+    } else {
+        QDirIterator it(path, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            files << it.next();
+    }
+    // Not written: they are offered on closing, as saved there.
+    recordOpenedFiles(m_openedFiles->path(), files);
 }
 
 void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
@@ -1155,7 +1228,8 @@ void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
                 }
                 // Written here just now: the user's own tar is not taken
                 // for it.
-                afterExtraction(folder, madeHere,
+                recordOwnExtraction(target);
+                afterExtraction(folder, madeHere, madeHere,
                                 target.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive) ? target : QString(),
                                 runner);
             });
@@ -1323,9 +1397,14 @@ void MainWindow::extractPea(const QString &archive, const QString &parentFolder,
     QString folder = QDir(parentFolder).filePath(name);
     for (int n = 1; QFileInfo::exists(folder); ++n)
         folder = QDir(parentFolder).filePath(name + QStringLiteral(" - %1").arg(n));
-    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-            peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR"), m_secret), folder,
-            peaPasswordInput(m_secret.peaPassword()), program, true);
+    launcher::TaskRunner *runner =
+        runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
+                peaArguments(archive, folder, QStringLiteral("EXTRACT2DIR"), m_secret), folder,
+                peaPasswordInput(m_secret.peaPassword()), program, true);
+    if (runner) {
+        connect(runner, &launcher::TaskRunner::finished, this,
+                [this, folder](const launcher::TaskResult &) { recordOwnExtraction(folder); });
+    }
 }
 
 void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
@@ -1450,11 +1529,19 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
                                                       | QFile::ExeGroup | QFile::ExeOther));
                 // As it is now: changed later, it is offered on closing, and
                 // kept on start after a crash.
+                // Not recorded: not shown either, since an opening with
+                // nothing recorded is taken for one a crash broke off.
                 QStringList written;
                 QDirIterator it(folder, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
                 while (it.hasNext())
                     written << it.next();
-                recordOpenedFiles(m_openedFiles->path(), written);
+                if (!recordOpenedFiles(m_openedFiles->path(), written)) {
+                    QDir(folder).removeRecursively();
+                    QMessageBox::warning(this, tr("Cannot open"),
+                                         tr("%1 could not be recorded in %2.")
+                                             .arg(name, QDir(m_openedFiles->path()).filePath(kManifest)));
+                    return;
+                }
                 if (core::canBrowse(output, browsePackages()))
                     go(core::archiveLocation(output), Move::Visit);
                 else
@@ -1478,13 +1565,14 @@ void MainWindow::extractThroughStaging(
         out.dir().filePath(QLatin1Char('.') + out.fileName() + QStringLiteral(".part"));
     if (taken(staging))
         staging = core::freeNumberedPath(staging, taken);
+    const bool fresh = !taken(folder);
     launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
                                            arguments(staging), folder, QByteArray(), program, sevenZipStyle);
     if (!runner)
         return;
     const core::OverwritePolicy policy = m_settings.overwritePolicy();
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, staging, folder, policy, tool = QFileInfo(program).fileName()](const launcher::TaskResult &result) {
+            [this, staging, folder, policy, fresh, tool = QFileInfo(program).fileName()](const launcher::TaskResult &result) {
                 if (!result.completed()) {
                     QDir(staging).removeRecursively();
                     return;
@@ -1504,6 +1592,8 @@ void MainWindow::extractThroughStaging(
                 // writable by all, from anyone's archive.
                 core::dropUnsafeModes(staging);
                 const QStringList failed = core::mergeInto(staging, folder, policy);
+                if (fresh)
+                    recordOwnExtraction(folder);
                 if (!failed.isEmpty()) {
                     QMessageBox::warning(
                         this, tr("Cannot extract"),
@@ -2774,8 +2864,12 @@ void MainWindow::removeLeftOpenedFolders()
     const QFileInfoList folders =
         cache.entryInfoList({QStringLiteral("opened-*")}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
     QStringList kept;
+    QStringList files;
     for (const QFileInfo &folder : folders) {
         if (folder.isSymLink())
+            continue;
+        // Kept when the user was asked last: left, without a word.
+        if (QFileInfo::exists(folder.filePath() + QLatin1Char('/') + kKeptMarker))
             continue;
         QLockFile lock(folder.filePath() + QStringLiteral("/.lock"));
         // Held by a running CeaZip: in use. Without a lock (just made, or
@@ -2788,25 +2882,73 @@ void MainWindow::removeLeftOpenedFolders()
         if (!lock.tryLock(0))
             continue;
         // Files changed since they were opened, or saved there: kept, and
-        // the user told where.
-        if (!changedOpenedFiles(folder.filePath()).isEmpty()) {
+        // the user asked.
+        const QStringList changed = changedOpenedFiles(folder.filePath());
+        if (!changed.isEmpty()) {
             kept << folder.filePath();
+            files << changed;
             continue;
         }
         QDir(folder.filePath()).removeRecursively();
     }
     if (kept.isEmpty())
         return;
-    QTimer::singleShot(0, this, [this, kept]() {
-        auto *box = new QMessageBox(QMessageBox::Information, tr("Changed files kept"),
-                                    tr("CeaZip did not close properly last time, and files opened from archives "
-                                       "were changed then, or saved beside them. They were kept in:"),
-                                    QMessageBox::Ok, this);
-        box->setInformativeText(kept.join(QLatin1Char('\n')) + QStringLiteral("\n\n")
-                                + tr("Copy what you need from there, then delete the folder."));
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->open();
-    });
+    QTimer::singleShot(0, this, [this, kept, files]() { askAboutKeptFolders(kept, files); });
+}
+
+void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList &files)
+{
+    auto *box = new QMessageBox(QMessageBox::Information, tr("Changed files kept"),
+                                tr("CeaZip did not close properly last time, and files opened from archives "
+                                   "were changed then, or saved beside them. They were kept in:"),
+                                QMessageBox::NoButton, this);
+    box->setInformativeText(kept.join(QLatin1Char('\n')) + QStringLiteral("\n\n")
+                            + tr("Open the folder to copy what you need from it. Delete removes it now. Keep "
+                                 "leaves it where it is, and CeaZip does not ask about it again: delete it "
+                                 "yourself once done."));
+    box->setDetailedText(files.join(QLatin1Char('\n')));
+    QPushButton *openButton = box->addButton(kept.size() == 1 ? tr("Open folder") : tr("Open folders"),
+                                             QMessageBox::AcceptRole);
+    openButton->setObjectName(QStringLiteral("openKept"));
+    QPushButton *deleteButton = box->addButton(tr("Delete"), QMessageBox::DestructiveRole);
+    deleteButton->setObjectName(QStringLiteral("deleteKept"));
+    // None for Escape: keeping for good is chosen, not a way out.
+    QPushButton *keepButton = box->addButton(tr("Keep"), QMessageBox::ActionRole);
+    keepButton->setObjectName(QStringLiteral("keepKept"));
+    box->setDefaultButton(openButton);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QMessageBox::buttonClicked, this,
+            [this, kept, openButton, deleteButton, keepButton](QAbstractButton *clicked) {
+                if (clicked == openButton) {
+                    // Asked about again next time.
+                    go(core::diskLocation(kept.size() == 1 ? kept.first() : QFileInfo(kept.first()).absolutePath()),
+                       Move::Visit);
+                    return;
+                }
+                QStringList failed;
+                for (const QString &folder : kept) {
+                    if (clicked == keepButton) {
+                        QFile marker(folder + QLatin1Char('/') + kKeptMarker);
+                        if (!marker.open(QIODevice::WriteOnly))
+                            failed << folder;
+                        continue;
+                    }
+                    if (clicked != deleteButton)
+                        continue;
+                    // Taken by a CeaZip started meanwhile: left to it.
+                    QLockFile lock(folder + QStringLiteral("/.lock"));
+                    if (lock.tryLock(0) && !QDir(folder).removeRecursively())
+                        failed << folder;
+                }
+                if (!failed.isEmpty()) {
+                    QMessageBox::warning(this, tr("Changed files kept"),
+                                         (clicked == keepButton ? tr("These could not be marked as kept, so "
+                                                                     "CeaZip asks about them again:")
+                                                                : tr("These could not be deleted:"))
+                                             + QStringLiteral("\n\n") + failed.join(QLatin1Char('\n')));
+                }
+            });
+    box->open();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

@@ -5,6 +5,7 @@
 
 #include "core/backends/SevenZipCommand.h"
 
+#include <QElapsedTimer>
 #include <QTest>
 
 using namespace ceazip::core;
@@ -42,6 +43,35 @@ private slots:
         // Nor one 7-Zip would read as a pattern itself.
         QCOMPARE(sevenZipLookAlikes({QStringLiteral("a\uFFFDb")}, entries, &unnamed), std::optional<QStringList>());
         QCOMPARE(unnamed, QStringLiteral("a*b"));
+    }
+
+    // Many names that are not UTF-8 selected among many entries: quick
+    // (each was matched against every entry: seconds on the GUI thread).
+    void lookAlikesMany()
+    {
+        const int count = 20000;
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        for (int i = 0; i < count; ++i) {
+            const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/f\uFFFD") + number + QStringLiteral(".txt");
+            entries << entry;
+            selected << entry.path;
+            if (i % 10 == 0) {
+                entry.path = QStringLiteral("d/fX") + number + QStringLiteral(".txt");
+                entries << entry;
+                expected << entry.path;
+            }
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        QVERIFY2(elapsed < 1000, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
     }
 
     void list()

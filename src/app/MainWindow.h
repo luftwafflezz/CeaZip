@@ -257,8 +257,13 @@ private:
     // compressed tarball), extracted in its place when alone there, as
     // PeaZip's tar_atomic; then, if folder was made for it, one folder
     // alone lifted out of it (removeintdir). runner's window is told where
-    // the files are.
-    void afterExtraction(const QString &folder, bool madeHere, const QString &tar, launcher::TaskRunner *runner);
+    // the files are. fresh: folder was not there before (madeHere, or for
+    // a selection): what is in it is the extraction's.
+    void afterExtraction(const QString &folder, bool madeHere, bool fresh, const QString &tar,
+                         launcher::TaskRunner *runner);
+    // Files under path, extracted there by CeaZip, recorded as opened
+    // files are when path is in their folder: not offered on closing.
+    void recordOwnExtraction(const QString &path);
     // Paths of a task given in a list file (list) when the command line
     // cannot hold them; false (and said) if they cannot be. Kept for the
     // task: list's owner then is its runner.
@@ -360,8 +365,10 @@ private:
     // offered to be kept before their folder goes. False: stay open.
     bool keepChangedOpenedFiles();
     // Folders of opened files no running CeaZip holds removed; those with
-    // changes kept, and the user told.
+    // changes kept, and the user asked what to do with them (unless told
+    // to keep them before).
     void removeLeftOpenedFolders();
+    void askAboutKeptFolders(const QStringList &kept, const QStringList &files);
     int m_openedCount = 0;
     QString m_pendingSelect; // Name to select once the disk folder loads.
 
