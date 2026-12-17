@@ -153,6 +153,17 @@ private slots:
         QVERIFY2(command.contains(QStringLiteral(" SRIATS STDIN ") + path("b.txt") + QStringLiteral(" FROMCL ")),
                  qPrintable(command));
 
+        // Review finding: PeaZip cannot open a cascade over 128 bytes of key
+        // material (password, header, keyfile): EAX256 then.
+        child<QLineEdit>(dialog, "password")->setText(QString(107, QLatin1Char('p')));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QString(107, QLatin1Char('p')));
+        keyfile->clear();
+        QVERIFY2(child<QPlainTextEdit>(dialog, "command")->toPlainText().contains(QStringLiteral(" EAX256 STDIN NOKEYFILE ")),
+                 qPrintable(child<QPlainTextEdit>(dialog, "command")->toPlainText()));
+        child<QLineEdit>(dialog, "password")->setText(QStringLiteral("pw"));
+        child<QLineEdit>(dialog, "confirmPassword")->setText(QStringLiteral("pw"));
+        keyfile->setText(path("b.txt"));
+
         child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("tar"));
         child<QLineEdit>(dialog, "password")->clear();
         child<QLineEdit>(dialog, "confirmPassword")->clear();

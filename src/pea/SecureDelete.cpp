@@ -311,7 +311,14 @@ private:
             m_result->failed << tr("%1: has other hard links; overwriting would destroy them too, left").arg(path);
             return true;
         }
-        const Fd file(::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC));
+        int fd = ::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+        // Read-only (all of .git/objects): its owner may write it after
+        // all, as PeaZip clears the read-only attribute first. The file
+        // opened is checked to be the one looked at, below.
+        if (fd < 0 && errno == EACCES && st.st_uid == ::geteuid() && S_ISREG(st.st_mode)
+            && ::fchmodat(dirFd, name.constData(), (st.st_mode & 07777) | S_IWUSR, 0) == 0)
+            fd = ::openat(dirFd, name.constData(), O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+        const Fd file(fd);
         struct stat opened {};
         if (file.fd < 0 || ::fstat(file.fd, &opened) != 0) {
             m_result->failed << tr("%1: %2").arg(path, systemError());

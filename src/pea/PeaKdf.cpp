@@ -42,8 +42,12 @@
 #include <botan/pwdhash.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <exception>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ceazip::pea {
@@ -94,18 +98,52 @@ QByteArray pbkdf2(const std::string &hash, size_t iterations, const QByteArray &
     return out;
 }
 
-// Botan's scrypt does not stop midway; it takes seconds at most (1 GiB).
+// Botan's scrypt does not stop midway, and at multipliers 5-7 takes some
+// 13 s and 1 GiB: it runs on its own thread, and a stop is heard within a
+// moment, the thread left to end alone with its own copies.
 QByteArray scrypt(size_t n, size_t r, size_t p, const QByteArray &material, const QByteArray &salt, int size,
                   const std::function<bool()> &keepGoing)
 {
     if (keepGoing && !keepGoing())
         return {};
-    QByteArray out(size, Qt::Uninitialized);
-    Botan::PasswordHashFamily::create_or_throw("Scrypt")
-        ->from_params(n, r, p)
-        ->derive_key(reinterpret_cast<uint8_t *>(out.data()), size_t(out.size()), material.constData(),
-                     size_t(material.size()), reinterpret_cast<const uint8_t *>(salt.constData()),
-                     size_t(salt.size()));
+    struct Work
+    {
+        QByteArray material;
+        QByteArray salt;
+        QByteArray out;
+        std::exception_ptr error;
+        std::atomic<bool> done{false};
+        ~Work() { material.fill(0); out.fill(0); }
+    };
+    auto work = std::make_shared<Work>();
+    work->material = material;
+    work->material.detach();
+    work->salt = salt;
+    work->out = QByteArray(size, Qt::Uninitialized);
+    std::thread thread([work, n, r, p]() {
+        try {
+            Botan::PasswordHashFamily::create_or_throw("Scrypt")
+                ->from_params(n, r, p)
+                ->derive_key(reinterpret_cast<uint8_t *>(work->out.data()), size_t(work->out.size()),
+                             work->material.constData(), size_t(work->material.size()),
+                             reinterpret_cast<const uint8_t *>(work->salt.constData()), size_t(work->salt.size()));
+        } catch (...) {
+            work->error = std::current_exception();
+        }
+        work->done = true;
+    });
+    while (!work->done) {
+        if (keepGoing && !keepGoing()) {
+            thread.detach();
+            return {};
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    thread.join();
+    if (work->error)
+        std::rethrow_exception(work->error);
+    QByteArray out = work->out;
+    out.detach();
     return out;
 }
 

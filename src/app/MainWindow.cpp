@@ -121,6 +121,7 @@ core::ArchiveListing peaListing(const QString &archive, const core::Secret &secr
     options.keyfile = secret.keyfile;
     options.progress = [stop](qint64, qint64) { return !stop->load(); };
     const pea::PeaResult result = pea::readPea(archive, options);
+    options.password.fill(0);
     core::ArchiveListing listing;
     listing.type = QStringLiteral("PEA");
     listing.encrypted = result.info.encrypted;

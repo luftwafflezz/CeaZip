@@ -150,6 +150,10 @@ public:
     {
         qint64 at = 0;
         while (at < data.size()) {
+            // A full volume is closed when more comes, so the last one
+            // holds the last tag (no volume with the tag alone).
+            if (m_file.isOpen() && m_used == m_dataSize && !closeVolume())
+                return false;
             if (!m_file.isOpen() && !open())
                 return false;
             const qint64 piece = std::min<qint64>(data.size() - at, m_dataSize - m_used);
@@ -159,8 +163,6 @@ public:
                 m_check->update(data.constData() + at, piece);
             m_used += piece;
             at += piece;
-            if (m_used == m_dataSize && !closeVolume())
-                return false;
         }
         return true;
     }
@@ -431,6 +433,15 @@ private:
             material += keyfile.read(kKeyfileSize);
         }
         m_cipher = StreamCipher::create(m_encryptionCode, m_options.multiplier);
+        // pea masks a cascade's key material with its length into bytes,
+        // and stops with a range error past 128: not made, then.
+        if (m_cipher->padded() && material.size() > 128) {
+            material.fill(0);
+            m_result->error = tr("PeaZip cannot open a %1 archive with a password and keyfile this long (over 128 "
+                                 "bytes with its header): use EAX256, or a shorter password without a keyfile.")
+                                  .arg(m_options.encryption);
+            return false;
+        }
         std::optional<QByteArray> subheaders;
         try {
             subheaders = m_cipher->seal(material, [this] { return progress(); });
@@ -589,6 +600,11 @@ PeaWriteResult writePea(const PeaWriteOptions &options)
     if (!result.ok())
         result.volumes.clear();
     return result;
+}
+
+bool peaCascadeFits(qint64 passwordBytes, qint64 keyfileBytes)
+{
+    return passwordBytes + 22 + std::min<qint64>(keyfileBytes, kKeyfileSize) <= 128;
 }
 
 } // namespace ceazip::pea

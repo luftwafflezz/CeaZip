@@ -4,11 +4,13 @@
 // pea (tests/data/pea, made by tools/pea/make-fixtures.sh)
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 
+#include "pea/PeaKdf.h"
 #include "pea/PeaReader.h"
 
 #include "HandMadePea.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -283,6 +285,41 @@ private slots:
         const PeaResult result = readPea(fixture(QStringLiteral("triats.pea")), options);
         QVERIFY2(result.ok(), qPrintable(result.error));
         QCOMPARE(paths(result), (QStringList{"in0/", "in0/a.txt", "in0/dir/", "in0/dir/b.txt"}));
+    }
+
+    // Review finding: listing read the whole stream but never compared its
+    // tag, so anyone could change the names shown, without the password.
+    void tamperedListingIsAnError()
+    {
+        QTemporaryDir dir;
+        const QString copy = dir.filePath(QStringLiteral("t.pea"));
+        QVERIFY(QFile::copy(fixture(QStringLiteral("eax.pea")), copy));
+        QVERIFY(QFile::setPermissions(copy, QFile::ReadOwner | QFile::WriteOwner));
+        QFile file(copy);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QByteArray bytes = file.readAll();
+        bytes[bytes.size() - 30] = char(bytes.at(bytes.size() - 30) ^ 0x20);
+        QVERIFY(file.seek(0));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        PeaOptions options;
+        options.password = "pw";
+        const PeaResult result = readPea(copy, options);
+        QVERIFY(!result.ok());
+        QVERIFY(!result.error.isEmpty());
+    }
+
+    // Review finding: scrypt at multipliers 5-7 (1 GiB) runs some 13 s per
+    // cipher and was not stopped midway: Stop is now heard within a moment.
+    void scryptStopsSoon()
+    {
+        QElapsedTimer clock;
+        clock.start();
+        const std::optional<DerivedKey> key =
+            deriveKey(Cipher::Aes, KeySchedule::Scrypt, 7, QByteArray("material"), QByteArray(16, 's'),
+                      [&clock] { return clock.elapsed() < 200; });
+        QVERIFY(!key);
+        QVERIFY2(clock.elapsed() < 2000, qPrintable(QString::number(clock.elapsed())));
     }
 
     void wrongPasswordIsReported_data()

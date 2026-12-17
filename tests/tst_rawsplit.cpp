@@ -341,6 +341,55 @@ private slots:
         QCOMPARE(result.missingVolumes, missing);
     }
 
+    // Review finding: volumes were looked for with a wildcard pattern, so
+    // a name with '[' (or a hidden one) found none after a gap, and the
+    // cut-off file was reported whole.
+    void joinFindsGapsInAnyName_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::newRow("brackets") << QStringLiteral("Movie [1080p].mkv");
+        QTest::newRow("hidden") << QStringLiteral(".hidden.bin");
+        QTest::newRow("star") << QStringLiteral("a*b?.bin");
+    }
+
+    void joinFindsGapsInAnyName()
+    {
+        QFETCH(QString, name);
+        const QString dir = folder(QStringLiteral("gap-%1").arg(QTest::currentDataTag()));
+        QVERIFY(writeFile(dir + QLatin1Char('/') + name, noise(5000)));
+        SplitOptions split;
+        split.input = dir + QLatin1Char('/') + name;
+        split.output = split.input;
+        split.volumeSize = 1000;
+        split.algorithm = Algorithm::None;
+        QVERIFY(splitFile(split).ok());
+        QVERIFY(QFile::remove(split.input + QStringLiteral(".002")));
+        JoinOptions join;
+        join.firstVolume = split.input + QStringLiteral(".001");
+        join.output = dir + QStringLiteral("/joined");
+        const JoinResult result = joinFile(join);
+        QVERIFY(!result.ok());
+        QCOMPARE(result.missingVolumes, QList<int>{2});
+    }
+
+    // Review finding: a check file left from an earlier split was read
+    // with volumes made without one, every volume "wrong". Taken, as any
+    // other name.
+    void staleCheckFileIsNotLeftWithNewVolumes()
+    {
+        const QString dir = folder(QStringLiteral("stale"));
+        QVERIFY(writeFile(dir + QStringLiteral("/r"), noise(3000)));
+        QVERIFY(writeFile(dir + QStringLiteral("/r.check"), "old"));
+        SplitOptions split;
+        split.input = dir + QStringLiteral("/r");
+        split.output = split.input;
+        split.volumeSize = 1000;
+        split.algorithm = Algorithm::None;
+        const SplitResult result = splitFile(split);
+        QVERIFY(!result.ok());
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/r.001")));
+    }
+
     void joinWithoutCheckFileJustJoins()
     {
         const QString dir = folder(QStringLiteral("nocheck"));

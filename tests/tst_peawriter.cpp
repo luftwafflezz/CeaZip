@@ -254,6 +254,61 @@ private slots:
         QVERIFY(readPea(result.volumes.first(), wrong).wrongPassword);
     }
 
+    // Review finding: PeaZip stops with a range error on a cascade whose
+    // key material (password, header, keyfile) is over 128 bytes, so such
+    // archives are not made.
+    void cascadeKeyMaterialFitsPeazip()
+    {
+        PeaWriteOptions write = options(QStringLiteral("fits"));
+        write.encryption = QStringLiteral("TRIATS");
+        write.password = QByteArray(106, 'p');
+        PeaWriteResult result = writePea(write);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        write = options(QStringLiteral("long"));
+        write.encryption = QStringLiteral("SRIATS");
+        write.password = QByteArray(107, 'p');
+        result = writePea(write);
+        QVERIFY(!result.ok());
+        QVERIFY2(result.error.contains(QStringLiteral("PeaZip")), qPrintable(result.error));
+        QVERIFY(!QFileInfo::exists(write.archive + QStringLiteral(".pea")));
+        writeFile(path(QStringLiteral("big.key")), noise(300));
+        write = options(QStringLiteral("keyed-cascade"));
+        write.encryption = QStringLiteral("TRIATS");
+        write.password = "pw";
+        write.keyfile = path(QStringLiteral("big.key"));
+        QVERIFY(!writePea(write).ok());
+        QCOMPARE(peaCascadeFits(106, 0), true);
+        QCOMPARE(peaCascadeFits(107, 0), false);
+        QCOMPARE(peaCascadeFits(2, 100), true);
+        QCOMPARE(peaCascadeFits(2, 105), false);
+        QCOMPARE(peaCascadeFits(0, 5000), false);
+    }
+
+    // Review finding: a stream ending just where a volume does got one
+    // more volume holding only its tag (PeaZip writes none).
+    void exactVolumeMakesNoTagOnlyVolume()
+    {
+        writeFile(path(QStringLiteral("exact/a.txt")), "hello\n");
+        PeaWriteOptions write = options(QStringLiteral("whole"));
+        write.inputs = {path(QStringLiteral("exact/a.txt"))};
+        PeaWriteResult result = writePea(write);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        const qint64 size = QFileInfo(result.volumes.first()).size();
+        write.archive = path(QStringLiteral("exact-split"));
+        write.volumeSize = size;
+        result = writePea(write);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.volumes.size(), 1);
+        QCOMPARE(QFileInfo(result.volumes.first()).size(), size);
+        write.archive = path(QStringLiteral("exact-half"));
+        write.volumeSize = (size - 4) / 2 + 4;
+        if ((size - 4) % 2 == 0) {
+            result = writePea(write);
+            QVERIFY2(result.ok(), qPrintable(result.error));
+            QCOMPARE(result.volumes.size(), 2);
+        }
+    }
+
     void multiplierIsAByte()
     {
         PeaWriteOptions write = options(QStringLiteral("toomuch"));

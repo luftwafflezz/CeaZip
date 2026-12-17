@@ -13,6 +13,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <cstdio>
+
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -437,6 +439,25 @@ private slots:
         QVERIFY(!result.out.contains(QStringLiteral("Everything is OK")));
     }
 
+    // Review finding: a name that is not UTF-8 was dropped without a word,
+    // and the check said "Everything is OK".
+    void checkReportsUndecodableNames()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath(QStringLiteral("bad")));
+        writeTo(dir.filePath(QStringLiteral("bad/ok.txt")), "1");
+        const QByteArray raw = QFile::encodeName(dir.filePath(QStringLiteral("bad"))) + "/caf\xe9.txt";
+        FILE *f = std::fopen(raw.constData(), "w");
+        QVERIFY(f);
+        std::fputs("x", f);
+        std::fclose(f);
+        const Run result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"),
+                                QStringLiteral("ON"), dir.filePath(QStringLiteral("bad"))});
+        QCOMPARE(result.exit, int(PeaToolWarning));
+        QVERIFY(!result.out.contains(QStringLiteral("Everything is OK")));
+        QVERIFY2(result.out.contains(QStringLiteral("caf")), qPrintable(result.out));
+    }
+
     void checkFollowsLinkedInputsOnly()
     {
         QTemporaryDir dir;
@@ -542,7 +563,8 @@ private slots:
         QCOMPARE(result.exit, int(PeaToolOk));
         QVERIFY2(result.out.contains(QStringLiteral("The files differ")), qPrintable(result.out));
         QVERIFY(result.out.contains(QStringLiteral("2 different byte(s)")));
-        QVERIFY(result.out.contains(QStringLiteral("first at byte 0")));
+        // Counted from 1, as PeaZip and cmp (review finding).
+        QVERIFY(result.out.contains(QStringLiteral("first at byte 1")));
         QVERIFY(result.out.contains(QStringLiteral("sizes differ: 5 and 6 bytes")));
         result = run({QStringLiteral("COMPARE"), dir.filePath(QStringLiteral("a")), dir.filePath(QStringLiteral("none"))});
         QCOMPARE(result.exit, int(PeaToolError));

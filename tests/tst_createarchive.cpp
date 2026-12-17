@@ -445,7 +445,10 @@ private slots:
     void encryptsPeaWithKeyfile()
     {
         select({QStringLiteral("docs")});
-        const QString key = path("notes.txt");
+        // Review finding: PeaZip cannot open a cascade with this much key
+        // material (over 128 bytes); EAX256 then, which it can.
+        const QString key = path("key.bin");
+        writeFile(key, QByteArray(300, 'k'));
         createWith([&key](app::CreateArchiveDialog *dialog) {
             dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("pea"));
             dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
@@ -460,6 +463,7 @@ private slots:
         options.keyfile = key;
         const pea::PeaResult result = pea::readPea(path("docs.pea"), options);
         QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.info.encryption, QStringLiteral("EAX256"));
     }
 
     void zipPasswordUsesAes()
