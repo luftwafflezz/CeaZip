@@ -23,6 +23,7 @@
 #include "TextSafety.h"
 
 #include "core/CommandScript.h"
+#include "pea/PeaWriter.h"
 #include "core/Settings.h"
 #include "core/backends/StreamCommand.h"
 #include "core/backends/ZpaqCommand.h"
@@ -356,6 +357,16 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
         core::canEncrypt(options.type) && !(m_password->text().isEmpty() && m_keyfile->text().isEmpty());
     if (options.encrypt && options.type == ArchiveType::Pea && !m_keyfile->text().isEmpty())
         options.keyfile = QFileInfo(m_keyfile->text()).absoluteFilePath();
+    if (options.encrypt && options.type == ArchiveType::Pea) {
+        // With a keyfile and no password, "default", as PeaZip.
+        const QString password =
+            m_password->text().isEmpty() && !options.keyfile.isEmpty() ? QStringLiteral("default") : m_password->text();
+        // What ceazip-pea reads of the keyfile: its first 2048 bytes; all
+        // of them from a pipe or device, whose size says 0.
+        const QFileInfo keyfile(options.keyfile);
+        const qint64 keyfileBytes = options.keyfile.isEmpty() ? 0 : keyfile.isFile() ? keyfile.size() : 2048;
+        options.peaCascade = pea::peaCascadeFits(password.toUtf8().size(), keyfileBytes);
+    }
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
     // Options > Filters, for what 7-Zip writes.

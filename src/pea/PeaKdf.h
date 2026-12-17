@@ -70,4 +70,8 @@ std::optional<DerivedKey> deriveKey(Cipher cipher, KeySchedule schedule, int mul
                                     const QByteArray &material, const QByteArray &salt,
                                     const std::function<bool()> &keepGoing = {});
 
+// Scrypt derivations still running after their stop (Botan's cannot stop
+// midway): at most two, waited for when the process ends.
+int scryptThreadsRunning();
+
 } // namespace ceazip::pea
