@@ -889,6 +889,15 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         extractZpaq(archive, options.outputDirectory, options.items);
         return;
     }
+    // 7-Zip puts the archive's name for a '*' in its output folder: the
+    // files would go to another folder than this.
+    if (options.outputDirectory.contains(QLatin1Char('*'))) {
+        QMessageBox::warning(this, tr("Extract"),
+                             tr("7-Zip cannot extract into %1: it reads \"*\" in a folder's name as the "
+                                "archive's name. Choose another folder.")
+                                 .arg(options.outputDirectory));
+        return;
+    }
     const QStringList arguments = core::sevenZipExtractArguments(archive, options);
     if (core::sevenZipReadsPatterns(arguments)) {
         // With filters, 7-Zip reads these names as patterns.
@@ -1475,6 +1484,18 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
     const core::SevenZipAddOptions options = dialog.options();
     const QString folder = QFileInfo(archive).absolutePath();
     const bool pea = options.type == core::ArchiveType::Pea;
+    // zip, tar, wim and the single-file types read a pipe as a file, and
+    // wait on it forever (7z, zpaq and PEA leave it out or fail).
+    if (options.type != core::ArchiveType::SevenZip && options.type != core::ArchiveType::Zpaq && !pea) {
+        const QStringList special = core::specialFiles(dialog.inputs());
+        if (!special.isEmpty()) {
+            QMessageBox::warning(this, tr("Cannot add"),
+                                 tr("These are pipes, sockets or devices, which a %1 archive cannot hold: move "
+                                    "them out, or choose 7z.\n\n%2")
+                                     .arg(core::archiveExtension(options.type).remove(QLatin1Char('.')), special.join(QLatin1Char('\n'))));
+            return;
+        }
+    }
     // Split archives start with their first volume.
     const QString created = pea ? QFileInfo(core::peaFirstVolume(archive, options.volumeSize > 0)).fileName()
                                 : QFileInfo(archive).fileName()

@@ -1016,6 +1016,26 @@ private slots:
         QCOMPARE(readFile(out + QStringLiteral("/hidden/dir/a.txt")), QByteArray("hello\n"));
     }
 
+    // Review finding: 7-Zip puts the archive's name for a '*' in its output
+    // folder, so the files went to another folder than the one shown.
+    void starInOutputFolderIsRefused()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));
+        QTRY_COMPARE(m_window->archivePath(), m_tmp.filePath(QStringLiteral("plain.7z")));
+        const QString out = m_tmp.filePath(QStringLiteral("a*b"));
+        QDir().mkpath(out);
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text();
+            box->accept();
+        });
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(!shown.isEmpty());
+        QVERIFY2(shown.contains(QStringLiteral("*")), qPrintable(shown));
+        QVERIFY(!visibleTaskDialog());
+        QCOMPARE(QDir(out).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList());
+    }
+
     void extractUsesOverwritePolicy()
     {
         m_window->openArchive(m_tmp.filePath(QStringLiteral("plain.7z")));

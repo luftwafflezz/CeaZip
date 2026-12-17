@@ -20,6 +20,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 namespace ceazip::core {
 
@@ -39,5 +40,9 @@ QString archiveFileExtension(const QString &path);
 // with nothing to remove gets "_extracted" appended, so the folder does not
 // clash with the archive file itself.
 QString extractionFolderName(const QString &archivePath);
+
+// The pipes, sockets and devices among inputs and in the folders among
+// them (links not followed), at most limit.
+QStringList specialFiles(const QStringList &inputs, int limit = 10);
 
 } // namespace ceazip::core

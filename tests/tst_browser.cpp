@@ -1603,7 +1603,7 @@ private slots:
         QVERIFY(m_settings->bookmarks().first().created.isValid());
         QCOMPARE(bookmarkList()->topLevelItemCount(), 1);
         QCOMPARE(bookmarkList()->topLevelItem(0)->text(0), QStringLiteral("folder"));
-        QCOMPARE(bookmarkList()->topLevelItem(0)->toolTip(0), home("folder"));
+        QCOMPARE(tipText(bookmarkList()->topLevelItem(0)->toolTip(0)), home("folder"));
     }
 
     void bookmarkOpensInItsView()
@@ -1673,7 +1673,7 @@ private slots:
         m_window->navigate(diskLocation(m_home));
         m_window->findChild<QComboBox *>(QStringLiteral("sidePanelSelector"))->setCurrentIndex(2);
         QTreeWidgetItem *inner = historyList()->topLevelItem(1)->child(2);
-        QCOMPARE(inner->toolTip(0), home("folder/inner"));
+        QCOMPARE(tipText(inner->toolTip(0)), home("folder/inner"));
         const QRect rect = historyList()->visualItemRect(inner);
         doubleClick(historyList()->viewport(), rect.center());
         QTRY_COMPARE(m_window->location(), diskLocation(home("folder/inner")));
@@ -1728,7 +1728,7 @@ private slots:
         QCOMPARE(archives->text(0), QStringLiteral("Recent archives"));
         QCOMPARE(archives->childCount(), 1);
         QCOMPARE(archives->child(0)->text(0), QStringLiteral("plain.7z"));
-        QCOMPARE(archives->child(0)->toolTip(0), home("plain.7z"));
+        QCOMPARE(tipText(archives->child(0)->toolTip(0)), home("plain.7z"));
         QCOMPARE(historyList()->topLevelItem(1)->text(0), QStringLiteral("Recent folders"));
         QCOMPARE(historyList()->topLevelItem(1)->child(0)->text(0), QStringLiteral("folder"));
     }
@@ -1744,7 +1744,7 @@ private slots:
         QTreeWidgetItem *folders = historyList()->topLevelItem(1);
         QTreeWidgetItem *folder = nullptr;
         for (int i = 0; i < folders->childCount(); ++i) {
-            if (folders->child(i)->toolTip(0) == home("folder"))
+            if (tipText(folders->child(i)->toolTip(0)) == home("folder"))
                 folder = folders->child(i);
         }
         QVERIFY(folder);
@@ -1782,7 +1782,7 @@ private slots:
         m_window->navigate(diskLocation(home("folder")));
         QTreeWidgetItem *folders = historyList()->topLevelItem(1);
         for (int i = 0; i < folders->childCount(); ++i)
-            QVERIFY(folders->child(i)->toolTip(0) != home("passing"));
+            QVERIFY(tipText(folders->child(i)->toolTip(0)) != home("passing"));
     }
 
     void bookmarkMenuOnlyOverBookmarks()

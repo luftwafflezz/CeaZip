@@ -5,7 +5,12 @@
 
 #include "core/PathUtils.h"
 
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
+
+#include <sys/stat.h>
 
 using namespace ceazip::core;
 
@@ -72,6 +77,9 @@ private slots:
         QTest::newRow("no extension") << "/home/u/backup" << "backup_extracted";
         QTest::newRow("hidden file") << "/home/u/.config.7z" << ".config";
         QTest::newRow("only extension") << "/home/u/.7z" << ".7z_extracted";
+        // Review finding: 7-Zip puts the archive's name for a '*' in its
+        // output folder, which then was another one.
+        QTest::newRow("star") << "/home/u/re*port.zip" << "re_port";
     }
 
     void extractionFolder()
@@ -79,6 +87,25 @@ private slots:
         QFETCH(QString, archive);
         QFETCH(QString, expected);
         QCOMPARE(extractionFolderName(archive), expected);
+    }
+
+    // Review finding: 7-Zip waits forever reading a pipe for zip or tar.
+    // Pipes, sockets and devices among the inputs, in folders too, not
+    // through links.
+    void specialFilesFound()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("in/sub"))));
+        QFile file(dir.filePath(QStringLiteral("in/a.txt")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        const QString fifo = dir.filePath(QStringLiteral("in/sub/pipe"));
+        QCOMPARE(::mkfifo(QFile::encodeName(fifo).constData(), 0600), 0);
+        QVERIFY(QFile::link(dir.filePath(QStringLiteral("in/sub")), dir.filePath(QStringLiteral("link"))));
+        QCOMPARE(specialFiles({dir.filePath(QStringLiteral("in"))}), QStringList{fifo});
+        QCOMPARE(specialFiles({fifo}), QStringList{fifo});
+        QCOMPARE(specialFiles({dir.filePath(QStringLiteral("link")), dir.filePath(QStringLiteral("in/a.txt"))}),
+                 QStringList());
     }
 };
 

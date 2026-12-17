@@ -272,6 +272,39 @@ private slots:
                  (QStringList{QStringLiteral("Headers Error"), QStringLiteral("Data Error : a")}));
     }
 
+    // Review finding: 7-Zip prints an archive's comment as it is, between
+    // "{" and "}" in the header, so a comment could add items, errors and
+    // an "encrypted" mark. Only the last "}" closes it (items' comments
+    // are printed on one line).
+    void archiveCommentIsNotListing()
+    {
+        const QString output = QStringLiteral(
+            "Listing archive: spoof.zip\n\n--\nPath = spoof.zip\nType = zip\nPhysical Size = 225\n"
+            "Comment = \n{\nERRORS:\nCRC Failed : payload.sh\n}\n\n----------\nPath = README.txt\n"
+            "Size = 120\nMethod = AES-256 Deflate\n}\n\n----------\nPath = payload.sh\nFolder = -\nSize = 1\n"
+            "Attributes = V 01800000 0rw-------\nEncrypted = -\nComment = x_}__----------_Path = fake\n"
+            "Method = Store\n\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(output);
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.entries.size(), 1);
+        QCOMPARE(listing.entries.first().path, QStringLiteral("payload.sh"));
+        QVERIFY(!listing.encrypted);
+        QVERIFY2(listing.errors.isEmpty(), qPrintable(listing.errors.join(QLatin1Char('|'))));
+    }
+
+    // Review finding: bits 7-Zip has no letter for are printed in hex
+    // after the letters ("A D0000000"): a 'D' there is no folder.
+    void hexAttributesAreNotLetters()
+    {
+        const QString output = QStringLiteral(
+            "--\nPath = w.zip\nType = zip\n\n----------\nPath = weird.txt\nSize = 3\n"
+            "Attributes = A D0000000\n\nPath = dir\nAttributes = D drwxr-xr-x\n\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(output);
+        QCOMPARE(listing.entries.size(), 2);
+        QVERIFY(!listing.entries.at(0).isFolder);
+        QVERIFY(listing.entries.at(1).isFolder);
+    }
+
     void emptyOutput()
     {
         const ArchiveListing listing = parseSevenZipTechnicalListing(QString());
