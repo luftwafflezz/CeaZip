@@ -11,6 +11,9 @@
 #include <QFile>
 #include <QFileInfo>
 
+#include <ftw.h>
+#include <sys/stat.h>
+
 namespace ceazip::core {
 
 namespace {
@@ -95,6 +98,30 @@ QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy po
     if (!QDir().rmdir(from) && failed.isEmpty())
         failed << from;
     return failed;
+}
+
+namespace {
+
+mode_t g_umask = 022;
+
+int dropModes(const char *path, const struct stat *st, int type, struct FTW *)
+{
+    if (type == FTW_SL || type == FTW_SLN)
+        return 0;
+    const mode_t wanted = st->st_mode & 0777 & ~g_umask;
+    if ((st->st_mode & 07777) != wanted)
+        ::chmod(path, wanted);
+    return 0;
+}
+
+} // namespace
+
+void dropUnsafeModes(const QString &root)
+{
+    // Read by setting it: there is no other way.
+    g_umask = ::umask(022);
+    ::umask(g_umask);
+    ::nftw(QFile::encodeName(root).constData(), dropModes, 64, FTW_PHYS);
 }
 
 } // namespace ceazip::core

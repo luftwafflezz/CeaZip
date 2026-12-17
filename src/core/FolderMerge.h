@@ -19,4 +19,8 @@ namespace ceazip::core {
 // there (a name that is not UTF-8); what was not moved stays in from.
 QStringList mergeInto(const QString &from, const QString &to, OverwritePolicy policy);
 
+// Everything under root (not links) without setuid, setgid or sticky
+// bits, and with the umask applied, as 7-Zip extracts.
+void dropUnsafeModes(const QString &root);
+
 } // namespace ceazip::core

@@ -262,6 +262,34 @@ private slots:
         QTRY_COMPARE(currentName(), archive);
     }
 
+    // Review finding: zpaq's warning (1: a file it could not read) was
+    // taken for a failure, and the archive of everything else removed.
+    void zpaqWarningsKeepTheArchive()
+    {
+        if (QStandardPaths::findExecutable(QStringLiteral("zpaq")).isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        writeFile(path("docs/locked.txt"), "secret");
+        QVERIFY(QFile::setPermissions(path("docs/locked.txt"), QFileDevice::Permissions()));
+        if (QFile(path("docs/locked.txt")).open(QIODevice::ReadOnly))
+            QSKIP("Running with rights that read any file");
+        select({QStringLiteral("docs")});
+        bool shown = false;
+        testsupport::whenShown<app::CreateArchiveDialog>(m_watchers.get(), [&shown](app::CreateArchiveDialog *dialog) {
+            shown = true;
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zpaq"));
+            dialog->accept();
+        });
+        addAction()->trigger();
+        QTRY_VERIFY(shown);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QVERIFY(QFile::setPermissions(path("docs/locked.txt"), QFile::ReadOwner | QFile::WriteOwner));
+        QVERIFY(QFile::exists(path("docs.zpaq")));
+    }
+
     void packsExecutablesWithUpx()
     {
         const QString program = QStandardPaths::findExecutable(QStringLiteral("upx"));

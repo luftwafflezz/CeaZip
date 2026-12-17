@@ -76,7 +76,10 @@ void TaskRunner::stop()
         return;
     m_stopRequested = true;
     m_process->terminate();
-    m_killTimer->start();
+    // Counted from the first Stop: pressing it again does not put off the
+    // kill.
+    if (!m_killTimer->isActive())
+        m_killTimer->start();
 }
 
 bool TaskRunner::isRunning() const
@@ -121,6 +124,7 @@ void TaskRunner::onFinished(int exitCode, QProcess::ExitStatus status)
     result.exitCode = exitCode;
     result.crashed = (status == QProcess::CrashExit) && !m_stopRequested;
     result.stopped = m_stopRequested;
+    result.warnings = m_sevenZipCodes && !result.crashed && exitCode == Warning;
     if (result.stopped) {
         result.message = stoppedMessage();
     } else if (result.crashed) {

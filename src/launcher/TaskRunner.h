@@ -31,7 +31,11 @@ struct TaskResult
     QString output;       // Standard output.
     QString errorOutput;  // Standard error (7-Zip progress, or errors).
 
+    bool warnings = false; // Done, with warnings (7-Zip's and zpaq's 1).
+
     bool succeeded() const { return started && !crashed && !stopped && exitCode == 0; }
+    // Ran to its end, perhaps with warnings: what it wrote is kept.
+    bool completed() const { return succeeded() || (started && !crashed && !stopped && warnings); }
 };
 
 class TaskRunner : public QObject

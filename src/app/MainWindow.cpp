@@ -471,7 +471,8 @@ bool MainWindow::listingIsCurrent(const QString &archive) const
     if (m_listed.path != archive)
         return false;
     const QFileInfo info(archive);
-    return info.exists() && info.lastModified() == m_listed.modified && info.size() == m_listed.size;
+    return info.exists() && info.lastModified() == m_listed.modified && info.size() == m_listed.size
+           && info.metadataChangeTime() == m_listed.changed;
 }
 
 void MainWindow::setListModel(QAbstractItemModel *model)
@@ -768,7 +769,8 @@ void MainWindow::showListing(const core::ArchiveListing &listing, const QString 
     }
     m_model->setListing(listing, std::move(tree));
     const QFileInfo info(done.target.archive);
-    m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.secret};
+    m_listed = ListedArchive{done.target.archive, info.lastModified(), info.size(), done.secret,
+                             info.metadataChangeTime()};
     m_secret = done.secret;
     readComment(listing);
     showArchiveFolder(done.target, done.select, done.flat);
@@ -845,12 +847,12 @@ void MainWindow::testArchive()
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
                     core::zpaqTestArguments(archive, m_model->listing().version), QString(),
-                    QByteArray(), program);
+                    QByteArray(), program, true);
         return;
     }
-    runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
-            core::sevenZipTestArguments(archive), QString(),
-            core::sevenZipPasswordInput(m_secret.combined()));
+    forgetWrongPassword(runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
+                                core::sevenZipTestArguments(archive), QString(),
+                                core::sevenZipPasswordInput(m_secret.combined())));
 }
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
@@ -901,8 +903,8 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
             return;
         }
     }
-    runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments, options.outputDirectory,
-            core::sevenZipPasswordInput(m_secret.combined()));
+    forgetWrongPassword(runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()), arguments,
+                                options.outputDirectory, core::sevenZipPasswordInput(m_secret.combined())));
 }
 
 void MainWindow::extractStream(core::StreamTool tool, const QString &archive,
@@ -989,9 +991,6 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
                              const QStringList &selected)
 {
     const QList<core::ArchiveEntry> &entries = m_model->listing().entries;
-    // zpaq writes "../" names where they lead.
-    if (refuseUnsafeNames(archive, core::unsafeZpaqPaths(entries)))
-        return;
     QStringList items;
     if (!selected.isEmpty()) {
         items = core::zpaqSelection(selected, entries);
@@ -1006,8 +1005,53 @@ void MainWindow::extractZpaq(const QString &archive, const QString &folder,
     if (program.isEmpty())
         return;
     const int version = m_model->listing().version;
-    extractThroughStaging(archive, folder, program, [&](const QString &staging) {
-        return core::zpaqExtractArguments(archive, staging, items, version);
+    // zpaq writes "../" names where they lead.
+    checkZpaqNames(archive, version, [this, archive, folder, program, items, version]() {
+        extractThroughStaging(
+            archive, folder, program,
+            [&](const QString &staging) { return core::zpaqExtractArguments(archive, staging, items, version); },
+            true);
+    });
+}
+
+void MainWindow::checkZpaqNames(const QString &archive, int version, const std::function<void()> &then)
+{
+    if (listingIsCurrent(archive)) {
+        if (!refuseUnsafeNames(archive, core::unsafeZpaqPaths(m_model->listing().entries)))
+            then();
+        return;
+    }
+    // Changed since it was listed (replaced, perhaps): its names now.
+    const QString program = externalProgram(QStringLiteral("zpaq"));
+    if (program.isEmpty())
+        return;
+    auto *runner = new launcher::TaskRunner(this);
+    runner->setSevenZipExitCodes(true);
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, runner, archive, then](const launcher::TaskResult &result) {
+                runner->deleteLater();
+                const core::ArchiveListing listing = core::zpaqListingFromRun(result.output, result.errorOutput);
+                if (!result.completed() || !listing.valid) {
+                    QMessageBox::warning(this, tr("Cannot extract"),
+                                         tr("%1 changed since it was opened and could not be read again: "
+                                            "nothing was extracted.")
+                                             .arg(QFileInfo(archive).fileName()));
+                    return;
+                }
+                if (!refuseUnsafeNames(archive, core::unsafeZpaqPaths(listing.entries)))
+                    then();
+            });
+    runner->start(program, core::zpaqListArguments(archive, version), QByteArray());
+}
+
+void MainWindow::forgetWrongPassword(launcher::TaskRunner *runner)
+{
+    if (!runner)
+        return;
+    connect(runner, &launcher::TaskRunner::finished, this, [this](const launcher::TaskResult &result) {
+        // Asked again next time, not tried with the wrong one.
+        if (!result.completed() && core::sevenZipOutputReportsWrongPassword(result.output + result.errorOutput))
+            m_secret = m_listed.secret;
     });
 }
 
@@ -1044,7 +1088,15 @@ void MainWindow::extractAce(const QString &archive, const QString &folder, bool 
                              tr("ACE archives are extracted whole: use Extract instead."));
         return;
     }
-    // unace writes "../" names where they lead, and absolute names there.
+    // unace writes "../" names where they lead, and absolute names there:
+    // checked in the listing, which must be the file's as it is.
+    if (!listingIsCurrent(archive)) {
+        QMessageBox::warning(this, tr("Cannot extract"),
+                             tr("%1 changed since it was opened: it was listed again, extract it again.")
+                                 .arg(QFileInfo(archive).fileName()));
+        refresh();
+        return;
+    }
     if (refuseUnsafeNames(archive, core::unsafeAcePaths(m_model->listing().entries))
         || refuseEncryptedAce(archive))
         return;
@@ -1115,7 +1167,7 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
     QStringList zpaqItems;
     if (backend == core::Backend::Zpaq) {
         zpaqItems = core::zpaqSelection({entry.path}, m_model->listing().entries);
-        if (zpaqItems.isEmpty()
+        if (zpaqItems.isEmpty() || !listingIsCurrent(archive)
             || !core::unsafeZpaqPaths(m_model->listing().entries).isEmpty()) {
             statusBar()->showMessage(tr("Extract the archive to open %1.").arg(entry.name));
             return;
@@ -1216,7 +1268,7 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
 
 void MainWindow::extractThroughStaging(
     const QString &archive, const QString &folder, const QString &program,
-    const std::function<QStringList(const QString &staging)> &arguments)
+    const std::function<QStringList(const QString &staging)> &arguments, bool sevenZipStyle)
 {
     // zpaq and unace only skip, overwrite or ask about what is there: they
     // write to a hidden folder beside, moved into place with the overwrite
@@ -1231,16 +1283,21 @@ void MainWindow::extractThroughStaging(
     if (taken(staging))
         staging = core::freeNumberedPath(staging, taken);
     launcher::TaskRunner *runner = runTask(tr("Extracting %1").arg(QFileInfo(archive).fileName()),
-                                           arguments(staging), folder, QByteArray(), program);
+                                           arguments(staging), folder, QByteArray(), program, sevenZipStyle);
     if (!runner)
         return;
     const core::OverwritePolicy policy = m_settings.overwritePolicy();
     connect(runner, &launcher::TaskRunner::finished, this,
             [this, staging, folder, policy](const launcher::TaskResult &result) {
-                if (!result.succeeded()) {
+                // Warnings (a name that could not be written): the rest is
+                // kept, as PeaZip does.
+                if (!result.completed()) {
                     QDir(staging).removeRecursively();
                     return;
                 }
+                // zpaq gives each item the mode stored with it: setuid, or
+                // writable by all, from anyone's archive.
+                core::dropUnsafeModes(staging);
                 const QStringList failed = core::mergeInto(staging, folder, policy);
                 if (!failed.isEmpty()) {
                     QMessageBox::warning(
@@ -1447,8 +1504,10 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
             return;
         input.clear();
     }
+    // zpaq's codes are 7-Zip's: 1 is a warning (a file it could not read).
+    const bool zpaqType = options.type == core::ArchiveType::Zpaq;
     launcher::TaskRunner *runner = runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
-                                           command.arguments, folder, input, command.program, pea);
+                                           command.arguments, folder, input, command.program, pea || zpaqType);
     if (!runner)
         return;
     if (!core::sevenZipWrites(options.type) && !pea) {
@@ -1457,7 +1516,7 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
         // else is lost.
         connect(runner, &launcher::TaskRunner::finished, this,
                 [archive](const launcher::TaskResult &result) {
-                    if (!result.succeeded())
+                    if (!result.completed())
                         QFile::remove(archive);
                 });
     }
@@ -1468,7 +1527,7 @@ void MainWindow::selectWhenDone(launcher::TaskRunner *runner, const QString &fol
 {
     connect(runner, &launcher::TaskRunner::finished, this,
             [this, folder, name](const launcher::TaskResult &result) {
-                if (!result.succeeded() || location() != core::diskLocation(folder))
+                if (!result.completed() || location() != core::diskLocation(folder))
                     return;
                 // Selected now, or once the list shows it.
                 m_pendingSelect = name;
@@ -2625,6 +2684,7 @@ void MainWindow::editComment()
     const QFileInfo info(archive);
     m_listed.modified = info.lastModified();
     m_listed.size = info.size();
+    m_listed.changed = info.metadataChangeTime();
     m_zipComment = core::readZipComment(archive);
     updateActions();
 }

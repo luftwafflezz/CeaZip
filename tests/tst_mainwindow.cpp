@@ -37,7 +37,10 @@
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QStandardPaths>
+#include <QDateTime>
 #include <QTest>
+
+#include <sys/stat.h>
 #include <QTimer>
 #include <QTreeView>
 
@@ -527,6 +530,95 @@ private slots:
         QVERIFY2(shown.contains(QStringLiteral("zpaq error")), qPrintable(shown));
     }
 
+    // From an independent review: zpaq's warnings, archives replaced since
+    // they were opened, and the modes zpaq gives what it extracts.
+    void zpaqSafety()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zpaq"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        const QString dir = m_tmp.filePath(QStringLiteral("zpaqsafe"));
+        auto zpaq = [&program](const QStringList &args, const QString &in, int expected = 0) {
+            QProcess process;
+            process.setWorkingDirectory(in);
+            process.start(program, args);
+            QVERIFY(process.waitForFinished(30000));
+            QCOMPARE(process.exitCode(), expected);
+        };
+        writeFile(dir + QStringLiteral("/good.txt"), "good\n");
+        writeFile(dir + QStringLiteral("/bad.txt"), "bad\n");
+
+        // One name too long to write: zpaq extracts the rest and warns
+        // (1), which kept nothing.
+        const QString warned = dir + QStringLiteral("/warned.zpaq");
+        zpaq({QStringLiteral("a"), warned, QStringLiteral("good.txt"), QStringLiteral("bad.txt"), QStringLiteral("-to"),
+              QStringLiteral("good.txt"), QString(300, QLatin1Char('N')) + QStringLiteral(".txt")},
+             dir);
+        m_window->openArchive(warned);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(warned));
+        const QString out = dir + QStringLiteral("/out");
+        QVERIFY(QDir().mkpath(out));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QTRY_COMPARE(readFile(out + QStringLiteral("/warned/good.txt")), QByteArray("good\n"));
+
+        // Replaced since it was opened by one with names leading out:
+        // listed again, refused.
+        const QString inner = dir + QStringLiteral("/in");
+        QVERIFY(QDir().mkpath(inner));
+        const QString shared = dir + QStringLiteral("/shared.zpaq");
+        zpaq({QStringLiteral("a"), shared, QStringLiteral("good.txt")}, dir);
+        m_window->openArchive(shared);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(shared));
+        const QString evil = inner + QStringLiteral("/evil.zpaq");
+        zpaq({QStringLiteral("a"), evil, QStringLiteral("../bad.txt")}, inner);
+        const QDateTime modified = QFileInfo(shared).lastModified();
+        QVERIFY(QFile::remove(shared));
+        QVERIFY(QFile::copy(evil, shared));
+        {
+            QFile file(shared);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(modified, QFileDevice::FileModificationTime));
+        }
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + box->informativeText();
+            box->accept();
+        });
+        const QString deep = dir + QStringLiteral("/deep/er");
+        QVERIFY(QDir().mkpath(deep));
+        m_window->extractArchive(deep, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), 30000);
+        QVERIFY2(shown.contains(QStringLiteral("../bad.txt")), qPrintable(shown));
+        QTest::qWait(500);
+        QVERIFY(!QFile::exists(dir + QStringLiteral("/deep/bad.txt")));
+
+        // Stored as setuid and writable by all: extracted without either.
+        const QString modes = dir + QStringLiteral("/modes");
+        writeFile(modes + QStringLiteral("/open/run.sh"), "#!/bin/sh\n");
+        QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open/run.sh")).constData(), 04777), 0);
+        QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open")).constData(), 0777), 0);
+        const QString moded = dir + QStringLiteral("/moded.zpaq");
+        zpaq({QStringLiteral("a"), moded, QStringLiteral("open")}, modes);
+        m_window->openArchive(moded);
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(moded));
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        const QByteArray script = QFile::encodeName(out + QStringLiteral("/moded/open/run.sh"));
+        QTRY_VERIFY(QFile::exists(QFile::decodeName(script)));
+        struct stat st{};
+        QCOMPARE(::stat(script.constData(), &st), 0);
+        QCOMPARE(st.st_mode & (S_ISUID | S_ISGID | S_IWOTH | S_IWGRP), mode_t(0));
+        QVERIFY(st.st_mode & S_IXUSR);
+        QCOMPARE(::stat(QFile::encodeName(out + QStringLiteral("/moded/open")).constData(), &st), 0);
+        QCOMPARE(st.st_mode & (S_IWOTH | S_IWGRP), mode_t(0));
+    }
+
     void streamArchives_data()
     {
         QTest::addColumn<QString>("tool");
@@ -853,6 +945,48 @@ private slots:
         });
         m_window->extractArchive(out, false);
         QTRY_COMPARE(asked, 3);
+    }
+
+    // Review finding: once a mistyped password failed, Extract and Test
+    // sent it again and again, never asking.
+    void wrongContentsPasswordAsksAgain()
+    {
+        m_window->openArchive(m_tmp.filePath(QStringLiteral("locked.zip")));
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        int asked = 0;
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
+            ++asked;
+            dialog->setSecret(core::Secret{QStringLiteral("wrong"), {}, {}});
+            dialog->accept();
+        });
+        const QString out = m_tmp.filePath(QStringLiteral("out-again"));
+        QDir().mkpath(out);
+        m_window->extractArchive(out, false);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(asked, 1);
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
+            ++asked;
+            dialog->setSecret(core::Secret{QStringLiteral("wrong"), {}, {}});
+            dialog->accept();
+        });
+        m_window->testArchive();
+        QTRY_COMPARE(asked, 2);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        whenShown<app::PasswordDialog>([&asked](app::PasswordDialog *dialog) {
+            ++asked;
+            dialog->setSecret(core::Secret{QStringLiteral("pw"), {}, {}});
+            dialog->accept();
+        });
+        // Elsewhere: the failed try left empty files, which Skip keeps.
+        const QString right = m_tmp.filePath(QStringLiteral("out-right"));
+        QDir().mkpath(right);
+        m_window->extractArchive(right, false);
+        QTRY_COMPARE(asked, 3);
+        QTRY_VERIFY(taskDialogFinished());
+        closeTaskDialog();
+        QCOMPARE(readFile(right + QStringLiteral("/locked/b.txt")), QByteArray("world\n"));
     }
 
     void passwordFromOpeningIsReusedForExtracting()
