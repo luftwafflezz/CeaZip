@@ -36,6 +36,7 @@
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
 #include "core/PathUtils.h"
+#include "core/ProcessScan.h"
 #include "core/Settings.h"
 #include "core/StringUtils.h"
 #include "core/backends/SevenZipCommand.h"
@@ -113,6 +114,22 @@ const QString kManifest = QStringLiteral(".manifest");
 // In a folder of files opened from archives left by a crash, once the user
 // chose to keep it: not asked about again.
 const QString kKeptMarker = QStringLiteral(".kept");
+
+// A folder of files opened from archives left by a CeaZip from before
+// locks and manifests (neither in it).
+bool fromOlderVersion(const QString &folder)
+{
+    return !QFileInfo::exists(folder + QStringLiteral("/.lock"))
+        && !QFileInfo::exists(folder + QLatin1Char('/') + kManifest);
+}
+
+// Such a folder may be in use, untold: by that older CeaZip, still running
+// (any CeaZip but this one, then), or by a program with a file in it open
+// or working in it.
+bool olderFolderInUse(const QString &folder)
+{
+    return core::otherProcessNamed(QStringLiteral("ceazip")) || !core::pidsUsing(folder).isEmpty();
+}
 
 // Names editors give their backups: "a.txt~", "a.txt.bak", "a.txt.orig",
 // "#a.txt#".
@@ -2901,9 +2918,12 @@ void MainWindow::removeLeftOpenedFolders()
         if (!hadLock && recent)
             continue;
         // From a CeaZip before locks and manifests: what in it was changed
-        // is not known, so all of it is offered. Not locked, which would
-        // take it for this version's next time.
+        // is not known, so all of it is offered, unless in use: then left
+        // alone this time, without a word. Not locked, which would take it
+        // for this version's next time.
         if (!hadLock && !QFileInfo::exists(folder.filePath() + QLatin1Char('/') + kManifest)) {
+            if (olderFolderInUse(folder.filePath()))
+                continue;
             QStringList inside;
             QDirIterator it(folder.filePath(), QDir::Files | QDir::Hidden | QDir::System,
                             QDirIterator::Subdirectories);
@@ -2965,6 +2985,7 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                     return;
                 }
                 QStringList failed;
+                QStringList inUse;
                 for (const QString &folder : kept) {
                     if (clicked == keepButton) {
                         QFile marker(folder + QLatin1Char('/') + kKeptMarker);
@@ -2974,6 +2995,11 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                     }
                     if (clicked != deleteButton)
                         continue;
+                    // From an older CeaZip, and in use since it was offered.
+                    if (fromOlderVersion(folder) && olderFolderInUse(folder)) {
+                        inUse << folder;
+                        continue;
+                    }
                     // Taken by a CeaZip started meanwhile: left to it.
                     QLockFile lock(folder + QStringLiteral("/.lock"));
                     if (lock.tryLock(0) && !QDir(folder).removeRecursively())
@@ -2985,6 +3011,12 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                                                                      "CeaZip asks about them again:")
                                                                 : tr("These could not be deleted:"))
                                              + QStringLiteral("\n\n") + failed.join(QLatin1Char('\n')));
+                }
+                if (!inUse.isEmpty()) {
+                    QMessageBox::warning(this, tr("Changed files kept"),
+                                         tr("These are in use, by a CeaZip running or by another program, so "
+                                            "they were not deleted:")
+                                             + QStringLiteral("\n\n") + inUse.join(QLatin1Char('\n')));
                 }
             });
     box->open();

@@ -184,13 +184,60 @@ private slots:
         QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
     }
 
+    // Review finding: names sharing a long start (or end), each with its
+    // undecodable character at another place in it, sorted the entries
+    // once per place: seconds on the GUI thread.
+    void lookAlikesShared_data()
+    {
+        QTest::addColumn<bool>("sharedStart");
+        QTest::newRow("start") << true;
+        QTest::newRow("end") << false;
+    }
+
+    void lookAlikesShared()
+    {
+        QFETCH(bool, sharedStart);
+        const int count = 20000;
+        const QString shared = QStringLiteral("abcdefghij").repeated(20);
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        for (int i = 0; i < count; ++i) {
+            const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+            QString odd = shared;
+            odd[i % shared.size()] = QChar::ReplacementCharacter;
+            QString alike = shared;
+            alike[i % shared.size()] = QLatin1Char('X');
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/") + (sharedStart ? odd + number : number + odd);
+            entries << entry;
+            selected << entry.path;
+            if (i % 10 == 0) {
+                entry.path = QStringLiteral("d/") + (sharedStart ? alike + number : number + alike);
+                entries << entry;
+                expected << entry.path;
+            }
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
     // The same names, in the same order, as each pattern matched against
     // each entry: random archives of few letters, so many look alike.
     void lookAlikesMatchReference()
     {
         QRandomGenerator random(42);
         const QString letters = QStringLiteral("ab?*\uFFFD");
-        auto name = [&random, &letters]() {
+        // Some rounds' names share a long start, or end, with an undecodable
+        // character at varied places in it.
+        const QString shared = QStringLiteral("abaabbab");
+        int sharing = 0;
+        auto name = [&random, &letters, &shared, &sharing]() {
             QString made;
             const int length = 1 + int(random.bounded(3));
             for (int c = 0; c < length; ++c) {
@@ -198,14 +245,21 @@ private slots:
                 const int pick = int(random.bounded(10));
                 made += letters.at(pick < 7 ? pick % 2 : pick - 5);
             }
-            return made;
+            if (sharing == 0)
+                return made;
+            QString common = shared;
+            if (random.bounded(2) == 0)
+                common[random.bounded(int(common.size()))] = QChar::ReplacementCharacter;
+            return sharing == 1 ? common + made : made + common;
         };
         int named = 0;
         int refused = 0;
         for (int round = 0; round < 20000; ++round) {
+            sharing = round % 3;
             QList<ArchiveEntry> entries;
             QSet<QString> paths;
-            // Some large enough to be narrowed by range, not checked one by one.
+            // Some large enough to be narrowed by range, not checked one by
+            // one (over 16 of a length).
             const int count = 1 + int(random.bounded(round % 10 == 0 ? 300 : 30));
             for (int i = 0; i < count; ++i) {
                 QString path = name();

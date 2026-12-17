@@ -19,6 +19,7 @@
 
 #include "core/Bookmarks.h"
 #include "core/Location.h"
+#include "core/ProcessScan.h"
 #include "core/Secret.h"
 #include "core/Settings.h"
 #include "core/ZipComment.h"
@@ -46,6 +47,7 @@
 #include <QMimeData>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -53,7 +55,9 @@
 #include <QTemporaryDir>
 #include <QLockFile>
 #include <QDateTime>
+#include <QScopeGuard>
 #include <QTest>
+#include <QTimer>
 
 #include <sys/time.h>
 #include <QTextDocument>
@@ -1194,6 +1198,8 @@ private slots:
     // those with changes are.
     void foldersFromOlderVersionsAreOffered()
     {
+        if (core::otherProcessNamed(QStringLiteral("ceazip")))
+            QSKIP("A CeaZip runs on this machine: folders from older ones are left alone");
         const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         const QString older = cache + QStringLiteral("/opened-older1");
         writeFile(older + QStringLiteral("/notes.txt"), "edited\n");
@@ -1216,6 +1222,115 @@ private slots:
         // Still taken for an older one's next time: no lock left in it.
         QVERIFY(!QFileInfo::exists(older + QStringLiteral("/.lock")));
         QVERIFY(QDir(older).removeRecursively());
+    }
+
+    // Review finding: an older CeaZip takes no lock on its folder, so one
+    // still running (or a program it opened a file with) may be using a
+    // folder offered as left: Delete took the files from under it. Such a
+    // folder is neither offered nor removed while a program has a file in
+    // it open, or while a CeaZip runs; nor deleted if one has since.
+    void olderFoldersInUseAreLeft()
+    {
+        if (core::otherProcessNamed(QStringLiteral("ceazip")))
+            QSKIP("A CeaZip runs on this machine: folders from older ones are left alone");
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const QString older = cache + QStringLiteral("/opened-busy1");
+        const QString held = older + QStringLiteral("/1/notes.txt");
+        const QString empty = cache + QStringLiteral("/opened-busy2");
+        auto removeFolders = qScopeGuard([&older, &empty]() {
+            QDir(older).removeRecursively();
+            QDir(empty).removeRecursively();
+        });
+        writeFile(held, "edited\n");
+        const struct timeval old[2] = {{1700000000, 0}, {1700000000, 0}};
+        QCOMPARE(::utimes(QFile::encodeName(older).constData(), old), 0);
+        // The message box shown, but except.
+        auto shownBox = [](const QMessageBox *except) -> QMessageBox * {
+            const QWidgetList widgets = QApplication::topLevelWidgets();
+            for (QWidget *widget : widgets) {
+                auto *box = qobject_cast<QMessageBox *>(widget);
+                if (box && box != except && box->isVisible())
+                    return box;
+            }
+            return nullptr;
+        };
+        auto restart = [this]() {
+            m_window.reset();
+            m_window = std::make_unique<app::MainWindow>(*m_settings);
+            m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        };
+        QProcess holder;
+        QProcess ceazip;
+        auto stop = qScopeGuard([&holder, &ceazip]() {
+            for (QProcess *process : {&holder, &ceazip}) {
+                process->kill();
+                process->waitForFinished();
+            }
+        });
+        auto startHolder = [&holder, &held]() {
+            holder.start(QStringLiteral("sh"), {QStringLiteral("-c"),
+                                                QStringLiteral("exec 3<\"$1\" && echo ready && exec sleep 300"),
+                                                QStringLiteral("sh"), held});
+            return holder.waitForReadyRead(30000) && holder.readAllStandardOutput() == "ready\n";
+        };
+
+        // A file in it held open: left, without a word.
+        QVERIFY(startHolder());
+        restart();
+        QTest::qWait(300);
+        QVERIFY(!shownBox(nullptr));
+        QVERIFY(QFileInfo::exists(held));
+        holder.kill();
+        QVERIFY(holder.waitForFinished());
+
+        // A CeaZip running (one named so): both left, an empty one too.
+        QVERIFY(QDir().mkpath(empty));
+        QCOMPARE(::utimes(QFile::encodeName(empty).constData(), old), 0);
+        const QString program = m_tmp.filePath(QStringLiteral("other/ceazip"));
+        QVERIFY(QDir().mkpath(QFileInfo(program).absolutePath()));
+        QVERIFY(QFile::copy(QStandardPaths::findExecutable(QStringLiteral("sleep")), program));
+        ceazip.start(program, {QStringLiteral("300")});
+        QVERIFY(ceazip.waitForStarted(30000));
+        QTRY_VERIFY_WITH_TIMEOUT(core::otherProcessNamed(QStringLiteral("ceazip")), 10000);
+        restart();
+        QTest::qWait(300);
+        QVERIFY(!shownBox(nullptr));
+        QVERIFY(QFileInfo::exists(held));
+        QVERIFY(QFileInfo::exists(empty));
+        ceazip.kill();
+        QVERIFY(ceazip.waitForFinished());
+
+        // Neither: offered (the empty one removed). Held open again while
+        // the notice is up: Delete leaves it, and says so.
+        restart();
+        QPointer<QMessageBox> notice;
+        QTRY_VERIFY((notice = shownBox(nullptr)));
+        QVERIFY2(notice->informativeText().contains(older), qPrintable(notice->informativeText()));
+        QVERIFY(!QFileInfo::exists(empty));
+        QVERIFY(startHolder());
+        QString told;
+        QTimer answer;
+        answer.setInterval(20);
+        connect(&answer, &QTimer::timeout, this, [&answer, &told, &notice, &shownBox]() {
+            if (QMessageBox *box = shownBox(notice)) {
+                answer.stop();
+                told = box->text();
+                box->accept();
+            }
+        });
+        answer.start();
+        notice->findChild<QAbstractButton *>(QStringLiteral("deleteKept"))->click();
+        QTRY_VERIFY(!told.isEmpty());
+        QVERIFY2(told.contains(older), qPrintable(told));
+        QVERIFY(QFileInfo::exists(held));
+        holder.kill();
+        QVERIFY(holder.waitForFinished());
+
+        // Not in use since: Delete deletes it.
+        restart();
+        QTRY_VERIFY((notice = shownBox(nullptr)));
+        notice->findChild<QAbstractButton *>(QStringLiteral("deleteKept"))->click();
+        QTRY_VERIFY(!QFileInfo::exists(older));
     }
 
     // Held by another CeaZip, running: kept, however old its lock (QLockFile

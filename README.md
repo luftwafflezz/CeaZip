@@ -119,7 +119,9 @@ browses folders and archives in one list:
   itself); one left by a crash is removed the next time CeaZip starts,
   unless such files are in it: then CeaZip asks whether to open the
   folder, delete it, or keep it. It asks the same about a folder left by
-  an older CeaZip, which recorded nothing of what it opened. A kept folder
+  an older CeaZip, which recorded nothing of what it opened; but not while
+  a CeaZip runs (that older one may still be using it) or a program has a
+  file in it open, and Delete leaves it if one has since. A kept folder
   (`~/.cache/CeaZip/opened-*`, marked by a `.kept` file in it) is not
   asked about again: delete it yourself once done.
 - Files dropped on the window from a file manager: one archive is opened;
