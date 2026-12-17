@@ -82,6 +82,58 @@ private slots:
         QCOMPARE(found, 300);
     }
 
+    // Review finding: the cap counted the folders' keys only, but each
+    // folder made up for "a/./././.../a/./././.../f" kept its spelled path,
+    // far longer: 400 MB for one 400k-character entry.
+    void spelledPathsStayCheap()
+    {
+        const QString part = QStringLiteral("a/") + QStringLiteral("./").repeated(50);
+        QList<std::pair<QString, bool>> items;
+        for (int i = 0; i < 4; ++i)
+            items.append({QStringLiteral("%1/").arg(i) + part.repeated(1000) + QStringLiteral("f"), false});
+        const ArchiveTree tree(listingOf(items));
+        qsizetype characters = 0;
+        for (int i = tree.listedCount(); i < tree.items().size(); ++i) {
+            for (const QString &spelling : tree.spellings(i))
+                characters += spelling.size();
+        }
+        QVERIFY2(characters < 16 * 1024 * 1024, qPrintable(QString::number(characters)));
+        int found = 0;
+        for (const ArchiveEntry &entry : tree.items())
+            found += entry.isFolder ? 0 : 1;
+        QCOMPARE(found, 4);
+    }
+
+    // Review finding: with "./d/f1" and "d/f2" in one tar, the folder made
+    // up was "./d" only, and -i!./d extracted f1 alone, saying it was done.
+    // It keeps each spelling.
+    void madeUpFoldersKeepEachSpelling()
+    {
+        const ArchiveTree tree(listingOf({{"./d/e/f1", false}, {"d/e/f2", false}, {"./d/g", false},
+                                          {"/d/e/f3", false}, {"x/y", false}}));
+        QHash<QString, QStringList> spellings;
+        for (int i = tree.listedCount(); i < tree.items().size(); ++i)
+            spellings.insert(ArchiveTree::normalized(tree.items().at(i).path), tree.spellings(i));
+        QCOMPARE(spellings.value(QStringLiteral("d")), (QStringList{"./d", "d", "/d"}));
+        QCOMPARE(spellings.value(QStringLiteral("d/e")), (QStringList{"./d/e", "d/e", "/d/e"}));
+        QCOMPARE(spellings.value(QStringLiteral("x")), QStringList{"x"});
+        // Listed items: their path.
+        QCOMPARE(tree.spellings(0), QStringList{"./d/e/f1"});
+        // Spelled after one listed between ("d/e" here): the folders above
+        // it as well.
+        const ArchiveTree listed(listingOf({{"./d/e/f1", false}, {"d/e", true}, {"d/e/f2", false}, {"d/h", false}}));
+        for (int i = listed.listedCount(); i < listed.items().size(); ++i) {
+            if (ArchiveTree::normalized(listed.items().at(i).path) == QStringLiteral("d"))
+                QCOMPARE(listed.spellings(i), (QStringList{"./d", "d"}));
+        }
+        // At most a few each.
+        QList<std::pair<QString, bool>> many;
+        for (int i = 0; i < 100; ++i)
+            many.append({QStringLiteral("./").repeated(i) + QStringLiteral("m/f%1").arg(i), false});
+        const ArchiveTree capped(listingOf(many));
+        QVERIFY(capped.spellings(capped.items().size() - 1).size() <= 8);
+    }
+
     // Review finding: a folder made up for "./d/f" (tar) or "/abs/d/f" was
     // named "d" or "abs", which 7-Zip's -i! does not find: Extract selected
     // wrote nothing and said it was done. It keeps its children's spelling.

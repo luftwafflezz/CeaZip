@@ -108,6 +108,8 @@ QVariant ArchiveModel::data(const QModelIndex &index, int role) const
         return e.path;
     case IsFolderRole:
         return e.isFolder;
+    case SpellingsRole:
+        return m_tree.spellings(m_rows.at(index.row()));
     default:
         return QVariant();
     }

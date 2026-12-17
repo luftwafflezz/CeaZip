@@ -51,6 +51,13 @@ private slots:
         QCOMPARE(listed.at(listed.size() - 2), QStringLiteral("/o/x.7z"));
         QVERIFY(listed.contains(QStringLiteral("-scsUTF-8")));
         QVERIFY(listed.contains(QStringLiteral("-spd")));
+        // 7-Zip trims each line: such names cannot go in a list.
+        QVERIFY(sevenZipListKeeps(QStringLiteral("/d/a b")));
+        QVERIFY(sevenZipListKeeps(QStringLiteral("/d/\"a\"")));
+        QVERIFY(!sevenZipListKeeps(QStringLiteral("/d/a ")));
+        QVERIFY(!sevenZipListKeeps(QStringLiteral("/d/a\t")));
+        QVERIFY(!sevenZipListKeeps(QStringLiteral(" a")));
+        QVERIFY(!sevenZipListKeeps(QStringLiteral("\"a\"")));
     }
 
     void defaults()

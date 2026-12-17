@@ -620,6 +620,36 @@ private slots:
         QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("list"))));
     }
 
+    // Review finding: "WIPE MEDIUM fromfile notes" took a file named
+    // fromfile for the keyword, which PeaZip writes in capitals only.
+    void fromFileIsCapitalsOnly()
+    {
+        QTemporaryDir dir;
+        writeTo(dir.filePath(QStringLiteral("fromfile")), "secret");
+        writeTo(dir.filePath(QStringLiteral("notes")), "secret");
+        writeTo(dir.filePath(QStringLiteral("kept.txt")), "kept");
+        Run result = run({QStringLiteral("WIPE"), QStringLiteral("QUICK"), dir.filePath(QStringLiteral("fromfile")),
+                          dir.filePath(QStringLiteral("notes"))});
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"kept.txt"});
+        // Relative names, as a script would give them.
+        writeTo(dir.filePath(QStringLiteral("fromfile")), "secret");
+        writeTo(dir.filePath(QStringLiteral("notes")), "123456789");
+        const QString saved = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(dir.path()));
+        result = run({QStringLiteral("CHECK"), QStringLiteral("HEX"), QStringLiteral("CRC32"), QStringLiteral("ON"),
+                      QStringLiteral("fromfile"), QStringLiteral("notes")});
+        QVERIFY(QDir::setCurrent(saved));
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QVERIFY2(result.out.contains(QStringLiteral("CRC32: cbf43926")), qPrintable(result.out));
+        QVERIFY2(!result.out.contains(QStringLiteral("could not be read")), qPrintable(result.out));
+        QVERIFY(QDir::setCurrent(dir.path()));
+        result = run({QStringLiteral("WIPE"), QStringLiteral("MEDIUM"), QStringLiteral("fromfile"), QStringLiteral("notes")});
+        QVERIFY(QDir::setCurrent(saved));
+        QCOMPARE(result.exit, int(PeaToolOk));
+        QCOMPARE(QDir(dir.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{"kept.txt"});
+    }
+
     void wipesFiles()
     {
         QTemporaryDir dir;

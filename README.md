@@ -113,8 +113,10 @@ browses folders and archives in one list:
   it to a temporary folder in `~/.cache/CeaZip`, without its executable
   bit, and opens it with its application, or browses it if it is an
   archive itself. That folder is removed when CeaZip closes, which first
-  offers to save copies of the files changed since; one left by a crash
-  is removed the next time CeaZip starts.
+  offers to save copies of the files changed since (and of files saved
+  beside them); one left by a crash is removed the next time CeaZip
+  starts, unless such files are in it: then it is kept, and CeaZip says
+  where.
 - Files dropped on the window from a file manager: one archive is opened;
   anything else goes to *Add to archive*. Folders and archives dropped on
   the bookmarks become bookmarks.

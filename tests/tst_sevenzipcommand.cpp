@@ -14,6 +14,36 @@ class TestSevenZipCommand : public QObject
     Q_OBJECT
 
 private slots:
+    // The '?' for a name that is not UTF-8 matches others: they are left
+    // out by name, unless selected; refused when that cannot be done.
+    void lookAlikes()
+    {
+        QList<ArchiveEntry> entries;
+        for (const char *path : {"caf\xef\xbf\xbd.txt", "cafe.txt", "cafX.txt", "sub/cafe.txt", "d\xef\xbf\xbd",
+                                 "d\xef\xbf\xbd/f", "de/f", "dx", "dx/g", "a*b"}) {
+            ArchiveEntry entry;
+            entry.path = QString::fromUtf8(path);
+            entries << entry;
+        }
+        const QString odd = QStringLiteral("caf\uFFFD.txt");
+        QString unnamed;
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("cafe.txt")}, entries, &unnamed), std::optional<QStringList>(QStringList()));
+        QCOMPARE(sevenZipLookAlikes({odd}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"cafe.txt", "cafX.txt"}));
+        QCOMPARE(sevenZipLookAlikes({odd, QStringLiteral("cafe.txt")}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"cafX.txt"}));
+        // A folder: what is in its look-alikes goes with them.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("d\uFFFD")}, entries, &unnamed),
+                 std::optional<QStringList>(QStringList{"de", "dx"}));
+        // A look-alike holding something selected cannot be left out.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("d\uFFFD"), QStringLiteral("dx/g")}, entries, &unnamed),
+                 std::optional<QStringList>());
+        QCOMPARE(unnamed, QStringLiteral("dx"));
+        // Nor one 7-Zip would read as a pattern itself.
+        QCOMPARE(sevenZipLookAlikes({QStringLiteral("a\uFFFDb")}, entries, &unnamed), std::optional<QStringList>());
+        QCOMPARE(unnamed, QStringLiteral("a*b"));
+    }
+
     void list()
     {
         // -spd: the archive's name is a name ("q*.7z" is not also qZ.7z).

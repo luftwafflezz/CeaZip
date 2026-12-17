@@ -165,6 +165,87 @@ QStringList sevenZipMatchingUndecodable(const QStringList &arguments)
     return matching;
 }
 
+namespace {
+
+// One name against a 7-Zip wildcard: '?' is any one character, '*' any
+// run of them.
+bool matchesWildcard(QStringView pattern, QStringView name)
+{
+    qsizetype p = 0;
+    qsizetype n = 0;
+    qsizetype star = -1;
+    qsizetype resume = 0;
+    while (n < name.size()) {
+        if (p < pattern.size() && pattern[p] == QLatin1Char('*')) {
+            star = p++;
+            resume = n;
+        } else if (p < pattern.size() && (pattern[p] == QLatin1Char('?') || pattern[p] == name[n])) {
+            ++p;
+            ++n;
+        } else if (star >= 0) {
+            p = star + 1;
+            n = ++resume;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.size() && pattern[p] == QLatin1Char('*'))
+        ++p;
+    return p == pattern.size();
+}
+
+// path is folder or inside it.
+bool isIn(const QString &path, const QString &folder)
+{
+    return path == folder || (path.startsWith(folder) && path.at(folder.size()) == QLatin1Char('/'));
+}
+
+} // namespace
+
+std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
+                                              QString *unnamed)
+{
+    QStringList excluded;
+    QList<QStringList> listed; // Each entry's names, once needed.
+    for (const QString &item : selected) {
+        if (!item.contains(QChar::ReplacementCharacter))
+            continue;
+        if (listed.isEmpty()) {
+            listed.reserve(entries.size());
+            for (const ArchiveEntry &entry : entries)
+                listed << entry.path.split(QLatin1Char('/'));
+        }
+        QStringList pattern = item.split(QLatin1Char('/'));
+        for (QString &part : pattern)
+            part.replace(QChar::ReplacementCharacter, QLatin1Char('?'));
+        for (const QStringList &names : std::as_const(listed)) {
+            if (names.size() < pattern.size())
+                continue;
+            bool matches = true;
+            for (qsizetype i = 0; matches && i < pattern.size(); ++i)
+                matches = matchesWildcard(pattern.at(i), names.at(i));
+            if (!matches)
+                continue;
+            // As 7-Zip matches it: the start of the path, as many names.
+            const QString alike = names.mid(0, pattern.size()).join(QLatin1Char('/'));
+            if (alike == item || excluded.contains(alike))
+                continue;
+            if (std::any_of(selected.cbegin(), selected.cend(),
+                            [&alike](const QString &chosen) { return isIn(alike, chosen); }))
+                continue; // Selected too.
+            if (hasWildcards(alike) || alike.contains(QChar::ReplacementCharacter)
+                || std::any_of(selected.cbegin(), selected.cend(),
+                               [&alike](const QString &chosen) { return isIn(chosen, alike); })) {
+                if (unnamed)
+                    *unnamed = alike;
+                return std::nullopt;
+            }
+            excluded << alike;
+        }
+    }
+    return excluded;
+}
+
 QStringList sevenZipWithListFile(const QStringList &arguments, const QString &listFile)
 {
     const qsizetype end = arguments.indexOf(QStringLiteral("--"));
@@ -175,6 +256,18 @@ QStringList sevenZipWithListFile(const QStringList &arguments, const QString &li
     if (archive.startsWith(QLatin1Char('-')) || archive.startsWith(QLatin1Char('@')))
         archive.prepend(QStringLiteral("./"));
     return arguments.mid(0, end) + QStringList{QStringLiteral("-scsUTF-8"), archive, QLatin1Char('@') + listFile};
+}
+
+bool sevenZipListKeeps(const QString &path)
+{
+    auto trimmed = [](QChar c) {
+        return c == QLatin1Char(' ') || c == QLatin1Char('\t') || c == QLatin1Char('\n') || c == QLatin1Char('\r');
+    };
+    if (path.isEmpty())
+        return true;
+    if (trimmed(path.front()) || trimmed(path.back()))
+        return false;
+    return !(path.size() >= 2 && path.startsWith(QLatin1Char('"')) && path.endsWith(QLatin1Char('"')));
 }
 
 } // namespace ceazip::core

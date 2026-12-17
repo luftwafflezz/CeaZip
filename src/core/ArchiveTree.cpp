@@ -35,29 +35,28 @@ QString parentOf(const QString &key)
 // keeps its whole path), for something no program could extract there.
 constexpr qsizetype kMaxTreePath = 4096;
 // And at most so many characters in all the folders' paths (each folder
-// keeps its whole path): past that, entries are shown whole at the top.
+// keeps its whole path, and its spellings): past that, entries are shown
+// whole at the top.
 constexpr qsizetype kMaxFolderCharacters = 16 * 1024 * 1024;
+// Spellings kept for one synthetic folder ("./d", "d", "/d"...).
+constexpr int kMaxSpellings = 8;
 
-} // namespace
-
-namespace {
-
-// How folder (normalized, with depth names) is spelled at the start of
-// raw, a listed path inside it: "./d" for "d" in "./d/f".
-QString spellingIn(const QString &raw, qsizetype depth)
+// Where each name in raw ends, empty and "." names left out: for "./d//e",
+// the ends of "./d" and "./d//e".
+QList<qsizetype> nameEnds(const QString &raw)
 {
-    qsizetype counted = 0;
+    QList<qsizetype> ends;
     qsizetype at = 0;
     while (at <= raw.size()) {
         qsizetype end = raw.indexOf(QLatin1Char('/'), at);
         if (end < 0)
             end = raw.size();
         const QStringView part = QStringView(raw).sliced(at, end - at);
-        if (!part.isEmpty() && part != QLatin1Char('.') && ++counted == depth)
-            return raw.left(end);
+        if (!part.isEmpty() && part != QLatin1Char('.'))
+            ends << end;
         at = end + 1;
     }
-    return QString();
+    return ends;
 }
 
 } // namespace
@@ -74,6 +73,8 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         if (m_items.at(i).isFolder && !keys.last().isEmpty() && !m_folders.contains(keys.last()))
             m_folders.insert(keys.last(), i);
     }
+    m_parents.fill(-1, m_listedCount);
+    QList<int> placed; // In a folder of the tree.
     for (int i = 0; i < m_listedCount; ++i) {
         const QString &key = keys.at(i);
         if (key.isEmpty())
@@ -82,16 +83,19 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         if (m_items.at(i).isFolder && m_folders.value(key) != i)
             continue; // A folder listed again.
         const QString parent = parentOf(key);
-        if (key.size() > kMaxTreePath || !ensureFolder(parent, m_items.at(i).path)) {
+        if (key.size() > kMaxTreePath || !ensureFolder(parent)) {
             m_items[i].name = key;
             m_children[QString()].append(i);
             continue;
         }
         m_children[parent].append(i);
+        m_parents[i] = parent.isEmpty() ? -1 : m_folders.value(parent);
+        placed.append(i);
     }
+    spellFolders(placed);
 }
 
-bool ArchiveTree::ensureFolder(const QString &folder, const QString &rawChild)
+bool ArchiveTree::ensureFolder(const QString &folder)
 {
     // Up to the first that is there, then each made below its parent: a
     // loop, not a call per folder.
@@ -99,30 +103,81 @@ bool ArchiveTree::ensureFolder(const QString &folder, const QString &rawChild)
     qsizetype cost = 0;
     for (QString at = folder; !at.isEmpty() && !m_folders.contains(at); at = parentOf(at)) {
         missing << at;
-        cost += 2 * at.size(); // Its key, and its path as spelled.
+        cost += 2 * at.size(); // Its key, and its name.
     }
     if (m_folderCharacters + cost > kMaxFolderCharacters)
         return false;
     m_folderCharacters += cost;
-    // The depth of the last one made, the first missing below what is
-    // there.
-    qsizetype depth = missing.isEmpty() ? 0 : missing.last().count(QLatin1Char('/'));
-    const bool asIs = rawChild == normalized(rawChild);
     for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
         ArchiveEntry entry;
-        // Spelled as the entry that made it has it ("./d", "/abs"): 7-Zip
-        // finds it by that name only.
-        entry.path = asIs ? *it : spellingIn(rawChild, ++depth);
-        if (entry.path.isEmpty())
-            entry.path = *it;
+        entry.path = *it; // Until spelled: see spellFolders().
         entry.name = it->mid(it->lastIndexOf(QLatin1Char('/')) + 1);
         entry.isFolder = true;
+        const QString parent = parentOf(*it);
         const int index = int(m_items.size());
         m_items.append(entry);
+        m_parents.append(parent.isEmpty() ? -1 : m_folders.value(parent));
+        m_spelled.append(false);
         m_folders.insert(*it, index);
-        m_children[parentOf(*it)].append(index);
+        m_children[parent].append(index);
     }
     return true;
+}
+
+void ArchiveTree::spellFolders(const QList<int> &placed)
+{
+    if (m_items.size() == m_listedCount)
+        return; // None made.
+    // Each entry spells the synthetic folders above it as it has them
+    // ("./d" for "./d/f"): 7-Zip finds them by those names only. One that
+    // has that spelling already has it in the folders above too.
+    for (const int i : placed) {
+        const QString raw = m_items.at(i).path;
+        const QList<qsizetype> ends = nameEnds(raw);
+        qsizetype depth = ends.size() - 1;
+        for (int folder = m_parents.at(i); folder >= 0 && depth > 0; folder = m_parents.at(folder), --depth) {
+            if (folder < m_listedCount)
+                continue; // Listed: found by its own name.
+            if (!addSpelling(folder, QStringView(raw).left(ends.at(depth - 1))))
+                break;
+        }
+    }
+}
+
+bool ArchiveTree::addSpelling(int index, QStringView spelling)
+{
+    // Longer than a path Linux opens ("a/./././..."): left by its key.
+    if (spelling.size() > kMaxTreePath)
+        return false;
+    ArchiveEntry &folder = m_items[index];
+    const qsizetype cost = folder.path == spelling ? 0 : spelling.size();
+    if (!m_spelled.at(index - m_listedCount)) {
+        if (m_folderCharacters + cost > kMaxFolderCharacters)
+            return false;
+        m_folderCharacters += cost;
+        m_spelled[index - m_listedCount] = true;
+        if (cost > 0)
+            folder.path = spelling.toString();
+        return true;
+    }
+    if (cost == 0)
+        return false; // Spelled so already, and the folders above too.
+    const auto others = m_otherSpellings.constFind(index);
+    if (others != m_otherSpellings.cend()
+        && (others->contains(spelling) || others->size() + 1 >= kMaxSpellings))
+        return false;
+    if (m_folderCharacters + cost > kMaxFolderCharacters)
+        return false;
+    m_folderCharacters += cost;
+    m_otherSpellings[index].append(spelling.toString());
+    return true;
+}
+
+QStringList ArchiveTree::spellings(int index) const
+{
+    QStringList names{m_items.at(index).path};
+    names += m_otherSpellings.value(index);
+    return names;
 }
 
 QList<int> ArchiveTree::children(const QString &folder) const

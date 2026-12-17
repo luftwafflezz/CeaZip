@@ -24,6 +24,8 @@
 #include <QHash>
 #include <QList>
 #include <QString>
+#include <QStringList>
+#include <QStringView>
 
 namespace ceazip::core {
 
@@ -46,6 +48,10 @@ public:
     // Indexes of the listed items the flat view shows: all but entries for
     // the archive's root itself (".").
     const QList<int> &listedItems() const { return m_listedItems; }
+    // The names 7-Zip finds items()[index] by: its path, and for a
+    // synthetic folder the other spellings of it in the listing ("./d" and
+    // "d" when both "./d/f1" and "d/f2" are listed), a few at most.
+    QStringList spellings(int index) const;
 
     // Indexes into items() of the items directly inside folder ("" is the
     // root; folder is a normalized path).
@@ -57,7 +63,9 @@ public:
     static QString normalized(const QString &path);
 
 private:
-    bool ensureFolder(const QString &folder, const QString &rawChild);
+    bool ensureFolder(const QString &folder);
+    void spellFolders(const QList<int> &placed);
+    bool addSpelling(int index, QStringView spelling);
 
     QList<ArchiveEntry> m_items;
     int m_listedCount = 0;
@@ -65,6 +73,9 @@ private:
     QHash<QString, int> m_folders;             // Folder path -> its item.
     QHash<QString, QList<int>> m_children;      // Folder path -> its items.
     qsizetype m_folderCharacters = 0;          // In the folders made.
+    QList<int> m_parents;                      // Item -> its folder's item, -1 for the root.
+    QList<bool> m_spelled;                     // Synthetic folder: spelled yet.
+    QHash<int, QStringList> m_otherSpellings;  // Synthetic folder -> spellings after its path.
 };
 
 } // namespace ceazip::core

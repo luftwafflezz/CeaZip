@@ -253,11 +253,12 @@ private:
     void checkZpaqNames(const QString &archive, int version, const std::function<void()> &then);
     // A wrong password a task reports is not sent again.
     void forgetWrongPassword(launcher::TaskRunner *runner);
-    // Once an extraction into folder succeeded: a tar alone there (from a
-    // compressed tarball) extracted in its place, as PeaZip's tar_atomic;
-    // then, if folder was made for it, one folder alone lifted out of it
-    // (removeintdir). runner's window is told where the files are.
-    void afterExtraction(const QString &folder, bool madeHere, bool untar, launcher::TaskRunner *runner);
+    // Once an extraction into folder succeeded: tar, written by it (from a
+    // compressed tarball), extracted in its place when alone there, as
+    // PeaZip's tar_atomic; then, if folder was made for it, one folder
+    // alone lifted out of it (removeintdir). runner's window is told where
+    // the files are.
+    void afterExtraction(const QString &folder, bool madeHere, const QString &tar, launcher::TaskRunner *runner);
     // Paths of a task given in a list file (list) when the command line
     // cannot hold them; false (and said) if they cannot be. Kept for the
     // task: list's owner then is its runner.
@@ -312,7 +313,9 @@ private:
     void selectWhenDone(launcher::TaskRunner *runner, const QString &folder, const QString &name);
     // Bookmarks for dropped folders and archives.
     void bookmarkPaths(const QStringList &paths);
-    QStringList selectedPaths() const;
+    // allSpellings: each name 7-Zip finds an item by (see
+    // core::ArchiveTree::spellings).
+    QStringList selectedPaths(bool allSpellings = false) const;
     // Edit > Copy paths: PeaZip's copypaths.
     void copyPaths();
     bool browsePackages() const;
@@ -353,16 +356,11 @@ private:
     // Held while this window uses m_openedFiles: folders no running CeaZip
     // holds are left from a crash, and removed on start.
     std::unique_ptr<QLockFile> m_openedLock;
-    struct OpenedFile
-    {
-        QString path;
-        QDateTime modified;
-        qint64 size = -1;
-    };
-    QList<OpenedFile> m_opened;
-    // Files opened from archives changed since: offered to be kept before
-    // their folder goes. False: stay open.
+    // Files opened from archives changed since, or saved beside them:
+    // offered to be kept before their folder goes. False: stay open.
     bool keepChangedOpenedFiles();
+    // Folders of opened files no running CeaZip holds removed; those with
+    // changes kept, and the user told.
     void removeLeftOpenedFolders();
     int m_openedCount = 0;
     QString m_pendingSelect; // Name to select once the disk folder loads.

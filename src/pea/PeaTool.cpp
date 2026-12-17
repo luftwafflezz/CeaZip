@@ -306,10 +306,11 @@ std::optional<QStringList> readListFile(const QString &path, const PeaToolIo &io
     return paths;
 }
 
-// Inputs given as paths, or as FROMFILE and a list.
+// Inputs given as paths, or as FROMFILE and a list. In capitals only, as
+// PeaZip writes it: "fromfile" is a file of that name.
 std::optional<QStringList> inputsOf(const QStringList &given, const PeaToolIo &io)
 {
-    if (given.size() == 2 && given.first().toUpper() == QStringLiteral("FROMFILE"))
+    if (given.size() == 2 && given.first() == QStringLiteral("FROMFILE"))
         return readListFile(given.at(1), io);
     return given;
 }
