@@ -5,6 +5,7 @@
 
 #include "app/ImageTools.h"
 
+#include <QBuffer>
 #include <QFile>
 #include <QtEndian>
 #include <QImage>
@@ -25,6 +26,45 @@ QImage marked(int width, int height)
     image.setPixel(width - 1, 0, qRgb(0, 0, 255));
     return image;
 }
+
+// A PNG chunk: its length, type, data and CRC-32 (over type and data).
+QByteArray pngChunk(const QByteArray &type, const QByteArray &data)
+{
+    const QByteArray body = type + data;
+    quint32 sum = 0xffffffffu;
+    for (const char c : body) {
+        sum ^= quint8(c);
+        for (int bit = 0; bit < 8; ++bit)
+            sum = (sum >> 1) ^ (0xedb88320u & (0u - (sum & 1u)));
+    }
+    QByteArray length(4, '\0');
+    qToBigEndian<quint32>(quint32(data.size()), length.data());
+    QByteArray crc(4, '\0');
+    qToBigEndian<quint32>(~sum, crc.data());
+    return length + body + crc;
+}
+
+// An acTL chunk: the number of frames, played forever.
+QByteArray acTL(quint32 frames)
+{
+    QByteArray data(8, '\0');
+    qToBigEndian<quint32>(frames, data.data());
+    return pngChunk("acTL", data);
+}
+
+// A small red PNG, as Qt writes it: signature, IHDR, then IDAT... IEND.
+QByteArray redPng()
+{
+    QImage image(4, 2, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+constexpr qsizetype kAfterIhdr = 8 + 25;
 
 } // namespace
 
@@ -185,6 +225,60 @@ private slots:
         QVERIFY2(error.contains(QStringLiteral("moving.png")), qPrintable(error));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), bytes);
+    }
+
+    // Review finding: the count shown was wrong (a huge acTL count came
+    // out as 1073741824; an image outside the animation was not counted),
+    // and malformed files must not hang the check or change its decision.
+    void malformedPngs_data()
+    {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<bool>("replaced");
+        QTest::addColumn<QString>("message");
+        const QByteArray png = redPng();
+        const QByteArray fcTL = pngChunk("fcTL", QByteArray(26, '\0'));
+        QTest::newRow("image not in the animation")
+            << QByteArray(png).insert(kAfterIhdr, acTL(2)) << false << QStringLiteral("has 3 pages");
+        QTest::newRow("image is the first frame")
+            << QByteArray(png).insert(kAfterIhdr, acTL(2) + fcTL) << false << QStringLiteral("has 2 pages");
+        QTest::newRow("absurd count")
+            << QByteArray(png).insert(kAfterIhdr, acTL(0xffffffffu)) << false << QStringLiteral("has several pages");
+        QTest::newRow("no frames")
+            << QByteArray(png).insert(kAfterIhdr, acTL(0)) << false << QStringLiteral("has several pages");
+        // Not animated: an acTL after the image data does not count.
+        QTest::newRow("acTL after IDAT")
+            << QByteArray(png).insert(png.size() - 12, acTL(2)) << true << QString();
+        QTest::newRow("truncated") << png.left(kAfterIhdr + 4) << false << QStringLiteral("could not be read");
+        QByteArray huge(8, '\0');
+        qToBigEndian<quint32>(0xfffffff0u, huge.data());
+        huge.replace(4, 4, "tEXt");
+        QTest::newRow("huge chunk") << QByteArray(png).insert(kAfterIhdr, huge) << false
+                                    << QStringLiteral("could not be read");
+        QTest::newRow("huge chunk after acTL")
+            << QByteArray(png).insert(kAfterIhdr, acTL(2) + huge) << false << QStringLiteral("has 2 pages");
+    }
+
+    void malformedPngs()
+    {
+        QFETCH(QByteArray, bytes);
+        QFETCH(bool, replaced);
+        QFETCH(QString, message);
+        QTemporaryDir dir;
+        const QString png = dir.filePath(QStringLiteral("odd.png"));
+        QFile file(png);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        ImageJob job;
+        job.turn = Turn::Right;
+        QString error;
+        const QString written = runImageJob(png, job, &error);
+        QCOMPARE(written.isEmpty(), !replaced);
+        if (!replaced) {
+            QVERIFY2(error.contains(message), qPrintable(error));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), bytes);
+        }
     }
 
     // An image of several pages (TIFF): replacing would keep the first

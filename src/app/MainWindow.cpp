@@ -1283,8 +1283,10 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
                                                   & ~(QFile::ExeOwner | QFile::ExeUser
                                                       | QFile::ExeGroup | QFile::ExeOther));
                 if (core::canBrowse(output, browsePackages())) {
-                    m_openedFrom.insert(output, location());
-                    go(core::archiveLocation(output), Move::Visit);
+                    // Kept by the cleaned path that Up looks it up by.
+                    const core::Location opened = core::archiveLocation(output);
+                    m_openedFrom.insert(opened.archive, location());
+                    go(opened, Move::Visit);
                 } else {
                     QDesktopServices::openUrl(QUrl::fromLocalFile(output));
                 }

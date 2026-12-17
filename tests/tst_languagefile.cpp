@@ -10,6 +10,8 @@
 #include "core/LanguageFile.h"
 
 #include <QDir>
+#include <QFile>
+#include <QHash>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -174,6 +176,56 @@ private slots:
             readLanguageFile(QStringLiteral(CEAZIP_LANG_DIR "/pt-br.txt"));
         QVERIFY(file);
         QVERIFY2(file->languageName.contains(QStringLiteral("Portugu")), qPrintable(file->languageName));
+    }
+
+    // Review finding: CREDITS.md still listed pt-br.txt as "English" and
+    // said every file was unchanged. Each row names its file's language,
+    // and the files CeaZip changed are listed with the date.
+    void creditsMatchShippedFiles()
+    {
+        QFile credits(QStringLiteral(CEAZIP_LANG_DIR "/CREDITS.md"));
+        QVERIFY(credits.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString text = QString::fromUtf8(credits.readAll());
+        QHash<QString, QString> listed;
+        for (const QString &line : text.split(QLatin1Char('\n'))) {
+            const QStringList cells = line.split(QLatin1Char('|'));
+            if (cells.size() == 5 && cells[1].trimmed().startsWith(QLatin1Char('`')))
+                listed.insert(cells[1].trimmed().remove(QLatin1Char('`')), cells[2].trimmed());
+        }
+        const QDir lang(QStringLiteral(CEAZIP_LANG_DIR));
+        const QStringList files = lang.entryList({QStringLiteral("*.txt")}, QDir::Files, QDir::Name);
+        QCOMPARE(listed.size(), files.size());
+        for (const QString &name : files) {
+            const std::optional<LanguageFile> file = readLanguageFile(lang.filePath(name));
+            QVERIFY(file);
+            QString expected = file->languageName.trimmed();
+            expected.replace(QLatin1Char('|'), QLatin1Char('/'));
+            QCOMPARE(listed.value(name), expected);
+        }
+        const qsizetype changes = text.indexOf(QStringLiteral("## Changed by CeaZip"));
+        QVERIFY(changes > 0);
+        const QString changed = text.mid(changes);
+        QVERIFY(changed.contains(QStringLiteral("`pt-br.txt`")));
+        QVERIFY(changed.contains(QStringLiteral("2026-12-17")));
+    }
+
+    // default.txt is also "English" but is not shown, so en.txt keeps its
+    // plain name.
+    void englishStaysPlainBesideDefault()
+    {
+        const QList<LanguageFileInfo> files = findLanguageFiles({QStringLiteral(CEAZIP_LANG_DIR)});
+        bool sawDefault = false;
+        bool sawEnglish = false;
+        for (const LanguageFileInfo &info : files) {
+            if (info.fileName == QStringLiteral("default.txt"))
+                sawDefault = true;
+            if (info.fileName == QStringLiteral("en.txt")) {
+                sawEnglish = true;
+                QCOMPARE(info.languageName, QStringLiteral("English"));
+            }
+        }
+        QVERIFY(sawDefault);
+        QVERIFY(sawEnglish);
     }
 
     void findSkipsInvalidAndMissingFolders()

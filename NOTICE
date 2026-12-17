@@ -18,6 +18,10 @@ copyright notice, and states that it was modified and when. The PeaZip
 revision used as the translation source is recorded in
 docs/translation-plan.md.
 
+The language files in lang/ are PeaZip's translations, by its volunteer
+translators. They are copied unchanged, except for the header corrections
+that lang/CREDITS.md lists under "Changed by CeaZip", with their dates.
+
 CeaZip as a whole is distributed under the GNU Lesser General Public
 License, version 3 or (at your option) any later version. The license text
 is in LICENSE (and LICENSES/LGPL-3.0-or-later.txt); the GNU General Public

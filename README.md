@@ -316,7 +316,8 @@ original code belongs to Giorgio Tani and PeaZip's contributors.
 
 The translations in [lang/](lang/) are PeaZip's, by its volunteer
 translators, each credited in its file and in
-[lang/CREDITS.md](lang/CREDITS.md).
+[lang/CREDITS.md](lang/CREDITS.md), which also lists the few header lines
+CeaZip corrected.
 
 CeaZip is an independent project and is not affiliated with or endorsed by
 the PeaZip project. Please report CeaZip problems here, not to PeaZip.

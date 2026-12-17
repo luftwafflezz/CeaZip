@@ -22,18 +22,41 @@
 #include <QClipboard>
 #include <QDialogButtonBox>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTextCursor>
 #include <QVBoxLayout>
 
 namespace ceazip::app {
+
+namespace {
+
+// Copies (Ctrl+C, its context menu, dragging) what is selected as it is:
+// the default copy makes no-break spaces plain, naming other files.
+class RawCopyEdit : public QPlainTextEdit
+{
+public:
+    using QPlainTextEdit::QPlainTextEdit;
+
+protected:
+    QMimeData *createMimeDataFromSelection() const override
+    {
+        auto *mime = new QMimeData;
+        QString text = textCursor().selectedText();
+        mime->setText(text.replace(QChar::ParagraphSeparator, QLatin1Char('\n')));
+        return mime;
+    }
+};
+
+} // namespace
 
 PathsDialog::PathsDialog(const QStringList &lines, QWidget *parent)
     : QDialog(parent)
     , m_lines(lines)
 {
     setWindowTitle(tr("Copy paths"));
-    m_text = new QPlainTextEdit(this);
+    m_text = new RawCopyEdit(this);
     m_text->setObjectName(QStringLiteral("paths"));
     m_text->setReadOnly(true);
     m_text->setLineWrapMode(QPlainTextEdit::NoWrap);

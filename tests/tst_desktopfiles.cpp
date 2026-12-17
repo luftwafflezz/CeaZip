@@ -101,8 +101,7 @@ private slots:
         // Known only to newer shared-mime-info than some systems have
         // (Ubuntu 24.04's 2.4); any other unknown name is a mistake.
         const QStringList newer = {QStringLiteral("application/x-brotli"), QStringLiteral("application/vnd.efi.iso"),
-                                   QStringLiteral("application/x-zpaq"), QStringLiteral("application/vnd.squashfs"),
-                                   QStringLiteral("application/x-lz4-compressed-tar")};
+                                   QStringLiteral("application/x-zpaq"), QStringLiteral("application/vnd.squashfs")};
         for (const QString &type : types)
             QVERIFY2(all.contains(type) || newer.contains(type), qPrintable(type));
         // The formats CeaZip opens that were missing.
