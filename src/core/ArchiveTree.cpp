@@ -75,13 +75,19 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
     }
     m_parents.fill(-1, m_listedCount);
     QList<int> placed; // In a folder of the tree.
+    QList<int> again;  // Folders listed again.
     for (int i = 0; i < m_listedCount; ++i) {
         const QString &key = keys.at(i);
         if (key.isEmpty())
             continue;
         m_listedItems.append(i);
-        if (m_items.at(i).isFolder && m_folders.value(key) != i)
-            continue; // A folder listed again.
+        if (m_items.at(i).isFolder && m_folders.value(key) != i) {
+            // A folder listed again: the tree's folder for it, by all its
+            // spellings, this one's too.
+            m_sameFolder.insert(i, m_folders.value(key));
+            again.append(i);
+            continue;
+        }
         const QString parent = parentOf(key);
         if (key.size() > kMaxTreePath || !ensureFolder(parent)) {
             m_items[i].name = key;
@@ -92,7 +98,7 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         m_parents[i] = parent.isEmpty() ? -1 : m_folders.value(parent);
         placed.append(i);
     }
-    spellFolders(placed);
+    spellFolders(placed, again);
 }
 
 bool ArchiveTree::ensureFolder(const QString &folder)
@@ -124,16 +130,20 @@ bool ArchiveTree::ensureFolder(const QString &folder)
     return true;
 }
 
-void ArchiveTree::spellFolders(const QList<int> &placed)
+void ArchiveTree::spellFolders(const QList<int> &placed, const QList<int> &again)
 {
     // Each entry spells the folders above it as it has them ("./d" for
     // "./d/f"): 7-Zip finds them by those names only. One that has that
-    // spelling already has it in the folders above too.
-    for (const int i : placed) {
+    // spelling already has it in the folders above too. A folder listed
+    // again spells the tree's folder for it as well.
+    for (qsizetype n = 0; n < placed.size() + again.size(); ++n) {
+        const bool listedAgain = n >= placed.size();
+        const int i = listedAgain ? again.at(n - placed.size()) : placed.at(n);
         const QString raw = m_items.at(i).path;
         const QList<qsizetype> ends = nameEnds(raw);
-        qsizetype depth = ends.size() - 1;
-        for (int folder = m_parents.at(i); folder >= 0 && depth > 0; folder = m_parents.at(folder), --depth) {
+        qsizetype depth = listedAgain ? ends.size() : ends.size() - 1;
+        for (int folder = listedAgain ? m_sameFolder.value(i) : m_parents.at(i); folder >= 0 && depth > 0;
+             folder = m_parents.at(folder), --depth) {
             const Spelling added = addSpelling(folder, QStringView(raw).left(ends.at(depth - 1)));
             if (added == Spelling::Had)
                 break;
@@ -184,14 +194,15 @@ ArchiveTree::Spelling ArchiveTree::addSpelling(int index, QStringView spelling)
 
 QStringList ArchiveTree::spellings(int index) const
 {
-    QStringList names{m_items.at(index).path};
-    names += m_otherSpellings.value(index);
+    const int folder = m_sameFolder.value(index, index);
+    QStringList names{m_items.at(folder).path};
+    names += m_otherSpellings.value(folder);
     return names;
 }
 
 bool ArchiveTree::spelledFully(int index) const
 {
-    return !m_partlySpelled.contains(index);
+    return !m_partlySpelled.contains(m_sameFolder.value(index, index));
 }
 
 QList<int> ArchiveTree::children(const QString &folder) const

@@ -158,6 +158,30 @@ private slots:
             QVERIFY(capped.spelledFully(i)); // "other"
     }
 
+    // Review finding: a folder listed again under another spelling ("./d/"
+    // and "d/") is a row of its own in the flat view, but not the tree's
+    // folder: its spellings were its path alone, said to be full, and
+    // extracting it left ./d/f2 out. Its spellings are the folder's.
+    void folderListedAgainHasTheFoldersSpellings()
+    {
+        const ArchiveTree tree(listingOf({{"./d/", true}, {"d/", true}, {"d/f1", false}, {"./d/f2", false}}));
+        QCOMPARE(tree.listedItems(), (QList<int>{0, 1, 2, 3}));
+        QCOMPARE(tree.spellings(0), (QStringList{"./d/", "d"}));
+        QCOMPARE(tree.spellings(1), tree.spellings(0));
+        QVERIFY(tree.spelledFully(1));
+        // Its own spelling counts too, as a child's would.
+        const ArchiveTree own(listingOf({{"./d/", true}, {"d/", true}, {"./d/f2", false}}));
+        QCOMPARE(own.spellings(1), (QStringList{"./d/", "d"}));
+        // Spelled more ways than kept: so is the one listed again.
+        QList<std::pair<QString, bool>> many{{"top/", true}, {"./top/", true}};
+        for (int i = 0; i < 20; ++i)
+            many.append({QStringLiteral("./").repeated(i) + QStringLiteral("top/f%1").arg(i), false});
+        const ArchiveTree capped(listingOf(many));
+        QVERIFY(!capped.spelledFully(0));
+        QVERIFY(!capped.spelledFully(1));
+        QCOMPARE(capped.spellings(1), capped.spellings(0));
+    }
+
     // Review finding: a folder made up for "./d/f" (tar) or "/abs/d/f" was
     // named "d" or "abs", which 7-Zip's -i! does not find: Extract selected
     // wrote nothing and said it was done. It keeps its children's spelling.

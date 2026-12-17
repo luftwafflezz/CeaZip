@@ -1044,6 +1044,31 @@ private slots:
         QVERIFY(QDir(out2).isEmpty());
     }
 
+    // Review finding: with "./d/" and "d/" both listed, the flat view's
+    // second row for d was not the tree's folder: Extract selected of it
+    // asked for "d/" alone, extracted d/f1, and said done.
+    void extractsFolderListedAgain()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("listedagain"));
+        writeFile(dir + QStringLiteral("/src/d/f1.txt"), "one\n");
+        writeFile(dir + QStringLiteral("/src/d/f2.txt"), "two\n");
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../a.tar --no-recursion ./d d d/f1.txt ./d/f2.txt"));
+        m_window->openArchive(dir + QStringLiteral("/a.tar"));
+        QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/a.tar"));
+        m_window->findChild<QAction *>(QStringLiteral("flatView"))->setChecked(true);
+        QTRY_COMPARE(m_view->model()->rowCount(), 4);
+        QVERIFY(selectRows({QStringLiteral("d")}) || selectRows({QStringLiteral("d/")}));
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QCOMPARE(readFile(out + QStringLiteral("/a/d/f1.txt")), QByteArray("one\n"));
+        QCOMPARE(readFile(out + QStringLiteral("/a/d/f2.txt")), QByteArray("two\n"));
+    }
+
     // PeaZip's tar_atomic: a compressed tarball extracts to its files, not
     // to the tar inside; and its removeintdir: one folder alone in the new
     // folder is not nested in it.

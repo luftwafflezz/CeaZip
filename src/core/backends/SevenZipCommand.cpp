@@ -221,8 +221,9 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
     QSet<QStringView> chosenAndAbove;
     // Depth -> length -> the entries with a start that long, of so many names.
     QHash<qsizetype, QHash<qsizetype, QList<int>>> byDepth;
-    // Shape -> entries' starts with its '?' put in -> those entries.
-    QHash<QString, QHash<QString, QList<int>>> byShape;
+    // (Depth, length) -> offset -> those entries, sorted by their start
+    // from that offset on.
+    QHash<std::pair<qsizetype, qsizetype>, QHash<qsizetype, QList<int>>> sortedFrom;
     QList<QStringList> listed; // Each entry's names, for patterns with '*'.
     for (const QString &item : selected) {
         if (!item.contains(QChar::ReplacementCharacter))
@@ -258,8 +259,11 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
             }
         } else {
             // '?' is one character: only starts as long, of as many names,
-            // and alike where the pattern has its own characters. Patterns
-            // of one shape find theirs in one table.
+            // and alike where the pattern has its own characters. Those
+            // found among the entries sharing the run of its own characters
+            // fewest share, by a range in the entries sorted from where that
+            // run starts: however its '?' fall, no pattern scans them all
+            // unless all look alike there.
             if (!byDepth.contains(depth)) {
                 QHash<qsizetype, QList<int>> &lengths = byDepth[depth];
                 for (int i = 0; i < entries.size(); ++i) {
@@ -268,25 +272,58 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
                         lengths[length].append(i);
                 }
             }
-            QString shape = pattern;
-            for (QChar &c : shape) {
-                if (c != QLatin1Char('?') && c != QLatin1Char('/'))
-                    c = QLatin1Char('x');
-            }
-            auto table = byShape.find(shape);
-            if (table == byShape.end()) {
-                QHash<QString, QList<int>> starts;
-                for (const int i : byDepth.value(depth).value(pattern.size())) {
-                    QString start = entries.at(i).path.left(pattern.size());
-                    for (qsizetype c = 0; c < start.size(); ++c) {
-                        if (shape.at(c) == QLatin1Char('?'))
-                            start[c] = QLatin1Char('?');
-                    }
-                    starts[start].append(i);
+            const qsizetype size = pattern.size();
+            const QList<int> group = byDepth.value(depth).value(size);
+            QHash<qsizetype, QList<int>> &sorted = sortedFrom[{depth, size}];
+            // The narrowest range: of the entries sorted from bestFrom on,
+            // or of group itself (-1). A few are checked one by one sooner
+            // than sorted from another offset.
+            qsizetype bestFrom = -1;
+            qsizetype first = 0;
+            qsizetype last = group.size();
+            for (qsizetype from = 0; from < size && last - first > 16;) {
+                if (pattern.at(from) == QLatin1Char('?')) {
+                    ++from;
+                    continue;
                 }
-                table = byShape.insert(shape, starts);
+                qsizetype to = pattern.indexOf(QLatin1Char('?'), from);
+                if (to < 0)
+                    to = size;
+                const QStringView run = QStringView(pattern).mid(from, to - from);
+                auto tail = [&entries, from, size](int i) {
+                    return QStringView(entries.at(i).path).mid(from, size - from);
+                };
+                auto found = sorted.find(from);
+                if (found == sorted.end()) {
+                    QList<int> order = group;
+                    std::sort(order.begin(), order.end(),
+                              [&tail](int l, int r) { return tail(l).compare(tail(r)) < 0; });
+                    found = sorted.insert(from, order);
+                }
+                const QList<int> &order = *found;
+                const auto lower = std::lower_bound(order.cbegin(), order.cend(), run, [&tail](int i, QStringView value) {
+                    return tail(i).left(value.size()).compare(value) < 0;
+                });
+                const auto upper = std::upper_bound(lower, order.cend(), run, [&tail](QStringView value, int i) {
+                    return value.compare(tail(i).left(value.size())) < 0;
+                });
+                if (upper - lower < last - first) {
+                    bestFrom = from;
+                    first = lower - order.cbegin();
+                    last = upper - order.cbegin();
+                }
+                from = to;
             }
-            matching = table->value(pattern);
+            const QList<int> &candidates = bestFrom < 0 ? group : sorted[bestFrom];
+            for (qsizetype at = first; at < last; ++at) {
+                const QString &path = entries.at(candidates.at(at)).path;
+                bool alike = true;
+                for (qsizetype c = 0; alike && c < size; ++c)
+                    alike = pattern.at(c) == QLatin1Char('?') || pattern.at(c) == path.at(c);
+                if (alike)
+                    matching << candidates.at(at);
+            }
+            std::sort(matching.begin(), matching.end());
         }
         for (const int i : std::as_const(matching)) {
             const QString alike = entries.at(i).path.left(startLength(entries.at(i).path, depth));

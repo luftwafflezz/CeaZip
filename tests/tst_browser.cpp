@@ -1165,7 +1165,13 @@ private slots:
         writeFile(second + QStringLiteral("/.manifest"),
                   QByteArray::number(first.lastModified().toMSecsSinceEpoch()) + " 2 1%2Fa.txt\n");
         writeFile(second + QStringLiteral("/2/secret.txt"), "secret\n");
+        // This version makes its lock with the folder: a folder without a
+        // manifest is a broken-off opening only with one (here stale).
+        writeFile(bare + QStringLiteral("/.lock"), "");
+        writeFile(second + QStringLiteral("/.lock"), "");
         const struct timeval old[2] = {{1700000000, 0}, {1700000000, 0}};
+        QCOMPARE(::utimes(QFile::encodeName(bare + QStringLiteral("/.lock")).constData(), old), 0);
+        QCOMPARE(::utimes(QFile::encodeName(second + QStringLiteral("/.lock")).constData(), old), 0);
         QCOMPARE(::utimes(QFile::encodeName(bare).constData(), old), 0);
         QCOMPARE(::utimes(QFile::encodeName(second).constData(), old), 0);
         QString told;
@@ -1180,6 +1186,36 @@ private slots:
         QTRY_VERIFY(!QFileInfo::exists(second));
         QTest::qWait(100);
         QVERIFY2(told.isEmpty(), qPrintable(told));
+    }
+
+    // Review finding: a folder left by a CeaZip from before manifests and
+    // locks (no .lock, no .manifest) was deleted on the first start of this
+    // version, with any files edited in it. It is kept, and offered as
+    // those with changes are.
+    void foldersFromOlderVersionsAreOffered()
+    {
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const QString older = cache + QStringLiteral("/opened-older1");
+        writeFile(older + QStringLiteral("/notes.txt"), "edited\n");
+        const struct timeval old[2] = {{1700000000, 0}, {1700000000, 0}};
+        QCOMPARE(::utimes(QFile::encodeName(older).constData(), old), 0);
+        QString told;
+        QString details;
+        whenShown<QMessageBox>([&told, &details](QMessageBox *box) {
+            told = box->text() + QLatin1Char('\n') + box->informativeText();
+            details = box->detailedText();
+            box->reject();
+        });
+        m_window.reset();
+        m_window = std::make_unique<app::MainWindow>(*m_settings);
+        m_view = m_window->findChild<QTreeView *>(QStringLiteral("list"));
+        QTRY_VERIFY(!told.isEmpty());
+        QVERIFY2(told.contains(older), qPrintable(told));
+        QVERIFY2(details.contains(older + QStringLiteral("/notes.txt")), qPrintable(details));
+        QCOMPARE(testsupport::readFile(older + QStringLiteral("/notes.txt")), QByteArray("edited\n"));
+        // Still taken for an older one's next time: no lock left in it.
+        QVERIFY(!QFileInfo::exists(older + QStringLiteral("/.lock")));
+        QVERIFY(QDir(older).removeRecursively());
     }
 
     // Held by another CeaZip, running: kept, however old its lock (QLockFile
@@ -1291,6 +1327,51 @@ private slots:
         QVERIFY(m_window->close());
         QVERIFY2(shown.contains(QStringLiteral(".config")), qPrintable(shown));
         QFile::remove(home("dotfile.7z"));
+    }
+
+    // Review finding: zpaq keeps paths, so a file opened from .config/x.ini
+    // is in a hidden folder CeaZip made: a file saved beside it was neither
+    // offered nor kept. Only hidden folders made since are left out.
+    void filesSavedInExtractedHiddenFoldersAreOffered()
+    {
+        const QString program = QStandardPaths::findExecutable(QStringLiteral("zpaq"));
+        if (program.isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL("zpaq is not installed");
+            QSKIP("zpaq is not installed");
+        }
+        const QString src = m_tmp.filePath(QStringLiteral("dotted"));
+        writeFile(src + QStringLiteral("/.config/x.ini"), "a=1\n");
+        const QString archive = home("dotted.zpaq");
+        QProcess zpaq;
+        zpaq.setWorkingDirectory(src);
+        zpaq.start(program, {QStringLiteral("a"), archive, QStringLiteral(".config/x.ini")});
+        QVERIFY(zpaq.waitForFinished(60000));
+        QCOMPARE(zpaq.exitCode(), 0);
+        m_window->openArchive(archive);
+        QTRY_COMPARE(m_window->location(), archiveLocation(archive));
+        flatAction()->setChecked(true);
+        activate(QStringLiteral(".config/x.ini"));
+        QTRY_COMPARE(m_desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
+        const QString opened = m_desktop.urls.first().toLocalFile();
+        QVERIFY2(opened.endsWith(QStringLiteral("/.config/x.ini")), qPrintable(opened));
+        const QString folder = QFileInfo(opened).absolutePath();
+        writeFile(folder + QStringLiteral("/y.ini"), "b=2\n");
+        // Still not: an editor's swap file, nor a hidden folder made there.
+        writeFile(folder + QStringLiteral("/.y.ini.swp"), "swap\n");
+        writeFile(folder + QStringLiteral("/.cache/made.txt"), "made\n");
+        writeFile(QFileInfo(folder).absolutePath() + QStringLiteral("/.git/config.txt"), "git\n");
+        QString shown;
+        whenShown<QMessageBox>([&shown](QMessageBox *box) {
+            shown = box->text() + QLatin1Char('\n') + box->informativeText();
+            box->button(QMessageBox::Discard)->click();
+        });
+        QVERIFY(m_window->close());
+        QVERIFY2(shown.contains(QStringLiteral("y.ini")), qPrintable(shown));
+        for (const char *name : {"x.ini", "swp", "made.txt", "config.txt"})
+            QVERIFY2(!shown.contains(QLatin1String(name)), qPrintable(shown));
+        QFile::remove(archive);
     }
 
     // Review finding: Restart (a new language), then Cancel when asked about

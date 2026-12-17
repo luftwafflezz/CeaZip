@@ -125,15 +125,17 @@ bool isBackupName(const QString &name)
 
 // Files under root, a folder of files opened from archives, changed since
 // its manifest recorded them, or saved there since: not hidden ones or
-// those in hidden folders (editors' swap and lock files, a ".git"), nor
-// editors' backups. Each file is opened from a folder of its own ("1",
-// "2"...), recorded before it is shown: one with nothing recorded is an
-// opening that did not finish (a crash), never shown, as is all of a root
-// without a manifest.
+// those in hidden folders made there (editors' swap and lock files, a
+// ".git"; hidden folders CeaZip extracted, ".config/" from a zpaq archive,
+// count as any), nor editors' backups. Each file is opened from a folder
+// of its own ("1", "2"...), recorded before it is shown: one with nothing
+// recorded is an opening that did not finish (a crash), never shown, as is
+// all of a root without a manifest.
 QStringList changedOpenedFiles(const QString &root)
 {
     QHash<QString, std::pair<qint64, qint64>> recorded;
     QSet<QString> shown; // Folders of files opened.
+    QSet<QString> extracted; // Folders holding files recorded.
     QFile manifest(QDir(root).filePath(kManifest));
     if (!manifest.open(QIODevice::ReadOnly))
         return {};
@@ -144,6 +146,12 @@ QStringList changedOpenedFiles(const QString &root)
         const QString path = QString::fromUtf8(QByteArray::fromPercentEncoding(fields.at(2)));
         recorded.insert(path, {fields.at(0).toLongLong(), fields.at(1).toLongLong()});
         shown.insert(path.section(QLatin1Char('/'), 0, 0));
+        for (qsizetype at = path.lastIndexOf(QLatin1Char('/')); at > 0; at = path.lastIndexOf(QLatin1Char('/'), at - 1)) {
+            const QString folder = path.left(at);
+            if (extracted.contains(folder))
+                break; // And those above.
+            extracted.insert(folder);
+        }
     }
     QStringList changed;
     QDirIterator it(root, QDir::Files | QDir::Hidden | QDir::System, QDirIterator::Subdirectories);
@@ -163,9 +171,13 @@ QStringList changedOpenedFiles(const QString &root)
             digits = digits && c.isDigit();
         if (digits && !shown.contains(names.first()))
             continue; // Not opened yet.
-        if (std::any_of(names.cbegin(), names.cend(),
-                        [](const QString &name) { return name.startsWith(QLatin1Char('.')); })
-            || isBackupName(names.last()))
+        bool hidden = names.last().startsWith(QLatin1Char('.'));
+        QString above;
+        for (qsizetype n = 0; !hidden && n + 1 < names.size(); ++n) {
+            above += (n > 0 ? QStringLiteral("/") : QString()) + names.at(n);
+            hidden = names.at(n).startsWith(QLatin1Char('.')) && !extracted.contains(above);
+        }
+        if (hidden || isBackupName(names.last()))
             continue;
         changed << path;
     }
@@ -2888,6 +2900,23 @@ void MainWindow::removeLeftOpenedFolders()
         const bool hadLock = QFileInfo::exists(lock.fileName());
         if (!hadLock && recent)
             continue;
+        // From a CeaZip before locks and manifests: what in it was changed
+        // is not known, so all of it is offered. Not locked, which would
+        // take it for this version's next time.
+        if (!hadLock && !QFileInfo::exists(folder.filePath() + QLatin1Char('/') + kManifest)) {
+            QStringList inside;
+            QDirIterator it(folder.filePath(), QDir::Files | QDir::Hidden | QDir::System,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext())
+                inside << it.next();
+            if (inside.isEmpty()) {
+                QDir(folder.filePath()).removeRecursively();
+            } else {
+                kept << folder.filePath();
+                files << inside;
+            }
+            continue;
+        }
         if (!lock.tryLock(0))
             continue;
         // Files changed since they were opened, or saved there: kept, and
@@ -2909,7 +2938,8 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
 {
     auto *box = new QMessageBox(QMessageBox::Information, tr("Changed files kept"),
                                 tr("CeaZip did not close properly last time, and files opened from archives "
-                                   "were changed then, or saved beside them. They were kept in:"),
+                                   "were changed then, or saved beside them (or were left by an older "
+                                   "version of CeaZip). They were kept in:"),
                                 QMessageBox::NoButton, this);
     box->setInformativeText(kept.join(QLatin1Char('\n')) + QStringLiteral("\n\n")
                             + tr("Open the folder to copy what you need from it. Delete removes it now. Keep "

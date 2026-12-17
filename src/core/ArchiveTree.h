@@ -51,7 +51,8 @@ public:
     const QList<int> &listedItems() const { return m_listedItems; }
     // The names 7-Zip finds items()[index] by: its path, and for a folder
     // the other spellings of it in the listing ("./d" and "d" when both
-    // "./d/f1" and "d/f2" are listed), a few at most.
+    // "./d/f1" and "d/f2" are listed), a few at most. A folder listed again
+    // ("./d/" and "d/") has those of the tree's folder for it.
     QStringList spellings(int index) const;
     // False for a folder spelled more ways than spellings() keeps (or too
     // long): 7-Zip, given those, would miss some of what is in it.
@@ -68,7 +69,7 @@ public:
 
 private:
     bool ensureFolder(const QString &folder);
-    void spellFolders(const QList<int> &placed);
+    void spellFolders(const QList<int> &placed, const QList<int> &again);
     enum class Spelling { Added, Had, Lost };
     Spelling addSpelling(int index, QStringView spelling);
 
@@ -82,6 +83,7 @@ private:
     QList<bool> m_spelled;                     // Synthetic folder: spelled yet.
     QHash<int, QStringList> m_otherSpellings;  // Folder -> spellings after its path.
     QSet<int> m_partlySpelled;                 // Folders spellings() misses names of.
+    QHash<int, int> m_sameFolder;              // Folder listed again -> the tree's.
 };
 
 } // namespace ceazip::core
