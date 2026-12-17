@@ -55,6 +55,9 @@ struct SevenZipAddOptions
     // PEA only: its keyfile, given to ceazip-pea (7z and zip get the
     // keyfile's hash in the password instead, see core::Secret).
     QString keyfile;
+    // PEA: the SRIATS cascade, else EAX256, for key material PeaZip cannot
+    // take in a cascade (see pea::peaCascadeFits).
+    bool peaCascade = true;
     // Their exclusions (include only applies when extracting).
     Filters filters;
 };

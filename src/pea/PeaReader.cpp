@@ -715,9 +715,12 @@ private:
         if (!m_volumes->read(&tag, size))
             return;
         if (m_cipher) {
+            // Listing too: the names shown are what the password sealed,
+            // not bits anyone could flip (EAX counts on its tag).
             const QByteArray expected = m_cipher->tag();
-            if (m_check)
-                m_result->streamOk = expected == tag;
+            m_result->streamOk = expected == tag;
+            if (!m_check && expected != tag)
+                m_result->error = tr("The archive is damaged or was changed: its contents do not match its tag.");
         } else if (stream) {
             m_result->streamOk = stream->final() == tag;
         }

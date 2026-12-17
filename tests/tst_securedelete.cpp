@@ -209,6 +209,18 @@ private slots:
         QVERIFY(result.failed.join(QLatin1Char('\n')).contains(QStringLiteral("missing")));
     }
 
+    // Review finding: read-only files (all of .git/objects) could not be
+    // opened to be overwritten, and were left with their folders.
+    void readOnlyFilesAreWipedToo()
+    {
+        const QString dir = fresh(QStringLiteral("readonly"));
+        QVERIFY(writeFile(dir + QStringLiteral("/repo/.git/objects/ab/cdef"), secret(100)));
+        QVERIFY(QFile::setPermissions(dir + QStringLiteral("/repo/.git/objects/ab/cdef"), QFileDevice::ReadOwner));
+        const WipeResult result = wipe({dir + QStringLiteral("/repo")}, WipeLevel::VeryFast, {});
+        QVERIFY2(result.ok(), qPrintable(result.failed.join(QLatin1Char('\n'))));
+        QVERIFY(!QFileInfo::exists(dir + QStringLiteral("/repo")));
+    }
+
     void trailingSlashLinksAreNotFollowed()
     {
         const QString dir = fresh(QStringLiteral("slash"));
