@@ -12,5 +12,12 @@ compile_commands.json
 *.swp
 .DS_Store
 
+# makepkg in packaging/arch: the clone, build trees and package
+/packaging/arch/ceazip/
+/packaging/arch/src/
+/packaging/arch/pkg/
+/packaging/arch/*.pkg.tar.*
+/packaging/arch/*.log
+
 # Python bytecode (tools/)
 __pycache__/

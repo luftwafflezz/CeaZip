@@ -11,9 +11,11 @@ url='https://github.com/luftwafflezz/CeaZip'
 # CeaZip: LGPL-3.0-or-later. The PEA key derivation it translated: Zlib.
 license=('LGPL-3.0-or-later' 'Zlib')
 # 7zip: run, not linked.
-depends=('qt6-base' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
+# qt6-svg: icon themes drawn in SVG (Breeze), for the toolbar and menus.
+depends=('qt6-base' 'qt6-svg' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
 makedepends=('git' 'cmake' 'ninja')
-checkdepends=('desktop-file-utils' 'appstream')
+# qt6-imageformats: the image tools' tests on TIFF images.
+checkdepends=('desktop-file-utils' 'appstream' 'qt6-imageformats')
 optdepends=('zstd: Zstandard files'
             'brotli: Brotli files'
             'unace: ACE archives'

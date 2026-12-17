@@ -317,6 +317,11 @@ void MainWindow::goForward()
 void MainWindow::goUp()
 {
     const core::Location here = location();
+    // The root of an archive opened from another: back in that one.
+    if (here.isInArchive() && here.folder.isEmpty() && m_openedFrom.contains(here.archive)) {
+        go(m_openedFrom.value(here.archive), Move::Visit, QFileInfo(here.archive).fileName());
+        return;
+    }
     const core::Location up = core::parent(here);
     if (up == here)
         return;
@@ -1277,10 +1282,14 @@ void MainWindow::openArchivedFile(const core::ArchiveEntry &entry)
                 QFile::setPermissions(output, QFile::permissions(output)
                                                   & ~(QFile::ExeOwner | QFile::ExeUser
                                                       | QFile::ExeGroup | QFile::ExeOther));
-                if (core::canBrowse(output, browsePackages()))
-                    go(core::archiveLocation(output), Move::Visit);
-                else
+                if (core::canBrowse(output, browsePackages())) {
+                    // Kept by the cleaned path that Up looks it up by.
+                    const core::Location opened = core::archiveLocation(output);
+                    m_openedFrom.insert(opened.archive, location());
+                    go(opened, Move::Visit);
+                } else {
                     QDesktopServices::openUrl(QUrl::fromLocalFile(output));
+                }
             });
 }
 

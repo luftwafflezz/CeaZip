@@ -27,6 +27,11 @@
 #include <QPainter>
 #include <QSaveFile>
 #include <QTransform>
+#include <QtEndian>
+
+#include <algorithm>
+#include <limits>
+#include <optional>
 
 namespace ceazip::app {
 
@@ -168,6 +173,57 @@ QImage turned(const QImage &image, Turn turn)
     return image;
 }
 
+namespace {
+
+// The images an animated PNG says it has (its acTL chunk, before the
+// image data): its frames, plus the default image when that is not the
+// first frame (no fcTL before the image data). 0 when that count cannot
+// be right; 1 for any other file. Qt reads the first image only, and
+// counts one.
+int pngFrames(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.read(8) != QByteArray("\x89PNG\r\n\x1a\n", 8))
+        return 1;
+    // Each chunk moves on by at least its 12 bytes, so this ends.
+    std::optional<quint32> frames;
+    bool outside = false; // The default image is not part of the animation.
+    while (true) {
+        const QByteArray head = file.read(8);
+        if (head.size() != 8)
+            break;
+        const quint32 length = qFromBigEndian<quint32>(head.constData());
+        const QByteArray type = head.mid(4);
+        if (type == "IDAT" || type == "IEND") {
+            outside = frames.has_value();
+            break;
+        }
+        if (frames && type == "fcTL")
+            break; // The default image is the first frame.
+        if (!frames && type == "acTL") {
+            const QByteArray data = file.read(4);
+            if (data.size() != 4)
+                return 0;
+            frames = qFromBigEndian<quint32>(data.constData());
+            if (!file.seek(file.pos() + qint64(length)))
+                break;
+            continue;
+        }
+        if (!file.seek(file.pos() + qint64(length) + 4))
+            break;
+    }
+    if (!frames)
+        return 1;
+    // A frame takes an fcTL chunk (38 bytes) at least: more than the file
+    // can hold, or none, is not a count to show.
+    if (*frames == 0 || *frames > quint64(file.size()) / 38
+        || *frames >= quint32(std::numeric_limits<int>::max()))
+        return 0;
+    return int(*frames) + (outside ? 1 : 0);
+}
+
+} // namespace
+
 QString runImageJob(const QString &path, const ImageJob &job, QString *error)
 {
     const QString name = QFileInfo(path).fileName();
@@ -178,11 +234,19 @@ QString runImageJob(const QString &path, const ImageJob &job, QString *error)
     const QByteArray sourceFormat = reader.format();
     // Only the first page or frame is read: written over the file, the
     // others would be lost.
-    if (job.replace && job.format == ImageFormat::Keep && reader.imageCount() > 1) {
-        *error = tr("%1 has %2 pages or frames, and only the first can be edited: replacing it would lose the "
-                    "others. Write new files instead.")
-                     .arg(name)
-                     .arg(reader.imageCount());
+    const int pngImages = pngFrames(path);
+    const int frames = std::max(reader.imageCount(), pngImages);
+    if (job.replace && job.format == ImageFormat::Keep && (frames > 1 || pngImages == 0)) {
+        if (frames > 1) {
+            *error = tr("%1 has %2 pages or frames, and only the first can be edited: replacing it would lose "
+                        "the others. Write new files instead.")
+                         .arg(name)
+                         .arg(frames);
+        } else {
+            *error = tr("%1 has several pages or frames, and only the first can be edited: replacing it would "
+                        "lose the others. Write new files instead.")
+                         .arg(name);
+        }
         return QString();
     }
     QImage image = reader.read();

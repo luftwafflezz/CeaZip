@@ -1,7 +1,7 @@
 # Translations
 
 These language files are PeaZip's, by its volunteer translators, copied
-unchanged from [PeaZip](https://github.com/peazip/PeaZip) revision `a0fcc32`
+from [PeaZip](https://github.com/peazip/PeaZip) revision `a0fcc32`
 (`res/share/lang/`) by `tools/peazip/import_translations.py`. They are
 maintained in [PeaZip-Translations](https://github.com/peazip/PeaZip-Translations).
 Each file's header names its translators; keep it.
@@ -43,7 +43,7 @@ Each file's header names its translators; keep it.
 | `nl.txt` | Dutch - Nederlands | Translated by: Koos van Riemsdijk - Stephan Paternotte |
 | `no.txt` | Norwegian - Norsk | Oversatt av: Rune C. Akselsen, Arne Hanssen og Imre Eilertsen |
 | `pl.txt` | Polski | Tłumaczenie: M. Trzebiatowski, M. Kacprzak, M. Kałużny, Jono13 <meerkat at interia dot eu>, CzakNorris <czaknorris małpa gmail kropka com> |
-| `pt-br.txt` | English | Translated by: Giorgio Tani |
+| `pt-br.txt` | Portuguese (Brazil) - Português (Brasil) | Translated by: Giorgio Tani |
 | `pt-pt.txt` | Portuguese (Portugal) - Português | Tradução: Hugo Carvalho, José Carlos, Sérgio Marques |
 | `ro.txt` | Romanian - Română | Translated by: Vik Thor |
 | `ru.txt` | Русский | Перевод: Rytikov Slava, Dmitry Tsvetkov, xoxmodav, ViktorOn, Aleksandr (Git- @Vertuhai) |
@@ -63,3 +63,9 @@ Each file's header names its translators; keep it.
 | `vn.txt` | Vietnamese - Việt | Translated by: Phan Anh; Last rev. by: (please update the translation) |
 | `zh-cn.txt` | Chinese (Simplified) | Translated by: Aerowolf, Junde Yhi, Dingzhong Chen, yangyangdaji, ddzzkunye, 無情天, 风之暇想, Booskz, gksj |
 | `zh-hant.txt` | Chinese Traditional - 繁體中文 | 譯者: Sophina Liu, Hsiu-Ming Chang, @ifloppy |
+
+## Changed by CeaZip
+
+CeaZip modified these files; the rest are unchanged.
+
+- `pt-br.txt`, 2026-12-17: line 2 was "English", now "Portuguese (Brazil) - Português (Brasil)"; the language name was PeaZip's English placeholder, so the language menu listed this file as English.

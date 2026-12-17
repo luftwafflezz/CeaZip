@@ -10,6 +10,8 @@
 #include "core/LanguageFile.h"
 
 #include <QDir>
+#include <QFile>
+#include <QHash>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -146,6 +148,84 @@ private slots:
         QCOMPARE(files[1].languageName, QStringLiteral("Testish"));
         QCOMPARE(files[1].fileName, QStringLiteral("xx.txt"));
         QCOMPARE(files[1].path, QDir(kFirst).filePath(QStringLiteral("xx.txt")));
+    }
+
+    // Review finding: fr.txt and fr_alt.txt both showed as "Français";
+    // the same name shows its file too.
+    void sameNamesShowTheirFiles()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"fr.txt", "fr_alt.txt"}) {
+            QFile file(dir.filePath(QLatin1String(name)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QFile sample(kFirst + QStringLiteral("/xx.txt"));
+            QVERIFY(sample.open(QIODevice::ReadOnly));
+            file.write(sample.readAll().replace("Testish", "Fran\xc3\xa7" "ais"));
+        }
+        const QList<LanguageFileInfo> files = findLanguageFiles({dir.path()});
+        QCOMPARE(files.size(), 2);
+        QStringList names{files[0].languageName, files[1].languageName};
+        names.sort();
+        QCOMPARE(names, (QStringList{QStringLiteral("Français (fr.txt)"), QStringLiteral("Français (fr_alt.txt)")}));
+    }
+
+    // Review finding: the shipped pt-br.txt called itself "English".
+    void shippedNamesAreTheirLanguages()
+    {
+        const std::optional<LanguageFile> file =
+            readLanguageFile(QStringLiteral(CEAZIP_LANG_DIR "/pt-br.txt"));
+        QVERIFY(file);
+        QVERIFY2(file->languageName.contains(QStringLiteral("Portugu")), qPrintable(file->languageName));
+    }
+
+    // Review finding: CREDITS.md still listed pt-br.txt as "English" and
+    // said every file was unchanged. Each row names its file's language,
+    // and the files CeaZip changed are listed with the date.
+    void creditsMatchShippedFiles()
+    {
+        QFile credits(QStringLiteral(CEAZIP_LANG_DIR "/CREDITS.md"));
+        QVERIFY(credits.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString text = QString::fromUtf8(credits.readAll());
+        QHash<QString, QString> listed;
+        for (const QString &line : text.split(QLatin1Char('\n'))) {
+            const QStringList cells = line.split(QLatin1Char('|'));
+            if (cells.size() == 5 && cells[1].trimmed().startsWith(QLatin1Char('`')))
+                listed.insert(cells[1].trimmed().remove(QLatin1Char('`')), cells[2].trimmed());
+        }
+        const QDir lang(QStringLiteral(CEAZIP_LANG_DIR));
+        const QStringList files = lang.entryList({QStringLiteral("*.txt")}, QDir::Files, QDir::Name);
+        QCOMPARE(listed.size(), files.size());
+        for (const QString &name : files) {
+            const std::optional<LanguageFile> file = readLanguageFile(lang.filePath(name));
+            QVERIFY(file);
+            QString expected = file->languageName.trimmed();
+            expected.replace(QLatin1Char('|'), QLatin1Char('/'));
+            QCOMPARE(listed.value(name), expected);
+        }
+        const qsizetype changes = text.indexOf(QStringLiteral("## Changed by CeaZip"));
+        QVERIFY(changes > 0);
+        const QString changed = text.mid(changes);
+        QVERIFY(changed.contains(QStringLiteral("`pt-br.txt`")));
+        QVERIFY(changed.contains(QStringLiteral("2026-12-17")));
+    }
+
+    // default.txt is also "English" but is not shown, so en.txt keeps its
+    // plain name.
+    void englishStaysPlainBesideDefault()
+    {
+        const QList<LanguageFileInfo> files = findLanguageFiles({QStringLiteral(CEAZIP_LANG_DIR)});
+        bool sawDefault = false;
+        bool sawEnglish = false;
+        for (const LanguageFileInfo &info : files) {
+            if (info.fileName == QStringLiteral("default.txt"))
+                sawDefault = true;
+            if (info.fileName == QStringLiteral("en.txt")) {
+                sawEnglish = true;
+                QCOMPARE(info.languageName, QStringLiteral("English"));
+            }
+        }
+        QVERIFY(sawDefault);
+        QVERIFY(sawEnglish);
     }
 
     void findSkipsInvalidAndMissingFolders()
