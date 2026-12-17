@@ -34,6 +34,9 @@ QString parentOf(const QString &key)
 // folders would cost memory growing with the square of its depth (each
 // keeps its whole path), for something no program could extract there.
 constexpr qsizetype kMaxTreePath = 4096;
+// And at most so many characters in all the folders' paths (each folder
+// keeps its whole path): past that, entries are shown whole at the top.
+constexpr qsizetype kMaxFolderCharacters = 16 * 1024 * 1024;
 
 } // namespace
 
@@ -56,24 +59,29 @@ ArchiveTree::ArchiveTree(const ArchiveListing &listing)
         m_listedItems.append(i);
         if (m_items.at(i).isFolder && m_folders.value(key) != i)
             continue; // A folder listed again.
-        if (key.size() > kMaxTreePath) {
+        const QString parent = parentOf(key);
+        if (key.size() > kMaxTreePath || !ensureFolder(parent)) {
             m_items[i].name = key;
             m_children[QString()].append(i);
             continue;
         }
-        const QString parent = parentOf(key);
-        ensureFolder(parent);
         m_children[parent].append(i);
     }
 }
 
-void ArchiveTree::ensureFolder(const QString &folder)
+bool ArchiveTree::ensureFolder(const QString &folder)
 {
     // Up to the first that is there, then each made below its parent: a
     // loop, not a call per folder.
     QStringList missing;
-    for (QString at = folder; !at.isEmpty() && !m_folders.contains(at); at = parentOf(at))
+    qsizetype cost = 0;
+    for (QString at = folder; !at.isEmpty() && !m_folders.contains(at); at = parentOf(at)) {
         missing << at;
+        cost += at.size();
+    }
+    if (m_folderCharacters + cost > kMaxFolderCharacters)
+        return false;
+    m_folderCharacters += cost;
     for (auto it = missing.crbegin(); it != missing.crend(); ++it) {
         ArchiveEntry entry;
         entry.path = *it;
@@ -84,6 +92,7 @@ void ArchiveTree::ensureFolder(const QString &folder)
         m_folders.insert(*it, index);
         m_children[parentOf(*it)].append(index);
     }
+    return true;
 }
 
 QList<int> ArchiveTree::children(const QString &folder) const

@@ -14,6 +14,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextDocument>
+#include <QToolTip>
+#include <QProgressDialog>
+
+#include <functional>
 
 #include <atomic>
 #include <thread>
@@ -23,6 +27,30 @@
 #include <unistd.h>
 
 using namespace ceazip;
+
+// Whether anything opened fifo for reading while show ran.
+bool opensFifo(const QByteArray &fifo, const std::function<void()> &show)
+{
+    std::atomic<bool> opened{false};
+    std::atomic<bool> done{false};
+    // Opening the writing end without blocking works only while something
+    // reads.
+    std::thread watch([&]() {
+        while (!done) {
+            const int fd = ::open(fifo.constData(), O_WRONLY | O_NONBLOCK);
+            if (fd >= 0) {
+                opened = true;
+                ::close(fd);
+            }
+            QThread::msleep(2);
+        }
+    });
+    show();
+    QTest::qWait(100);
+    done = true;
+    watch.join();
+    return opened;
+}
 
 class TestTextSafety : public QObject
 {
@@ -61,6 +89,63 @@ private slots:
         done = true;
         watch.join();
         QVERIFY(!opened);
+    }
+
+    // Review finding: labels showed names on disk as HTML too (entities
+    // stand for '/': "&#47;dev&#47;zero"). Labels are plain text.
+    void labelsLoadNothing()
+    {
+        QTemporaryDir dir;
+        const QByteArray fifo = QFile::encodeName(dir.filePath(QStringLiteral("fifo")));
+        QCOMPARE(mkfifo(fifo.constData(), 0600), 0);
+        const QString image =
+            QStringLiteral("<img src=\"%1\">").arg(QFile::decodeName(fifo).replace(QLatin1Char('/'), QStringLiteral("&#47;")));
+        QLabel label(image);
+        QVERIFY(!opensFifo(fifo, [&label] {
+            label.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&label));
+        }));
+        QCOMPARE(label.textFormat(), Qt::PlainText);
+        // A progress dialog's label, sized as its text is set once shown.
+        QProgressDialog progress;
+        app::plainLabelFor(&progress);
+        progress.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&progress));
+        QVERIFY(!opensFifo(fifo, [&progress, &image] { progress.setLabelText(image); }));
+        // Shown without it, too.
+        QProgressDialog other;
+        other.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&other));
+        QVERIFY(!opensFifo(fifo, [&other, &image] { other.setLabelText(image); }));
+    }
+
+    // Tooltips stay rich text: plainTip escapes them.
+    void tooltipsStayRich()
+    {
+        QLabel anchor(QStringLiteral("x"));
+        anchor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&anchor));
+        QToolTip::showText(anchor.mapToGlobal(QPoint(1, 1)), app::plainTip(QStringLiteral("<b>x</b>")), &anchor);
+        QLabel *tip = nullptr;
+        QTRY_VERIFY((tip = [] {
+            for (QWidget *w : QApplication::topLevelWidgets()) {
+                if (w->inherits("QTipLabel") && w->isVisible())
+                    return qobject_cast<QLabel *>(w);
+            }
+            return static_cast<QLabel *>(nullptr);
+        }()));
+        QVERIFY(tip->textFormat() != Qt::PlainText);
+        QToolTip::hideText();
+    }
+
+    // About Qt is Qt's own HTML.
+    void richTextWhereAllowed()
+    {
+        app::RichTextAllowed allow;
+        QMessageBox box(QMessageBox::Information, QStringLiteral("t"), QStringLiteral("<b>about</b>"));
+        box.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&box));
+        QVERIFY(box.textFormat() != Qt::PlainText);
     }
 
     // A tooltip of any text shows that text, tags and all.

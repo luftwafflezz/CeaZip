@@ -106,6 +106,12 @@ private slots:
         QCOMPARE(specialFiles({fifo}), QStringList{fifo});
         QCOMPARE(specialFiles({dir.filePath(QStringLiteral("link")), dir.filePath(QStringLiteral("in/a.txt"))}),
                  QStringList());
+        // gzip, bzip2 and xz read what a link names (review finding: a link
+        // to /dev/zero grew forever).
+        QVERIFY(QFile::link(QStringLiteral("/dev/zero"), dir.filePath(QStringLiteral("zero"))));
+        QCOMPARE(specialFiles({dir.filePath(QStringLiteral("zero"))}), QStringList());
+        QCOMPARE(specialFiles({dir.filePath(QStringLiteral("zero"))}, 10, true),
+                 QStringList{dir.filePath(QStringLiteral("zero"))});
     }
 };
 

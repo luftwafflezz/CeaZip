@@ -43,6 +43,8 @@ QString extractionFolderName(const QString &archivePath);
 
 // The pipes, sockets and devices among inputs and in the folders among
 // them (links not followed), at most limit.
-QStringList specialFiles(const QStringList &inputs, int limit = 10);
+// followLinks: what links among inputs name counts (gzip, bzip2 and xz
+// read it).
+QStringList specialFiles(const QStringList &inputs, int limit = 10, bool followLinks = false);
 
 } // namespace ceazip::core

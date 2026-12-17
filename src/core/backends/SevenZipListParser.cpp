@@ -151,7 +151,13 @@ ArchiveListing parseSevenZipTechnicalListing(QStringView output)
             if (lines.at(i) == kItemsStart)
                 break;
             if (lines.at(i) == QLatin1StringView("Comment = ") && lines.at(i + 1) == QLatin1StringView("{")) {
-                const qsizetype end = lines.lastIndexOf(QLatin1StringView("}"));
+                // The last "}" just before a "----------": the header's end.
+                qsizetype end = -1;
+                for (qsizetype k = i + 2; k + 2 < lines.size(); ++k) {
+                    if (lines.at(k) == QLatin1StringView("}") && lines.at(k + 1).isEmpty()
+                        && lines.at(k + 2) == kItemsStart)
+                        end = k;
+                }
                 for (qsizetype k = i + 1; k <= end; ++k)
                     lines[k] = QStringView();
                 break;

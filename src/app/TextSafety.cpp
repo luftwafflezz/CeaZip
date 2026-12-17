@@ -9,6 +9,7 @@
 #include <QEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QVariant>
 
 namespace ceazip::app {
@@ -16,6 +17,18 @@ namespace ceazip::app {
 namespace {
 
 constexpr const char *kRichText = "ceazipRichText";
+int g_richTextAllowed = 0;
+
+bool richAllowed(QWidget *widget)
+{
+    if (g_richTextAllowed > 0)
+        return true;
+    for (QWidget *w = widget; w; w = w->parentWidget()) {
+        if (w->property(kRichText).toBool())
+            return true;
+    }
+    return false;
+}
 
 class PlainMessageBoxes : public QObject
 {
@@ -28,11 +41,16 @@ protected:
         // Polish comes before the box is first laid out, which loads what
         // the HTML names.
         if (event->type() == QEvent::Polish || event->type() == QEvent::Show) {
-            auto *box = qobject_cast<QMessageBox *>(watched);
-            if (box && !box->property(kRichText).toBool()) {
-                box->setTextFormat(Qt::PlainText);
-                if (auto *informative = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_informativelabel")))
-                    informative->setTextFormat(Qt::PlainText);
+            if (auto *box = qobject_cast<QMessageBox *>(watched)) {
+                if (!richAllowed(box)) {
+                    box->setTextFormat(Qt::PlainText);
+                    if (auto *informative = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_informativelabel")))
+                        informative->setTextFormat(Qt::PlainText);
+                }
+            } else if (auto *label = qobject_cast<QLabel *>(watched)) {
+                // Every label (tooltips, escaped by plainTip, aside).
+                if (!label->inherits("QTipLabel") && label->textFormat() == Qt::AutoText && !richAllowed(label))
+                    label->setTextFormat(Qt::PlainText);
             }
         }
         return QObject::eventFilter(watched, event);
@@ -49,6 +67,23 @@ void protectRichText()
     done = true;
     if (qApp)
         qApp->installEventFilter(new PlainMessageBoxes(qApp));
+}
+
+RichTextAllowed::RichTextAllowed()
+{
+    ++g_richTextAllowed;
+}
+
+RichTextAllowed::~RichTextAllowed()
+{
+    --g_richTextAllowed;
+}
+
+void plainLabelFor(QProgressDialog *progress)
+{
+    auto *label = new QLabel(progress);
+    label->setTextFormat(Qt::PlainText);
+    progress->setLabel(label);
 }
 
 void allowRichText(QWidget *widget)

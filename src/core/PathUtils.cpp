@@ -79,19 +79,20 @@ bool isNumber(const QString &text)
 
 } // namespace
 
-QStringList specialFiles(const QStringList &inputs, int limit)
+QStringList specialFiles(const QStringList &inputs, int limit, bool followLinks)
 {
     QStringList found;
-    auto special = [](const QString &path) {
+    auto special = [](const QString &path, bool follow = false) {
         struct stat st{};
-        if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
+        const QByteArray name = QFile::encodeName(path);
+        if ((follow ? ::stat(name.constData(), &st) : ::lstat(name.constData(), &st)) != 0)
             return false;
         return S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISCHR(st.st_mode) || S_ISBLK(st.st_mode);
     };
     for (const QString &input : inputs) {
         if (found.size() >= limit)
             break;
-        if (special(input)) {
+        if (special(input, followLinks)) {
             found << input;
             continue;
         }

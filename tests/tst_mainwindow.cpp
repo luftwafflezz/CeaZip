@@ -551,8 +551,10 @@ private slots:
         writeFile(dir + QStringLiteral("/good.txt"), "good\n");
         writeFile(dir + QStringLiteral("/bad.txt"), "bad\n");
 
-        // One name too long to write: zpaq extracts the rest and warns
-        // (1), which kept nothing.
+        // One name too long to write: zpaq extracts the rest and says 1,
+        // which deleted it all. 1 is also its code for damaged data, so
+        // what it wrote is kept where it is, and said, not moved over
+        // files already there.
         const QString warned = dir + QStringLiteral("/warned.zpaq");
         zpaq({QStringLiteral("a"), warned, QStringLiteral("good.txt"), QStringLiteral("bad.txt"), QStringLiteral("-to"),
               QStringLiteral("good.txt"), QString(300, QLatin1Char('N')) + QStringLiteral(".txt")},
@@ -561,21 +563,39 @@ private slots:
         QTRY_COMPARE(m_window->location(), core::archiveLocation(warned));
         const QString out = dir + QStringLiteral("/out");
         QVERIFY(QDir().mkpath(out));
+        QString kept;
+        whenShown<QMessageBox>([&kept](QMessageBox *box) {
+            kept = box->text();
+            box->accept();
+        });
         m_window->extractArchive(out, false);
         QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
         closeTaskDialog();
-        QTRY_COMPARE(readFile(out + QStringLiteral("/warned/good.txt")), QByteArray("good\n"));
+        QTRY_VERIFY(!kept.isEmpty());
+        QVERIFY2(kept.contains(QStringLiteral(".warned.part")), qPrintable(kept));
+        QCOMPARE(readFile(out + QStringLiteral("/.warned.part/good.txt")), QByteArray("good\n"));
+        QVERIFY(!QFile::exists(out + QStringLiteral("/warned")));
 
         // Replaced since it was opened by one with names leading out:
         // listed again, refused.
         const QString inner = dir + QStringLiteral("/in");
         QVERIFY(QDir().mkpath(inner));
+        // The same size, the modification time put back: only the status
+        // change time tells.
+        writeFile(dir + QStringLiteral("/xx/bad.txt"), "bad\n");
+        const QDateTime stamp = QDateTime::fromSecsSinceEpoch(1700000000);
+        for (const QString &file : {dir + QStringLiteral("/xx/bad.txt"), dir + QStringLiteral("/bad.txt")}) {
+            QFile f(file);
+            QVERIFY(f.open(QIODevice::ReadWrite));
+            QVERIFY(f.setFileTime(stamp, QFileDevice::FileModificationTime));
+        }
         const QString shared = dir + QStringLiteral("/shared.zpaq");
-        zpaq({QStringLiteral("a"), shared, QStringLiteral("good.txt")}, dir);
+        zpaq({QStringLiteral("a"), shared, QStringLiteral("xx/bad.txt")}, dir);
         m_window->openArchive(shared);
         QTRY_COMPARE(m_window->location(), core::archiveLocation(shared));
         const QString evil = inner + QStringLiteral("/evil.zpaq");
         zpaq({QStringLiteral("a"), evil, QStringLiteral("../bad.txt")}, inner);
+        QCOMPARE(QFileInfo(evil).size(), QFileInfo(shared).size());
         const QDateTime modified = QFileInfo(shared).lastModified();
         QVERIFY(QFile::remove(shared));
         QVERIFY(QFile::copy(evil, shared));
@@ -601,9 +621,14 @@ private slots:
         const QString modes = dir + QStringLiteral("/modes");
         writeFile(modes + QStringLiteral("/open/run.sh"), "#!/bin/sh\n");
         QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open/run.sh")).constData(), 04777), 0);
+        // Inside a folder its owner cannot read, as stored: still found.
+        writeFile(modes + QStringLiteral("/open/shut/run2.sh"), "#!/bin/sh\n");
+        QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open/shut/run2.sh")).constData(), 06755), 0);
+        QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open/shut")).constData(), 0311), 0);
         QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open")).constData(), 0777), 0);
         const QString moded = dir + QStringLiteral("/moded.zpaq");
-        zpaq({QStringLiteral("a"), moded, QStringLiteral("open")}, modes);
+        zpaq({QStringLiteral("a"), moded, QStringLiteral("open"), QStringLiteral("open/shut/run2.sh")}, modes);
+        QCOMPARE(::chmod(QFile::encodeName(modes + QStringLiteral("/open/shut")).constData(), 0755), 0);
         m_window->openArchive(moded);
         QTRY_COMPARE(m_window->location(), core::archiveLocation(moded));
         m_window->extractArchive(out, false);
@@ -617,6 +642,8 @@ private slots:
         QVERIFY(st.st_mode & S_IXUSR);
         QCOMPARE(::stat(QFile::encodeName(out + QStringLiteral("/moded/open")).constData(), &st), 0);
         QCOMPARE(st.st_mode & (S_IWOTH | S_IWGRP), mode_t(0));
+        QCOMPARE(::stat(QFile::encodeName(out + QStringLiteral("/moded/open/shut/run2.sh")).constData(), &st), 0);
+        QCOMPARE(st.st_mode & (S_ISUID | S_ISGID), mode_t(0));
     }
 
     void streamArchives_data()

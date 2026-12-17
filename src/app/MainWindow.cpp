@@ -847,7 +847,7 @@ void MainWindow::testArchive()
         if (!program.isEmpty())
             runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
                     core::zpaqTestArguments(archive, m_model->listing().version), QString(),
-                    QByteArray(), program, true);
+                    QByteArray(), program);
         return;
     }
     forgetWrongPassword(runTask(tr("Testing %1").arg(QFileInfo(archive).fileName()),
@@ -1034,11 +1034,18 @@ void MainWindow::checkZpaqNames(const QString &archive, int version, const std::
     const QString program = externalProgram(QStringLiteral("zpaq"));
     if (program.isEmpty())
         return;
-    auto *runner = new launcher::TaskRunner(this);
-    runner->setSevenZipExitCodes(true);
+    // In a task's window: Stop, and no second extraction meanwhile.
+    launcher::TaskRunner *runner = runTask(tr("Reading %1").arg(QFileInfo(archive).fileName()),
+                                           core::zpaqListArguments(archive, version), QString(), QByteArray(),
+                                           program, true);
+    if (!runner)
+        return;
+    if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
+        dialog->setCloseWhenSucceeded(true);
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, runner, archive, then](const launcher::TaskResult &result) {
-                runner->deleteLater();
+            [this, archive, then](const launcher::TaskResult &result) {
+                if (result.stopped)
+                    return;
                 const core::ArchiveListing listing = core::zpaqListingFromRun(result.output, result.errorOutput);
                 if (!result.completed() || !listing.valid) {
                     QMessageBox::warning(this, tr("Cannot extract"),
@@ -1047,10 +1054,11 @@ void MainWindow::checkZpaqNames(const QString &archive, int version, const std::
                                              .arg(QFileInfo(archive).fileName()));
                     return;
                 }
-                if (!refuseUnsafeNames(archive, core::unsafeZpaqPaths(listing.entries)))
-                    then();
+                if (refuseUnsafeNames(archive, core::unsafeZpaqPaths(listing.entries)))
+                    return;
+                // After this window closes, for the extraction's own.
+                QTimer::singleShot(0, this, then);
             });
-    runner->start(program, core::zpaqListArguments(archive, version), QByteArray());
 }
 
 void MainWindow::forgetWrongPassword(launcher::TaskRunner *runner)
@@ -1297,11 +1305,20 @@ void MainWindow::extractThroughStaging(
         return;
     const core::OverwritePolicy policy = m_settings.overwritePolicy();
     connect(runner, &launcher::TaskRunner::finished, this,
-            [this, staging, folder, policy](const launcher::TaskResult &result) {
-                // Warnings (a name that could not be written): the rest is
-                // kept, as PeaZip does.
+            [this, staging, folder, policy, tool = QFileInfo(program).fileName()](const launcher::TaskResult &result) {
                 if (!result.completed()) {
                     QDir(staging).removeRecursively();
+                    return;
+                }
+                if (!result.succeeded()) {
+                    // zpaq's 1 is a name it could not write, or damaged
+                    // data: what it wrote is kept, not moved over files
+                    // already there.
+                    core::dropUnsafeModes(staging);
+                    QMessageBox::warning(this, tr("Extract"),
+                                         tr("%1 reported errors. What it extracted is in %2, not moved into place: "
+                                            "check it before using it.")
+                                             .arg(tool, staging));
                     return;
                 }
                 // zpaq gives each item the mode stored with it: setuid, or
@@ -1487,7 +1504,10 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
     // zip, tar, wim and the single-file types read a pipe as a file, and
     // wait on it forever (7z, zpaq and PEA leave it out or fail).
     if (options.type != core::ArchiveType::SevenZip && options.type != core::ArchiveType::Zpaq && !pea) {
-        const QStringList special = core::specialFiles(dialog.inputs());
+        // gzip, bzip2 and xz read what a link names.
+        const bool single = options.type == core::ArchiveType::Gzip || options.type == core::ArchiveType::Bzip2
+                            || options.type == core::ArchiveType::Xz;
+        const QStringList special = core::specialFiles(dialog.inputs(), 10, single);
         if (!special.isEmpty()) {
             QMessageBox::warning(this, tr("Cannot add"),
                                  tr("These are pipes, sockets or devices, which a %1 archive cannot hold: move "
@@ -1806,6 +1826,7 @@ void MainWindow::transformImages(const QString &what, ImageJob job)
         job.replace = answer == QMessageBox::Yes;
     }
     QProgressDialog progress(what, tr("Stop"), 0, int(images.size()), this);
+    plainLabelFor(&progress); // It shows the images' names.
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(500);
     QStringList errors;
@@ -2382,7 +2403,10 @@ void MainWindow::createMenus()
     QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
     QAction *aboutAction = helpMenu->addAction(tr("&About CeaZip"), this, &MainWindow::showAbout);
     aboutAction->setMenuRole(QAction::AboutRole);
-    QAction *aboutQtAction = helpMenu->addAction(tr("About &Qt"), qApp, &QApplication::aboutQt);
+    QAction *aboutQtAction = helpMenu->addAction(tr("About &Qt"), this, [this]() {
+        const RichTextAllowed allow; // Qt's own HTML.
+        QMessageBox::aboutQt(this);
+    });
     aboutQtAction->setMenuRole(QAction::AboutQtRole);
 }
 

@@ -73,6 +73,7 @@ PasswordManagerDialog::PasswordManagerDialog(const QString &listPath, QWidget *p
     form->addRow(tr("Keyfile"), keyfileRow);
     form->addRow(QString(), m_unlock);
     m_status = new QLabel(this);
+    m_status->setTextFormat(Qt::PlainText); // It may show names.
     m_status->setObjectName(QStringLiteral("status"));
     m_status->setWordWrap(true);
 

@@ -292,6 +292,18 @@ private slots:
         QVERIFY2(listing.errors.isEmpty(), qPrintable(listing.errors.join(QLatin1Char('|'))));
     }
 
+    // Only a "}" just before the item list's "----------" closes it: one
+    // anywhere later leaves the items alone.
+    void laterBraceLeavesItems()
+    {
+        const QString output = QStringLiteral(
+            "--\nPath = c.zip\nType = zip\nComment = \n{\nc1\n}\n\n----------\nPath = a.txt\nSize = 1\n\n"
+            "Path = b.txt\nSize = 2\n\nErrors: 1\n}\n");
+        const ArchiveListing listing = parseSevenZipTechnicalListing(output);
+        QVERIFY(listing.valid);
+        QCOMPARE(listing.entries.size(), 2);
+    }
+
     // Review finding: bits 7-Zip has no letter for are printed in hex
     // after the letters ("A D0000000"): a 'D' there is no folder.
     void hexAttributesAreNotLetters()
