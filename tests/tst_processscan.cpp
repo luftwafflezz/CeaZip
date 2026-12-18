@@ -10,9 +10,13 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <dirent.h>
+#include <unistd.h>
 
 using namespace ceazip::core;
 
@@ -33,6 +37,60 @@ struct Child
         process.waitForFinished();
     }
 };
+
+// A file under /proc; empty when it cannot be read.
+QByteArray procFile(const QByteArray &path)
+{
+    QFile file(QString::fromLatin1(path));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// A line of such a file: the first starting with key, else empty.
+QByteArray procLine(const QByteArray &path, const QByteArray &key)
+{
+    for (const QByteArray &line : procFile(path).split('\n')) {
+        if (line.startsWith(key))
+            return line;
+    }
+    return {};
+}
+
+// A running process: its real user, the name in its comm, and its
+// program's file name (empty when it cannot be read).
+struct Process
+{
+    qint64 pid = 0;
+    qint64 user = -1;
+    QByteArray name;
+    QByteArray program;
+};
+
+QList<Process> processes()
+{
+    QList<Process> found;
+    DIR *proc = ::opendir("/proc");
+    if (!proc)
+        return found;
+    while (const dirent *entry = ::readdir(proc)) {
+        Process process;
+        bool number = false;
+        process.pid = QByteArray(entry->d_name).toLongLong(&number);
+        if (!number)
+            continue;
+        const QByteArray base = "/proc/" + QByteArray::number(process.pid);
+        const QByteArray uid = procLine(base + "/status", "Uid:").mid(4).simplified();
+        process.user = uid.split(' ').value(0).toLongLong(&number);
+        process.name = procFile(base + "/comm").trimmed();
+        QByteArray program = QFile::encodeName(QFile::symLinkTarget(QString::fromLatin1(base + "/exe")));
+        if (program.endsWith(" (deleted)"))
+            program.chop(10);
+        process.program = program.mid(program.lastIndexOf('/') + 1);
+        if (number && !process.name.isEmpty())
+            found << process;
+    }
+    ::closedir(proc);
+    return found;
+}
 
 } // namespace
 
@@ -118,6 +176,141 @@ private slots:
         other.end();
         QVERIFY(!otherProcessNamed(QStringLiteral("czscanfake")));
         QVERIFY(!otherProcessNamed(QFileInfo(QCoreApplication::applicationFilePath()).fileName()));
+    }
+
+    // Review finding: another user's CeaZip counted too, though it shares
+    // no folders with this user's. Only the real user's own count.
+    void processNamedOfThisUser()
+    {
+        const QString sleep = QStandardPaths::findExecutable(QStringLiteral("sleep"));
+        QVERIFY(!sleep.isEmpty());
+        QVERIFY(QDir().mkpath(m_tmp.filePath(QStringLiteral("own"))));
+        const QString renamed = m_tmp.filePath(QStringLiteral("own/ceazip"));
+        QVERIFY(QFile::copy(sleep, renamed));
+        Child own;
+        own.process.start(renamed, {QStringLiteral("30")});
+        QVERIFY(own.process.waitForStarted(30000));
+        QTRY_VERIFY_WITH_TIMEOUT(otherProcessNamed(QStringLiteral("ceazip")), 10000);
+        QVERIFY(otherProcessNamed(QStringLiteral("ceazip"), ::getuid()));
+        // Nor for a user no process has (the highest id but -1).
+        QVERIFY(!otherProcessNamed(QStringLiteral("ceazip"), uid_t(-2)));
+        own.end();
+
+        // A process of another user (root's, mostly), by a name none of
+        // this user's has: not counted, but for that user. One that has
+        // ended meanwhile is passed over.
+        const qint64 me = ::getuid();
+        const QList<Process> all = processes();
+        QSet<QByteArray> mine;
+        for (const Process &process : all) {
+            if (process.user == me)
+                mine << process.name << process.program;
+        }
+        bool checked = false;
+        for (const Process &process : all) {
+            if (process.user == me || mine.contains(process.name))
+                continue;
+            const QString name = QString::fromLocal8Bit(process.name);
+            const bool counted = otherProcessNamed(name);
+            const bool countedForThem = otherProcessNamed(name, uid_t(process.user));
+            if (!QFileInfo::exists(QStringLiteral("/proc/%1").arg(process.pid)))
+                continue;
+            QVERIFY2(!counted, process.name.constData());
+            QVERIFY2(countedForThem, process.name.constData());
+            checked = true;
+            break;
+        }
+        if (!checked)
+            qInfo("No process of another user to check.");
+    }
+
+    // Review finding: a program run from the folder, working elsewhere and
+    // holding nothing in it open, was not counted. Also once removed, and
+    // with spaces in the path.
+    void programInFolder()
+    {
+        const QString sleep = QStandardPaths::findExecutable(QStringLiteral("sleep"));
+        QVERIFY(!sleep.isEmpty());
+        const QString folder = m_tmp.filePath(QStringLiteral("prog dir"));
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/bin x")));
+        const QString program = folder + QStringLiteral("/bin x/sl eep");
+        QVERIFY(QFile::copy(sleep, program));
+        Child runner;
+        runner.process.setWorkingDirectory(m_tmp.path());
+        runner.process.start(program, {QStringLiteral("30")});
+        QVERIFY(runner.process.waitForStarted(30000));
+        const qint64 pid = runner.process.processId();
+        QTRY_VERIFY_WITH_TIMEOUT(pidsUsing(folder).contains(pid), 10000);
+        QVERIFY(pidsUsing(folder + QStringLiteral("/bin x")).contains(pid));
+        QVERIFY(!pidsUsing(m_tmp.filePath(QStringLiteral("work"))).contains(pid));
+        // "<path> (deleted)" now.
+        QVERIFY(QFile::remove(program));
+        QVERIFY(pidsUsing(folder).contains(pid));
+        runner.end();
+        QVERIFY(!pidsUsing(folder).contains(pid));
+    }
+
+    // A program removed, and a folder made where it was: not in that
+    // folder, but still in the one it was in.
+    void removedProgramIsNotTheFolder()
+    {
+        const QString sleep = QStandardPaths::findExecutable(QStringLiteral("sleep"));
+        QVERIFY(!sleep.isEmpty());
+        const QString folder = m_tmp.filePath(QStringLiteral("removed"));
+        const QString path = folder + QStringLiteral("/was a file");
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(sleep, path));
+        Child runner;
+        runner.process.setWorkingDirectory(QDir::rootPath());
+        runner.process.start(path, {QStringLiteral("30")});
+        QVERIFY(runner.process.waitForStarted(30000));
+        const qint64 pid = runner.process.processId();
+        QTRY_VERIFY_WITH_TIMEOUT(pidsUsing(folder).contains(pid), 10000);
+        QVERIFY(QFile::remove(path));
+        QVERIFY(QDir().mkpath(path));
+        QVERIFY(!pidsUsing(path).contains(pid));
+        QVERIFY(pidsUsing(folder).contains(pid));
+    }
+
+    // Review finding: a library loaded from the folder (mapped, its file
+    // closed) by a program from elsewhere was not counted.
+    void libraryInFolder()
+    {
+        // The C library this test runs with, copied into the folder and
+        // loaded from there by a system program.
+        QByteArray libc;
+        {
+            QFile maps(QStringLiteral("/proc/self/maps"));
+            QVERIFY(maps.open(QIODevice::ReadOnly));
+            for (const QByteArray &line : maps.readAll().split('\n')) {
+                const qsizetype at = line.indexOf('/');
+                if (at >= 0 && line.endsWith("/libc.so.6"))
+                    libc = line.mid(at);
+            }
+        }
+        if (libc.isEmpty())
+            QSKIP("No libc.so.6 mapped here.");
+        const QString sleep = QStandardPaths::findExecutable(QStringLiteral("sleep"));
+        QVERIFY(!sleep.isEmpty());
+        const QString folder = m_tmp.filePath(QStringLiteral("lib dir"));
+        QVERIFY(QDir().mkpath(folder));
+        QVERIFY(QFile::copy(QFile::decodeName(libc), folder + QStringLiteral("/libc.so.6")));
+        Child runner;
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("LD_LIBRARY_PATH"), folder);
+        environment.remove(QStringLiteral("LD_PRELOAD"));
+        runner.process.setProcessEnvironment(environment);
+        runner.process.setWorkingDirectory(m_tmp.path());
+        runner.process.start(sleep, {QStringLiteral("30")});
+        QVERIFY(runner.process.waitForStarted(30000));
+        const qint64 pid = runner.process.processId();
+        // Loaded from there (the loader maps it before sleep starts).
+        const QByteArray maps = "/proc/" + QByteArray::number(pid) + "/maps";
+        QTRY_VERIFY_WITH_TIMEOUT(procFile(maps).contains(QFile::encodeName(folder) + "/libc.so.6"), 10000);
+        QVERIFY(pidsUsing(folder).contains(pid));
+        QVERIFY(!pidsUsing(m_tmp.filePath(QStringLiteral("work"))).contains(pid));
+        runner.end();
+        QVERIFY(!pidsUsing(folder).contains(pid));
     }
 
 private:

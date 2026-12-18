@@ -968,6 +968,45 @@ private slots:
         QVERIFY(QDir(out).isEmpty());
     }
 
+    // Review finding: telling apart many names that are not UTF-8, much
+    // alike, could take seconds on the GUI thread. Past a bound it is
+    // refused, saying why: here every name of 9 letters of "a", "b" and
+    // Latin-1 "\xe9", all selected (each '?' matching thousands).
+    void tooManyUndecodableLookAlikesAreRefused()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("toomany"));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/src")));
+        const QByteArray src = QFile::encodeName(dir + QStringLiteral("/src/"));
+        const QByteArray letters("ab\xe9");
+        int total = 1;
+        for (int c = 0; c < 9; ++c)
+            total *= 3;
+        for (int i = 0; i < total; ++i) {
+            QByteArray name;
+            for (int c = 0, v = i; c < 9; ++c, v /= 3)
+                name += letters.at(v % 3);
+            writeRaw(src + name, "x");
+        }
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../many.tar *"));
+        const QString archive = dir + QStringLiteral("/many.tar");
+        m_window->openArchive(archive);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->archivePath(), archive, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(m_view->model()->rowCount(), total, 60000);
+        m_view->selectAll();
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY(!warned.isEmpty());
+        QVERIFY2(warned.contains(QStringLiteral("too much alike")) && warned.contains(QStringLiteral("fewer")),
+                 qPrintable(warned));
+        QVERIFY(QDir(out).isEmpty());
+    }
+
     // Review finding: with "./d/f1" and "d/f2" in one tar, Extract selected
     // of d asked 7-Zip for "./d" alone: f2 was left out, and it said done.
     void extractsFolderOfMixedSpellings()

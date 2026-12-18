@@ -124,8 +124,8 @@ bool fromOlderVersion(const QString &folder)
 }
 
 // Such a folder may be in use, untold: by that older CeaZip, still running
-// (any CeaZip but this one, then), or by a program with a file in it open
-// or working in it.
+// (any CeaZip of this user but this one, then), or by a program with a
+// file in it open, working in it or run from it (or a library).
 bool olderFolderInUse(const QString &folder)
 {
     return core::otherProcessNamed(QStringLiteral("ceazip")) || !core::pidsUsing(folder).isEmpty();
@@ -1083,9 +1083,18 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
         }
     }
     // That '?' matches others too (cafe.txt for caf\uFFFD.txt): left out.
+    // Too much alike to tell apart in good time: refused as well.
     QString unnamed;
+    bool tooMany = false;
     const std::optional<QStringList> alike =
-        core::sevenZipLookAlikes(options.items, m_model->listing().entries, &unnamed);
+        core::sevenZipLookAlikes(options.items, m_model->listing().entries, &unnamed, &tooMany);
+    if (!alike && tooMany) {
+        QMessageBox::warning(this, tr("Extract"),
+                             tr("7-Zip finds names that are not UTF-8 by pattern only, and too many of those "
+                                "selected are too much alike for CeaZip to tell what else their patterns match. "
+                                "Extract fewer of them at a time, or the whole archive."));
+        return;
+    }
     if (!alike) {
         QMessageBox::warning(this, tr("Extract"),
                              tr("7-Zip finds names that are not UTF-8 by pattern only, and the pattern for those "

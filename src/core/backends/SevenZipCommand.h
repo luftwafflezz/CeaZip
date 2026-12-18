@@ -117,7 +117,10 @@ QStringList sevenZipMatchingUndecodable(const QStringList &arguments);
 // with -x! (cafe.txt for caf\uFFFD.txt), but not those selected or in a
 // folder selected. nullopt when one cannot be named alone: it has '*', '?'
 // or U+FFFD too, or holds an item selected; unnamed is then set to it.
+// nullopt too, with tooMany set and unnamed not, when telling them apart
+// takes more work than a bound fixed in it (some 200 ms): many names that
+// are not UTF-8 selected, much alike.
 std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
-                                              QString *unnamed);
+                                              QString *unnamed, bool *tooMany = nullptr);
 
 } // namespace ceazip::core
