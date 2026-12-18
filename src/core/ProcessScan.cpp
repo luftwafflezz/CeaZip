@@ -67,16 +67,10 @@ bool fileInFolder(QByteArray path, const QByteArray &folder)
     return inside(path, folder);
 }
 
-// A file in folder is mapped by the process at base (/proc/<pid>): the
-// path that ends each line of its maps, after five fields, may have
-// spaces in it.
-bool mapsFrom(const QByteArray &base, const QByteArray &folder)
+// A file in folder is mapped by the process whose maps are all: the path
+// that ends each line, after five fields, may have spaces in it.
+bool mapsFrom(const QByteArray &all, const QByteArray &folder)
 {
-    QFile maps(QString::fromLatin1(base + "/maps"));
-    if (!maps.open(QIODevice::ReadOnly))
-        return false;
-    // Read whole: the file is made as it is read.
-    const QByteArray all = maps.readAll();
     if (!all.contains(folder))
         return false;
     for (const QByteArray &line : all.split('\n')) {
@@ -115,32 +109,62 @@ qint64 realUser(const QByteArray &base)
 
 QList<qint64> pidsUsing(const QString &folder)
 {
-    QList<qint64> users;
-    const QString canonical = QFileInfo(folder).canonicalFilePath();
-    if (canonical.isEmpty())
+    return pidsUsing(QStringList{folder}).value(folder);
+}
+
+QHash<QString, QList<qint64>> pidsUsing(const QStringList &folders)
+{
+    QHash<QString, QList<qint64>> users;
+    // Each folder there, and its canonical path, encoded.
+    QList<std::pair<QString, QByteArray>> wanted;
+    for (const QString &folder : folders) {
+        const QString canonical = QFileInfo(folder).canonicalFilePath();
+        if (!canonical.isEmpty())
+            wanted.append({folder, QFile::encodeName(canonical)});
+    }
+    if (wanted.isEmpty())
         return users;
-    const QByteArray wanted = QFile::encodeName(canonical);
     for (const qint64 pid : otherPids()) {
         const QByteArray base = "/proc/" + QByteArray::number(pid);
-        if (inFolder(linkTarget(base + "/cwd"), wanted) || fileInFolder(linkTarget(base + "/exe"), wanted)) {
-            users << pid;
-            continue;
-        }
-        const QByteArray fds = base + "/fd";
-        bool holds = false;
-        if (DIR *held = ::opendir(fds.constData())) {
-            while (const dirent *entry = ::readdir(held)) {
-                if (entry->d_name[0] == '.')
-                    continue;
-                if (inFolder(linkTarget(fds + '/' + entry->d_name), wanted)) {
-                    holds = true;
-                    break;
+        // Those of wanted this process uses, found so far.
+        QList<bool> found(wanted.size(), false);
+        qsizetype left = wanted.size();
+        auto mark = [&wanted, &found, &left](auto uses) {
+            for (qsizetype i = 0; i < wanted.size(); ++i) {
+                if (!found.at(i) && uses(wanted.at(i).second)) {
+                    found[i] = true;
+                    --left;
                 }
             }
-            ::closedir(held);
+        };
+        const QByteArray cwd = linkTarget(base + "/cwd");
+        const QByteArray exe = linkTarget(base + "/exe");
+        mark([&cwd, &exe](const QByteArray &folder) { return inFolder(cwd, folder) || fileInFolder(exe, folder); });
+        const QByteArray fds = base + "/fd";
+        if (left > 0) {
+            if (DIR *held = ::opendir(fds.constData())) {
+                while (left > 0) {
+                    const dirent *entry = ::readdir(held);
+                    if (!entry)
+                        break;
+                    if (entry->d_name[0] == '.')
+                        continue;
+                    const QByteArray target = linkTarget(fds + '/' + entry->d_name);
+                    mark([&target](const QByteArray &folder) { return inFolder(target, folder); });
+                }
+                ::closedir(held);
+            }
         }
-        if (holds || mapsFrom(base, wanted))
-            users << pid;
+        if (left > 0) {
+            QFile maps(QString::fromLatin1(base + "/maps"));
+            // Read whole: the file is made as it is read.
+            const QByteArray all = maps.open(QIODevice::ReadOnly) ? maps.readAll() : QByteArray();
+            mark([&all](const QByteArray &folder) { return mapsFrom(all, folder); });
+        }
+        for (qsizetype i = 0; i < wanted.size(); ++i) {
+            if (found.at(i))
+                users[wanted.at(i).first] << pid;
+        }
     }
     return users;
 }

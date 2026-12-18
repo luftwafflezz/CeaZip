@@ -47,8 +47,14 @@
 #include <sys/stat.h>
 #include <QTimer>
 #include <QTreeView>
+#include <QDeadlineTimer>
+#include <QProgressDialog>
+#include <QStatusBar>
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <thread>
 
 #include "WindowTestSupport.h"
 
@@ -163,6 +169,7 @@ private slots:
         // Handlers still waiting for a dialog refer to the finished test's
         // locals; they must not run during the next test.
         m_watchers.reset();
+        app::MainWindow::lookAlikesHookForTests = nullptr;
     }
 
     void startsInHomeFolder()
@@ -968,11 +975,85 @@ private slots:
         QVERIFY(QDir(out).isEmpty());
     }
 
-    // Review finding: telling apart many names that are not UTF-8, much
-    // alike, could take seconds on the GUI thread. Past a bound it is
-    // refused, saying why: here every name of 9 letters of "a", "b" and
-    // Latin-1 "\xe9", all selected (each '?' matching thousands).
-    void tooManyUndecodableLookAlikesAreRefused()
+    // Review finding: matching names that are not UTF-8 ran on the GUI
+    // thread, where a slow match froze the window. It runs in another
+    // thread while the window goes on; past a moment a dialog shows, whose
+    // Cancel stops it, and nothing is extracted. (Made slow by the hook: it
+    // waits for Cancel.)
+    void slowLookAlikesCanBeCancelled()
+    {
+        const QString out = openUndecodable(QStringLiteral("slowlook"));
+        app::MainWindow::lookAlikesHookForTests = [](const std::atomic<bool> &stop) {
+            // At most a minute: a test gone wrong still ends.
+            const QDeadlineTimer deadline(60000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        int ticks = 0;
+        QTimer ticker;
+        connect(&ticker, &QTimer::timeout, this, [&ticks]() { ++ticks; });
+        ticker.start(10);
+        int ticksWhenShown = -1;
+        QString label;
+        bool windowModal = false;
+        bool messageShown = false;
+        whenShown<QMessageBox>([&messageShown](QMessageBox *box) {
+            messageShown = true;
+            box->accept();
+        });
+        whenShown<QProgressDialog>([&](QProgressDialog *progress) {
+            ticksWhenShown = ticks;
+            label = progress->labelText();
+            windowModal = progress->windowModality() == Qt::WindowModal;
+            // A moment more, the window still going, then Cancel.
+            QTimer::singleShot(100, progress, [progress]() {
+                if (auto *cancel = progress->findChild<QPushButton *>())
+                    cancel->click();
+            });
+        });
+        m_window->extractArchive(out, true);
+        const int ticksAfter = ticks;
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        // Shown after some 400 ms of the window going on, and it went on.
+        QVERIFY2(ticksWhenShown >= 10, qPrintable(QString::number(ticksWhenShown)));
+        QVERIFY2(ticksAfter > ticksWhenShown + 3,
+                 qPrintable(QStringLiteral("%1 %2").arg(ticksWhenShown).arg(ticksAfter)));
+        QVERIFY2(label.contains(QStringLiteral("UTF-8")), qPrintable(label));
+        QVERIFY(windowModal);
+        QTest::qWait(100);
+        QVERIFY(!messageShown);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+    }
+
+    // A quick match shows nothing, and extracts as before.
+    void quickLookAlikesShowNothing()
+    {
+        const QString out = openUndecodable(QStringLiteral("quicklook"));
+        app::MainWindow::lookAlikesHookForTests = [](const std::atomic<bool> &) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        };
+        bool progressShown = false;
+        whenShown<QProgressDialog>([&progressShown](QProgressDialog *) { progressShown = true; });
+        m_window->extractArchive(out, true);
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QVERIFY(!progressShown);
+        QCOMPARE(readRaw(QFile::encodeName(out + QStringLiteral("/look/")) + "caf\xe9.txt"), QByteArray("latin\n"));
+        QVERIFY(!QFileInfo::exists(out + QStringLiteral("/look/cafe.txt")));
+    }
+
+    // Review finding: a fixed bound on the work refused selections of many
+    // names that are not UTF-8, much alike, which take a fraction of a
+    // second: here every name of 9 letters of "a", "b" and Latin-1 "\xe9",
+    // all selected (each '?' matching thousands), in a folder of photos
+    // with names in Latin-1 too. All are extracted.
+    void manyUndecodableLookAlikesAreExtracted()
     {
         const QString dir = m_tmp.filePath(QStringLiteral("toomany"));
         QVERIFY(QDir().mkpath(dir + QStringLiteral("/src")));
@@ -987,11 +1068,15 @@ private slots:
                 name += letters.at(v % 3);
             writeRaw(src + name, "x");
         }
+        QVERIFY(QDir().mkpath(QString::fromLatin1(src) + QStringLiteral("photos")));
+        for (int i = 0; i < 3000; ++i)
+            writeRaw(src + "photos/DSC_" + QByteArray::number(10000 + i) + " \xdc" "bersicht.jpg", "p");
         tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../many.tar *"));
         const QString archive = dir + QStringLiteral("/many.tar");
         m_window->openArchive(archive);
         QTRY_COMPARE_WITH_TIMEOUT(m_window->archivePath(), archive, 60000);
-        QTRY_COMPARE_WITH_TIMEOUT(m_view->model()->rowCount(), total, 60000);
+        // And the folder photos.
+        QTRY_COMPARE_WITH_TIMEOUT(m_view->model()->rowCount(), total + 3000 + 1, 60000);
         m_view->selectAll();
         const QString out = dir + QStringLiteral("/out");
         QDir().mkpath(out);
@@ -1001,10 +1086,16 @@ private slots:
             box->accept();
         });
         m_window->extractArchive(out, true);
-        QTRY_VERIFY(!warned.isEmpty());
-        QVERIFY2(warned.contains(QStringLiteral("too much alike")) && warned.contains(QStringLiteral("fewer")),
-                 qPrintable(warned));
-        QVERIFY(QDir(out).isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished() || !warned.isEmpty(), 120000);
+        QVERIFY2(warned.isEmpty(), qPrintable(warned));
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        // Qt lists no name that is not UTF-8: find counts them.
+        QProcess find;
+        find.start(QStringLiteral("find"), {out, QStringLiteral("-type"), QStringLiteral("f")});
+        QVERIFY(find.waitForFinished(30000));
+        QCOMPARE(find.readAllStandardOutput().count('\n'), total + 3000);
     }
 
     // Review finding: with "./d/f1" and "d/f2" in one tar, Extract selected
@@ -1541,6 +1632,22 @@ private:
     }
 
     // A file by its name in bytes (Qt reads names as UTF-8 only).
+    // A tar of caf\xe9.txt (Latin-1) and cafe.txt in a folder named name,
+    // open, with the first selected; the folder to extract into.
+    QString openUndecodable(const QString &name)
+    {
+        const QString dir = m_tmp.filePath(name);
+        writeFile(dir + QStringLiteral("/src/cafe.txt"), "plain\n");
+        writeRaw(QFile::encodeName(dir + QStringLiteral("/src/")) + "caf\xe9.txt", "latin\n");
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../look.tar caf*.txt"));
+        m_window->openArchive(dir + QStringLiteral("/look.tar"));
+        [&]() { QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/look.tar")); }();
+        [&]() { QTRY_VERIFY(selectRows({QStringLiteral("caf\uFFFD.txt")})); }();
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        return out;
+    }
+
     static void writeRaw(const QByteArray &path, const QByteArray &data)
     {
         const int fd = ::open(path.constData(), O_WRONLY | O_CREAT | O_TRUNC, 0644);

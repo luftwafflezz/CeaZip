@@ -25,6 +25,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
 #include <optional>
 
 namespace ceazip::core {
@@ -117,10 +118,12 @@ QStringList sevenZipMatchingUndecodable(const QStringList &arguments);
 // with -x! (cafe.txt for caf\uFFFD.txt), but not those selected or in a
 // folder selected. nullopt when one cannot be named alone: it has '*', '?'
 // or U+FFFD too, or holds an item selected; unnamed is then set to it.
-// nullopt too, with tooMany set and unnamed not, when telling them apart
-// takes more work than a bound fixed in it (some 200 ms): many names that
-// are not UTF-8 selected, much alike.
+// Quick for archives as they come, but seconds for some made so (many
+// selected, much alike): cancel, when given, is looked at all along (some
+// microseconds apart) and, once set, makes it return nullopt soon, with
+// cancelled set (and unnamed not).
 std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
-                                              QString *unnamed, bool *tooMany = nullptr);
+                                              QString *unnamed, const std::atomic<bool> *cancel = nullptr,
+                                              bool *cancelled = nullptr);
 
 } // namespace ceazip::core

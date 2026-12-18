@@ -102,6 +102,11 @@ public:
     // True while an archive is being listed.
     bool isReading() const;
 
+    // For tests: when set, called in the thread that matches names that
+    // are not UTF-8 before it does, with the flag its Cancel sets (a slow
+    // match made to order).
+    static inline std::function<void(const std::atomic<bool> &)> lookAlikesHookForTests;
+
 signals:
     // CeaZip should start again with arguments (the place shown) and this
     // window close: a new language is read at start, as in PeaZip.
@@ -186,6 +191,11 @@ private:
 
     void chooseArchive();
     void chooseExtractFolder(bool selectedOnly);
+    // core::sevenZipLookAlikes() of items among the archive's entries: in
+    // another thread when names that are not UTF-8 are among them (some
+    // take seconds), the window going on; past a moment a dialog shows,
+    // whose Cancel stops it: nullopt then, with cancelled set.
+    std::optional<QStringList> lookAlikes(const QStringList &items, QString *unnamed, bool *cancelled);
 
     // The one way the location changes.
     // flat, when given, sets the view inside an archive for this visit,

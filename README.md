@@ -111,9 +111,10 @@ browses folders and archives in one list:
   place, so `proj-1.0.tar.gz` gives `proj-1.0/README`, not
   `proj-1.0/proj-1.0/README`. Extract selected finds names that are not
   UTF-8 by pattern (7-Zip takes them no other way) and leaves out the
-  other names that pattern matches; when one cannot be left out, or too
-  many of those selected are too much alike to tell apart quickly, it
-  refuses, saying why. Opening a file inside an archive extracts
+  other names that pattern matches; when one cannot be left out, it
+  refuses, saying why. Telling those names apart is quick for archives as
+  they come, but some made so take long: then a dialog shows, whose
+  *Cancel* extracts nothing. Opening a file inside an archive extracts
   it to a temporary folder in `~/.cache/CeaZip`, without its executable
   bit, and opens it with its application, or browses it if it is an
   archive itself. That folder is removed when CeaZip closes, which first

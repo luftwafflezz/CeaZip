@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
@@ -158,6 +159,49 @@ private slots:
         QVERIFY(!pidsUsing(m_tmp.filePath(QStringLiteral("work"))).contains(pid));
         holder.end();
         QVERIFY(!pidsUsing(folder).contains(pid));
+    }
+
+    // Several folders at once, /proc read once: each with the processes
+    // using it (one may use two), none for one not used or not there.
+    void severalFolders()
+    {
+        const QString one = m_tmp.filePath(QStringLiteral("multi/one"));
+        const QString two = m_tmp.filePath(QStringLiteral("multi/two"));
+        const QString three = m_tmp.filePath(QStringLiteral("multi/three"));
+        const QString gone = m_tmp.filePath(QStringLiteral("multi/gone"));
+        for (const QString &folder : {one, two, three})
+            QVERIFY(QDir().mkpath(folder));
+        const QString file = two + QStringLiteral("/held.txt");
+        {
+            QFile made(file);
+            QVERIFY(made.open(QIODevice::WriteOnly));
+        }
+        Child worker;
+        worker.process.setWorkingDirectory(one);
+        worker.process.start(QStringLiteral("sleep"), {QStringLiteral("30")});
+        QVERIFY(worker.process.waitForStarted(30000));
+        // Working in one, a file in two open.
+        Child holder;
+        holder.process.setWorkingDirectory(one);
+        holder.process.start(QStringLiteral("sh"), {QStringLiteral("-c"),
+                                                    QStringLiteral("exec 3<\"$1\" && echo ready && exec sleep 30"),
+                                                    QStringLiteral("sh"), file});
+        QVERIFY(holder.process.waitForReadyRead(30000));
+        QCOMPARE(holder.process.readAllStandardOutput(), QByteArray("ready\n"));
+        const qint64 working = worker.process.processId();
+        const qint64 holding = holder.process.processId();
+        QTRY_VERIFY_WITH_TIMEOUT(pidsUsing(one).contains(working), 10000);
+        const QStringList folders{one, two, three, gone};
+        const QHash<QString, QList<qint64>> users = pidsUsing(folders);
+        QVERIFY(users.value(one).contains(working));
+        QVERIFY(users.value(one).contains(holding));
+        QVERIFY(!users.value(two).contains(working));
+        QVERIFY(users.value(two).contains(holding));
+        QVERIFY(!users.contains(three));
+        QVERIFY(!users.contains(gone));
+        worker.end();
+        holder.end();
+        QVERIFY(pidsUsing(folders).isEmpty());
     }
 
     // Another process by its program's name; this one is not another.
