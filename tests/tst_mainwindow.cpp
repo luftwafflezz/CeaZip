@@ -20,6 +20,7 @@
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QItemSelectionModel>
@@ -35,6 +36,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QDateTime>
@@ -46,8 +48,10 @@
 
 #include <sys/stat.h>
 #include <QTimer>
+#include <QUrl>
 #include <QTreeView>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QProgressDialog>
 #include <QStatusBar>
 
@@ -106,6 +110,18 @@ void closeTaskDialog()
     if (app::TaskDialog *dialog = visibleTaskDialog())
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
 }
+
+// Stands in for the desktop: records what QDesktopServices would open.
+class UrlRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QUrl> urls;
+
+public slots:
+    void open(const QUrl &url) { urls << url; }
+};
 
 } // namespace
 
@@ -1022,6 +1038,158 @@ private slots:
         QVERIFY(windowModal);
         QTest::qWait(100);
         QVERIFY(!messageShown);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+    }
+
+    // Review finding: Cancel hid the dialog at once, the match going on a
+    // moment, and the window went on meanwhile: a second extraction could
+    // start inside the first, whose "cancelled" note then took the
+    // second's place. The window waits for the match to end (taking no
+    // clicks or keys), another extraction refused quietly meanwhile, then
+    // notes it; one after starts. (The hook goes on 800 ms after Cancel.)
+    void cancelWaitsForTheMatchToEnd()
+    {
+        const QString out = openUndecodable(QStringLiteral("lingering"));
+        const QString second = m_tmp.filePath(QStringLiteral("lingering/second"));
+        QVERIFY(QDir().mkpath(second));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(10000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::sleep_for(std::chrono::milliseconds(800));
+            ended = true;
+        };
+        bool secondTried = false;
+        bool endedWhenTried = true;
+        whenShown<QProgressDialog>([&](QProgressDialog *progress) {
+            QTimer::singleShot(100, progress, [&, progress]() {
+                if (auto *cancel = progress->findChild<QPushButton *>())
+                    cancel->click();
+                // Another extraction while the match ends.
+                QTimer::singleShot(100, m_watchers.get(), [&]() {
+                    secondTried = true;
+                    endedWhenTried = ended;
+                    m_window->extractArchive(second, false);
+                });
+            });
+        });
+        // Each note, and whether the match had ended then.
+        QList<std::pair<QString, bool>> notes;
+        connect(m_window->statusBar(), &QStatusBar::messageChanged, m_watchers.get(),
+                [&notes, &ended](const QString &message) {
+                    if (!message.isEmpty())
+                        notes.append({message, bool(ended)});
+                });
+        m_window->extractArchive(out, true);
+        QVERIFY(ended);
+        QVERIFY(secondTried);
+        QVERIFY(!endedWhenTried);
+        QTest::qWait(200);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY(QDir(second).isEmpty());
+        QVERIFY2(notes.size() == 1 && notes.first().first.contains(QStringLiteral("cancelled"))
+                     && notes.first().second,
+                 qPrintable(notes.isEmpty() ? QStringLiteral("none") : notes.last().first));
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+        // Once ended, another starts.
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        m_window->extractArchive(second, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QVERIFY(!QDir(second).isEmpty());
+    }
+
+    // Review finding: the window closed (by the window manager) while the
+    // match went on, and once it ended the extraction started, CeaZip
+    // quitting. Closing it stops the match, nothing is extracted, and it
+    // closes once the match has stopped. (The hook takes 3 s unless
+    // stopped.)
+    void closingWhileMatchingExtractsNothing()
+    {
+        const QString out = openUndecodable(QStringLiteral("closing"));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(3000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            ended = true;
+        };
+        bool progressShown = false;
+        whenShown<QProgressDialog>([&progressShown](QProgressDialog *) { progressShown = true; });
+        bool closing = false;
+        QTimer::singleShot(100, m_watchers.get(), [this, &closing]() {
+            closing = true;
+            m_window->close();
+        });
+        QElapsedTimer timer;
+        timer.start();
+        m_window->extractArchive(out, true);
+        QVERIFY(closing);
+        QVERIFY(ended);
+        // Stopped, not ended by itself.
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QTRY_VERIFY(!m_window->isVisible());
+        QTest::qWait(300);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!progressShown);
+        QVERIFY(QDir(out).isEmpty());
+    }
+
+    // The close prompt for files opened from archives and changed since
+    // comes as ever, once the match has stopped; its Cancel keeps the
+    // window, nothing extracted.
+    void closingWhileMatchingAsksAboutChangedFiles()
+    {
+        UrlRecorder desktop;
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &desktop, "open");
+        const auto unset = qScopeGuard([]() { QDesktopServices::unsetUrlHandler(QStringLiteral("file")); });
+        const QString out = openUndecodable(QStringLiteral("closingasks"));
+        // cafe.txt opened, then changed.
+        QModelIndex plain;
+        for (int row = 0; row < m_view->model()->rowCount(); ++row) {
+            const QModelIndex index = m_view->model()->index(row, 0);
+            if (index.data(app::ArchiveModel::PathRole).toString() == QStringLiteral("cafe.txt"))
+                plain = index;
+        }
+        QVERIFY(plain.isValid());
+        emit m_view->activated(plain);
+        QTRY_COMPARE(desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
+        const QString opened = desktop.urls.first().toLocalFile();
+        writeFile(opened, "edited\n");
+        {
+            QFile file(opened);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(10), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(selectRows({QStringLiteral("caf\uFFFD.txt")}));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(3000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            ended = true;
+        };
+        int asked = 0;
+        bool endedWhenAsked = false;
+        whenShown<QMessageBox>([&](QMessageBox *box) {
+            ++asked;
+            endedWhenAsked = ended;
+            box->button(QMessageBox::Cancel)->click();
+        });
+        QTimer::singleShot(100, m_watchers.get(), [this]() { m_window->close(); });
+        m_window->extractArchive(out, true);
+        QTRY_COMPARE(asked, 1);
+        QVERIFY(endedWhenAsked);
+        QTest::qWait(200);
+        QCOMPARE(asked, 1);
+        QVERIFY(m_window->isVisible());
         QVERIFY(!visibleTaskDialog());
         QVERIFY(QDir(out).isEmpty());
         QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),

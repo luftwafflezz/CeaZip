@@ -68,6 +68,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QImageReader>
 #include <QLineEdit>
 #include <QMenu>
@@ -996,6 +997,10 @@ void MainWindow::testArchive()
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
 {
+    // One at a time: while names are matched for one, the window takes no
+    // clicks or keys, but timers and the like still come.
+    if (m_stopMatching)
+        return;
     const QString archive = archivePath();
     if (archive.isEmpty())
         return;
@@ -1161,6 +1166,14 @@ std::optional<QStringList> MainWindow::lookAlikes(const QStringList &items, QStr
         found.alike = core::sevenZipLookAlikes(items, entries, &found.unnamed, stop.get(), &found.cancelled);
         return found;
     }));
+    // Closing the window stops it too, nothing extracted; closed after.
+    bool closed = false;
+    m_stopMatching = [&closed, &loop, stop]() {
+        closed = true;
+        *stop = true;
+        loop.quit();
+    };
+    const auto waited = qScopeGuard([this]() { m_stopMatching = nullptr; });
     // Most are done in no time: nothing shown, and the window takes no
     // clicks or keys meanwhile (kept for later), as if it did it itself.
     // Then a dialog, which keeps them from the window.
@@ -1171,21 +1184,34 @@ std::optional<QStringList> MainWindow::lookAlikes(const QStringList &items, QStr
     });
     if (!watcher.isFinished())
         loop.exec(QEventLoop::ExcludeUserInputEvents);
-    if (slow && !watcher.isFinished()) {
+    if (slow && !closed && !watcher.isFinished()) {
         QProgressDialog progress(QString(), tr("Cancel"), 0, 0, this);
         plainLabelFor(&progress);
         progress.setLabelText(tr("Matching names that are not UTF-8..."));
         progress.setWindowModality(Qt::WindowModal);
-        connect(&progress, &QProgressDialog::canceled, &loop, [stop]() { *stop = true; });
+        connect(&progress, &QProgressDialog::canceled, &loop, [stop, &loop]() {
+            *stop = true;
+            loop.quit();
+        });
         progress.show();
         if (!watcher.isFinished())
             loop.exec();
+    }
+    // Cancelled or closed: it stops soon, the window meanwhile taking no
+    // clicks or keys again (the dialog gone), so the note shown after is
+    // the last.
+    if (*stop && !watcher.isFinished()) {
+        QEventLoop ending;
+        connect(&watcher, &QFutureWatcher<Found>::finished, &ending, &QEventLoop::quit);
+        ending.exec(QEventLoop::ExcludeUserInputEvents);
     }
     // Ended otherwise (CeaZip quitting): stopped, and waited for, as it
     // is when cancelled (soon).
     if (!watcher.isFinished())
         *stop = true;
     watcher.waitForFinished();
+    if (closed)
+        QTimer::singleShot(0, this, [this]() { close(); });
     Found found = watcher.result();
     if (found.cancelled || *stop) {
         *cancelled = true;
@@ -3112,6 +3138,15 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Names that are not UTF-8 being matched for an extraction: stopped,
+    // nothing extracted, and the window closed once it has (from the event
+    // loop, where closing the last window quits CeaZip; not from the loop
+    // waiting for it).
+    if (m_stopMatching) {
+        m_stopMatching();
+        event->ignore();
+        return;
+    }
     if (!keepChangedOpenedFiles()) {
         event->ignore();
         return;

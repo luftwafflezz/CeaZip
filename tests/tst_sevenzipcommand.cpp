@@ -39,11 +39,14 @@ constexpr qint64 kCancelled = 1000;
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 constexpr qint64 kCancelled = 1000;
 #else
-constexpr qint64 kCancelled = 200;
+constexpr qint64 kCancelled = 50;
 #endif
 #else
-constexpr qint64 kCancelled = 200;
+constexpr qint64 kCancelled = 50;
 #endif
+
+// lookAlikesCancel(): cancelled at moments all along.
+constexpr int kAllAlong = -2;
 
 // '?' any one character, '*' any run of them: plainly, for reference.
 bool wildcardMatches(QStringView pattern, QStringView name)
@@ -338,7 +341,11 @@ private slots:
     // another thread: nullopt, cancelled, nothing unnamed. 3: the slowest
     // shape above; 4: 20000 patterns with '*', each matched against each
     // entry; 5: one pattern with '*' against one long name, billions of
-    // steps.
+    // steps; 6: patterns with '*' against 300000 entries of 20 names (once
+    // each name made a string of its own, freed in one long step when
+    // cancelled); 7: 1500000 items selected, one not UTF-8 (once the sets
+    // of those selected grew in long steps). Some all along: cancelled at
+    // tenths of the time it takes uncancelled.
     void lookAlikesCancel_data()
     {
         QTest::addColumn<int>("shape");
@@ -353,6 +360,8 @@ private slots:
         QTest::newRow("'*', 300 ms") << 4 << 300;
         QTest::newRow("one long match, 30 ms") << 5 << 30;
         QTest::newRow("one long match, 300 ms") << 5 << 300;
+        QTest::newRow("'*', many names, all along") << 6 << kAllAlong;
+        QTest::newRow("many selected, all along") << 7 << kAllAlong;
     }
 
     void lookAlikesCancel()
@@ -377,39 +386,89 @@ private slots:
                 entry.path = QStringLiteral("d/") + shared + number;
                 entries << entry;
             }
-        } else {
+        } else if (shape == 5) {
             ArchiveEntry entry;
             entry.path = QStringLiteral("a").repeated(1000000);
             entries << entry;
             selected << QLatin1Char('*') + QStringLiteral("a").repeated(5000) + QChar::ReplacementCharacter
                             + QLatin1Char('b');
+        } else if (shape == 6) {
+            // One path (shared), names of 6 letters.
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("abcdef/").repeated(19) + QStringLiteral("abcdef");
+            entries.fill(entry, 300000);
+            for (int i = 0; i < 40; ++i)
+                selected << QChar::ReplacementCharacter + QStringLiteral("*%1/*").arg(i);
+        } else {
+            selected.reserve(1500001);
+            for (int i = 0; i < 1500000; ++i)
+                selected << QStringLiteral("d/") + QString::number(i);
+            selected << QStringLiteral("d/") + QChar::ReplacementCharacter + QStringLiteral("x");
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/ax");
+            entries << entry;
         }
-        std::atomic<bool> cancel(after < 0);
-        std::atomic<bool> done(false);
-        QString unnamed;
-        bool cancelled = false;
-        std::optional<QStringList> alike;
-        using Clock = std::chrono::steady_clock;
-        Clock::time_point returned;
-        std::thread worker([&]() {
-            alike = sevenZipLookAlikes(selected, entries, &unnamed, &cancel, &cancelled);
-            returned = Clock::now();
-            done = true;
-        });
-        if (after > 0)
-            std::this_thread::sleep_for(std::chrono::milliseconds(after));
-        const bool finishedFirst = done;
-        const Clock::time_point cancelledAt = Clock::now();
-        cancel = true;
-        worker.join();
-        const qint64 elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(returned - cancelledAt).count();
-        QVERIFY2(!finishedFirst, "done before cancelled: the shape is no longer slow");
-        QVERIFY(cancelled);
-        QVERIFY(!alike);
-        QVERIFY(unnamed.isEmpty());
-        if (after >= 0)
-            QVERIFY2(elapsed < kCancelled, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
-        qInfo("returned %lld ms after cancel", elapsed);
+        // Cancelled after ms (before it starts when negative).
+        struct Run
+        {
+            bool finishedFirst = false;
+            bool cancelled = false;
+            bool alike = false;
+            QString unnamed;
+            qint64 elapsed = 0;
+        };
+        auto cancelAfter = [&entries, &selected](int ms) {
+            std::atomic<bool> cancel(ms < 0);
+            std::atomic<bool> done(false);
+            Run run;
+            std::optional<QStringList> alike;
+            using Clock = std::chrono::steady_clock;
+            Clock::time_point returned;
+            std::thread worker([&]() {
+                alike = sevenZipLookAlikes(selected, entries, &run.unnamed, &cancel, &run.cancelled);
+                returned = Clock::now();
+                done = true;
+            });
+            if (ms > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            run.finishedFirst = done;
+            const Clock::time_point cancelledAt = Clock::now();
+            cancel = true;
+            worker.join();
+            run.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(returned - cancelledAt).count();
+            run.alike = alike.has_value();
+            return run;
+        };
+        QList<int> moments{after};
+        if (after == kAllAlong) {
+            QElapsedTimer timer;
+            timer.start();
+            QString unnamed;
+            const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+            const qint64 whole = timer.elapsed();
+            QVERIFY(alike);
+            qInfo("%lld ms uncancelled", whole);
+            moments.clear();
+            for (int tenth = 1; tenth <= 8; ++tenth)
+                moments << int(whole * tenth / 10);
+        }
+        int measured = 0;
+        for (const int ms : std::as_const(moments)) {
+            const Run run = cancelAfter(ms);
+            // All along, one done a little sooner than timed is no cancel.
+            if (after == kAllAlong && run.finishedFirst)
+                continue;
+            QVERIFY2(!run.finishedFirst, "done before cancelled: the shape is no longer slow");
+            ++measured;
+            QVERIFY(run.cancelled);
+            QVERIFY(!run.alike);
+            QVERIFY(run.unnamed.isEmpty());
+            if (ms >= 0)
+                QVERIFY2(run.elapsed < kCancelled,
+                         qPrintable(QStringLiteral("%1 ms after %2 ms").arg(run.elapsed).arg(ms)));
+            qInfo("returned %lld ms after cancel at %d ms", run.elapsed, ms);
+        }
+        QVERIFY(measured > 0);
     }
 
     // Review finding: a fixed bound on the work refused archives as they

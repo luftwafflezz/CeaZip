@@ -194,7 +194,8 @@ private:
     // core::sevenZipLookAlikes() of items among the archive's entries: in
     // another thread when names that are not UTF-8 are among them (some
     // take seconds), the window going on; past a moment a dialog shows,
-    // whose Cancel stops it: nullopt then, with cancelled set.
+    // whose Cancel stops it, as closing the window does: nullopt then, with
+    // cancelled set, once it has stopped.
     std::optional<QStringList> lookAlikes(const QStringList &items, QString *unnamed, bool *cancelled);
 
     // The one way the location changes.
@@ -435,6 +436,9 @@ private:
     QAction *m_filtersAction = nullptr;
     QLabel *m_filtersMarker = nullptr;
     QAction *m_passwordManagerAction = nullptr;
+    // While lookAlikes() waits for its match: stops it, which then ends
+    // cancelled and closes the window (closing it meanwhile does so).
+    std::function<void()> m_stopMatching;
 };
 
 } // namespace ceazip::app

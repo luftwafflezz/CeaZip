@@ -114,7 +114,8 @@ browses folders and archives in one list:
   other names that pattern matches; when one cannot be left out, it
   refuses, saying why. Telling those names apart is quick for archives as
   they come, but some made so take long: then a dialog shows, whose
-  *Cancel* extracts nothing. Opening a file inside an archive extracts
+  *Cancel*, like closing the window meanwhile, extracts nothing.
+  Opening a file inside an archive extracts
   it to a temporary folder in `~/.cache/CeaZip`, without its executable
   bit, and opens it with its application, or browses it if it is an
   archive itself. That folder is removed when CeaZip closes, which first
