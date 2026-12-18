@@ -24,6 +24,8 @@
 #include <QSet>
 
 #include <algorithm>
+#include <bit>
+#include <cstring>
 
 namespace ceazip::core {
 
@@ -169,15 +171,51 @@ QStringList sevenZipMatchingUndecodable(const QStringList &arguments)
 
 namespace {
 
+// Whether to stop: cancel, looked at again once some units of work were
+// spent since it last was (one a cheap step: a character or two compared,
+// an entry gone through), and for good once set.
+class Stop
+{
+public:
+    explicit Stop(const std::atomic<bool> *cancel)
+        : m_cancel(cancel)
+    {
+    }
+
+    // units more spent; true once cancel was seen set.
+    bool spend(qint64 units)
+    {
+        if (!m_cancel || m_stopped)
+            return m_stopped;
+        m_left -= units;
+        if (m_left > 0)
+            return false;
+        m_left = kEvery;
+        m_stopped = m_cancel->load(std::memory_order_relaxed);
+        return m_stopped;
+    }
+
+    bool stopped() const { return m_stopped; }
+
+private:
+    // Some microseconds here.
+    static constexpr qint64 kEvery = 4096;
+    const std::atomic<bool> *m_cancel;
+    qint64 m_left = 0;
+    bool m_stopped = false;
+};
+
 // One name against a 7-Zip wildcard: '?' is any one character, '*' any
-// run of them.
-bool matchesWildcard(QStringView pattern, QStringView name)
+// run of them. Each step spent in stop: false once it is set.
+bool matchesWildcard(QStringView pattern, QStringView name, Stop &stop)
 {
     qsizetype p = 0;
     qsizetype n = 0;
     qsizetype star = -1;
     qsizetype resume = 0;
     while (n < name.size()) {
+        if (stop.spend(1))
+            return false;
         if (p < pattern.size() && pattern[p] == QLatin1Char('*')) {
             star = p++;
             resume = n;
@@ -209,32 +247,192 @@ qsizetype startLength(const QString &path, qsizetype depth)
     return end < 0 ? path.size() : end;
 }
 
+// How many of the size characters from a and b on are alike: the first
+// few one by one (most differ soon), then some at once.
+qsizetype alikeAfter(const QChar *a, const QChar *b, qsizetype size)
+{
+    constexpr qsizetype kFirst = 8;
+    constexpr qsizetype kAtOnce = 16;
+    const qsizetype first = std::min(size, kFirst);
+    qsizetype alike = std::mismatch(a, a + first, b).first - a;
+    if (alike < first)
+        return alike;
+    while (alike + kAtOnce <= size && std::memcmp(a + alike, b + alike, kAtOnce * sizeof(QChar)) == 0)
+        alike += kAtOnce;
+    return alike + (std::mismatch(a + alike, a + size, b + alike).first - (a + alike));
+}
+
+// The same backwards: how many of the size characters before a and b are
+// alike, from there back.
+qsizetype alikeBefore(const QChar *a, const QChar *b, qsizetype size)
+{
+    constexpr qsizetype kFirst = 8;
+    constexpr qsizetype kAtOnce = 16;
+    using Back = std::reverse_iterator<const QChar *>;
+    const qsizetype first = std::min(size, kFirst);
+    qsizetype alike = std::mismatch(Back(a), Back(a - first), Back(b)).first - Back(a);
+    if (alike < first)
+        return alike;
+    while (alike + kAtOnce <= size
+           && std::memcmp(a - alike - kAtOnce, b - alike - kAtOnce, kAtOnce * sizeof(QChar)) == 0)
+        alike += kAtOnce;
+    return alike + (std::mismatch(Back(a - alike), Back(a - size), Back(b - alike)).first - Back(a - alike));
+}
+
+// The length characters from a and b on, compared as
+// QStringView::compare() does; spent in stop.
+int forwards(const QChar *a, const QChar *b, qsizetype length, Stop &stop)
+{
+    const qsizetype alike = alikeAfter(a, b, length);
+    stop.spend(1 + alike / 16);
+    if (alike < length)
+        return a[alike] < b[alike] ? -1 : 1;
+    return 0;
+}
+
+// The length characters before a and b, compared from there backwards;
+// spent in stop.
+int backwards(const QChar *a, const QChar *b, qsizetype length, Stop &stop)
+{
+    const qsizetype alike = alikeBefore(a, b, length);
+    stop.spend(1 + alike / 16);
+    if (alike < length)
+        return a[-alike - 1] < b[-alike - 1] ? -1 : 1;
+    return 0;
+}
+
+// order sorted by less, which spends in stop; false, half done, once that
+// is set. In blocks, then merged a step at a time: each short enough to
+// stop after.
+template<typename Less>
+bool sortStoppable(QList<int> &order, Less less, const Stop &stop)
+{
+    constexpr qsizetype kBlock = 32;
+    const qsizetype size = order.size();
+    for (qsizetype at = 0; at < size; at += kBlock) {
+        std::sort(order.begin() + at, order.begin() + std::min(at + kBlock, size), less);
+        if (stop.stopped())
+            return false;
+    }
+    QList<int> merged(size);
+    for (qsizetype width = kBlock; width < size; width *= 2) {
+        const int *from = order.constData();
+        int *into = merged.data();
+        for (qsizetype at = 0; at < size; at += 2 * width) {
+            const qsizetype middle = std::min(at + width, size);
+            const qsizetype end = std::min(at + 2 * width, size);
+            // As std::merge: the left one first of two alike.
+            qsizetype l = at;
+            qsizetype r = middle;
+            qsizetype out = at;
+            while (l < middle && r < end) {
+                into[out++] = less(from[r], from[l]) ? from[r++] : from[l++];
+                if (stop.stopped())
+                    return false;
+            }
+            std::copy(from + l, from + middle, into + out);
+            std::copy(from + r, from + end, into + out + (middle - l));
+        }
+        order.swap(merged);
+    }
+    return true;
+}
+
+// Room in set for one more without it growing: grown itself, it is one
+// long step (millions moved at once). Copied instead into one twice as
+// large, spending in stop: false, the set as it was, once that is set.
+bool roomForOne(QSet<QStringView> &set, Stop &stop)
+{
+    if (set.size() < set.capacity())
+        return true;
+    QSet<QStringView> larger;
+    larger.reserve(std::max<qsizetype>(2 * set.capacity(), 64));
+    for (const QStringView each : std::as_const(set)) {
+        larger.insert(each);
+        if (stop.spend(1 + each.size() / 16))
+            return false;
+    }
+    set.swap(larger);
+    return true;
+}
+
 } // namespace
 
 std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const QList<ArchiveEntry> &entries,
-                                              QString *unnamed)
+                                              QString *unnamed, const std::atomic<bool> *cancel, bool *cancelled)
 {
+    if (cancelled)
+        *cancelled = false;
+    // Spent in all that grows with the entries and the items selected.
+    Stop stop(cancel);
+    auto stopped = [cancelled]() -> std::optional<QStringList> {
+        if (cancelled)
+            *cancelled = true;
+        return std::nullopt;
+    };
+    // About a step for each of these characters.
+    auto units = [](const QString &text) { return 1 + text.size() / 16; };
     QStringList excluded;
-    QSet<QString> excludedSet;
-    // Each selected item, and with the folders above it: views into selected.
+    // Those excluded: views into the entries' paths.
+    QSet<QStringView> excludedSet;
+    // Each selected item, and the folders above them: views into selected.
+    // These sets, and lookedFor below, grow by roomForOne(): nothing long
+    // done at once, nothing heavy to free when stopped.
     QSet<QStringView> chosen;
-    QSet<QStringView> chosenAndAbove;
+    QSet<QStringView> above;
     // Depth -> length -> the entries with a start that long, of so many names.
     QHash<qsizetype, QHash<qsizetype, QList<int>>> byDepth;
+    // Each entry's path, found once (the entries are large).
+    QList<const QChar *> text;
     // (Depth, length) -> offset -> those entries, sorted by their start
     // from that offset on.
     QHash<std::pair<qsizetype, qsizetype>, QHash<qsizetype, QList<int>>> sortedFrom;
-    QList<QStringList> listed; // Each entry's names, for patterns with '*'.
+    // (Depth, length) -> offset -> those entries, sorted by their start
+    // before that offset, read from there backwards.
+    QHash<std::pair<qsizetype, qsizetype>, QHash<qsizetype, QList<int>>> sortedBefore;
+    // (Depth, length) -> how many patterns without '*' are yet to be looked
+    // for among those entries.
+    QHash<std::pair<qsizetype, qsizetype>, int> waiting;
+    // The patterns looked for: the same twice matches nothing new.
+    QSet<QStringView> lookedFor;
     for (const QString &item : selected) {
-        if (!item.contains(QChar::ReplacementCharacter))
+        if (stop.spend(units(item)))
+            return stopped();
+        if (item.contains(QChar::ReplacementCharacter) && !item.contains(QLatin1Char('*'))
+            && !lookedFor.contains(item)) {
+            if (!roomForOne(lookedFor, stop))
+                return stopped();
+            lookedFor.insert(item);
+            ++waiting[{item.count(QLatin1Char('/')) + 1, item.size()}];
+        }
+    }
+    lookedFor.clear();
+    for (const QString &item : selected) {
+        if (stop.spend(units(item)))
+            return stopped();
+        if (!item.contains(QChar::ReplacementCharacter) || lookedFor.contains(item))
             continue;
+        if (!roomForOne(lookedFor, stop))
+            return stopped();
+        lookedFor.insert(item);
         if (chosen.isEmpty()) {
             for (const QString &each : selected) {
                 const QStringView whole(each);
+                if (!roomForOne(chosen, stop))
+                    return stopped();
                 chosen.insert(whole);
-                chosenAndAbove.insert(whole);
-                for (qsizetype at = each.indexOf(QLatin1Char('/')); at >= 0; at = each.indexOf(QLatin1Char('/'), at + 1))
-                    chosenAndAbove.insert(whole.left(at));
+                // From the nearest up, to one there already (and so those
+                // above it).
+                for (qsizetype at = each.lastIndexOf(QLatin1Char('/')); at >= 0;
+                     at = at > 0 ? each.lastIndexOf(QLatin1Char('/'), at - 1) : -1) {
+                    if (above.contains(whole.left(at)))
+                        break;
+                    if (!roomForOne(above, stop))
+                        return stopped();
+                    above.insert(whole.left(at));
+                }
+                if (stop.spend(units(each)))
+                    return stopped();
             }
         }
         QString pattern = item;
@@ -243,45 +441,69 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
         // As 7-Zip matches it: the start of the path, as many names.
         QList<int> matching;
         if (pattern.contains(QLatin1Char('*'))) {
-            if (listed.isEmpty()) {
-                listed.reserve(entries.size());
-                for (const ArchiveEntry &entry : entries)
-                    listed << entry.path.split(QLatin1Char('/'));
-            }
+            // Each entry's names found in its path as they are matched:
+            // nothing made for them (millions of names), nothing to free.
             const QStringList parts = pattern.split(QLatin1Char('/'));
-            for (int i = 0; i < listed.size(); ++i) {
-                const QStringList &names = listed.at(i);
-                bool matches = names.size() >= parts.size();
-                for (qsizetype p = 0; matches && p < parts.size(); ++p)
-                    matches = matchesWildcard(parts.at(p), names.at(p));
+            for (int i = 0; i < entries.size(); ++i) {
+                const QString &path = entries.at(i).path;
+                bool matches = true;
+                qsizetype from = 0;
+                for (qsizetype p = 0; matches && p < parts.size(); ++p) {
+                    // Fewer names than the pattern has.
+                    if (from > path.size()) {
+                        matches = false;
+                        break;
+                    }
+                    qsizetype to = path.indexOf(QLatin1Char('/'), from);
+                    if (to < 0)
+                        to = path.size();
+                    matches = !stop.spend(1 + (to - from) / 16)
+                              && matchesWildcard(parts.at(p), QStringView(path).sliced(from, to - from), stop);
+                    from = to + 1;
+                }
+                if (stop.spend(1))
+                    return stopped();
                 if (matches)
                     matching << i;
             }
         } else {
             // '?' is one character: only starts as long, of as many names,
             // and alike where the pattern has its own characters. Those
-            // found among the entries sharing the run of its own characters
-            // fewest share, by a range in the entries sorted from where that
-            // run starts: however its '?' fall, no pattern scans them all
-            // unless all look alike there.
+            // found among the entries sharing a run of its own characters,
+            // by a range in the entries sorted: its last run, in them
+            // sorted backwards from where it ends; its first, in them
+            // sorted from where it starts; then, while over 16 share
+            // those, each run between, in them sorted from where it
+            // starts. The narrowest range is checked one by one. Not
+            // sorted for fewer patterns than a sort takes passes: each
+            // checks them all then.
             if (!byDepth.contains(depth)) {
                 QHash<qsizetype, QList<int>> &lengths = byDepth[depth];
+                if (text.isEmpty()) {
+                    text.reserve(entries.size());
+                    for (const ArchiveEntry &entry : entries) {
+                        text << entry.path.constData();
+                        if (stop.spend(1))
+                            return stopped();
+                    }
+                }
                 for (int i = 0; i < entries.size(); ++i) {
                     const qsizetype length = startLength(entries.at(i).path, depth);
                     if (length >= 0)
                         lengths[length].append(i);
+                    if (stop.spend(1 + (length < 0 ? entries.at(i).path.size() : length) / 16))
+                        return stopped();
                 }
             }
             const qsizetype size = pattern.size();
             const QList<int> group = byDepth.value(depth).value(size);
-            QHash<qsizetype, QList<int>> &sorted = sortedFrom[{depth, size}];
-            // The narrowest range: of the entries sorted from bestFrom on,
-            // or of group itself (-1). A few are checked one by one sooner
-            // than sorted from another offset.
-            qsizetype bestFrom = -1;
-            qsizetype first = 0;
-            qsizetype last = group.size();
-            for (qsizetype from = 0; from < size && last - first > 16;) {
+            // This one too.
+            const int left = waiting[{depth, size}]--;
+            QHash<qsizetype, QList<int>> &sortedAfter = sortedFrom[{depth, size}];
+            QHash<qsizetype, QList<int>> &sortedBack = sortedBefore[{depth, size}];
+            // The runs of the pattern's own characters, [from, to).
+            QList<std::pair<qsizetype, qsizetype>> runs;
+            for (qsizetype from = 0; from < size;) {
                 if (pattern.at(from) == QLatin1Char('?')) {
                     ++from;
                     continue;
@@ -289,59 +511,137 @@ std::optional<QStringList> sevenZipLookAlikes(const QStringList &selected, const
                 qsizetype to = pattern.indexOf(QLatin1Char('?'), from);
                 if (to < 0)
                     to = size;
-                const QStringView run = QStringView(pattern).mid(from, to - from);
-                auto tail = [&entries, from, size](int i) {
-                    return QStringView(entries.at(i).path).mid(from, size - from);
-                };
-                auto found = sorted.find(from);
-                if (found == sorted.end()) {
-                    QList<int> order = group;
-                    std::sort(order.begin(), order.end(),
-                              [&tail](int l, int r) { return tail(l).compare(tail(r)) < 0; });
-                    found = sorted.insert(from, order);
-                }
-                const QList<int> &order = *found;
-                const auto lower = std::lower_bound(order.cbegin(), order.cend(), run, [&tail](int i, QStringView value) {
-                    return tail(i).left(value.size()).compare(value) < 0;
-                });
-                const auto upper = std::upper_bound(lower, order.cend(), run, [&tail](QStringView value, int i) {
-                    return value.compare(tail(i).left(value.size())) < 0;
-                });
-                if (upper - lower < last - first) {
-                    bestFrom = from;
-                    first = lower - order.cbegin();
-                    last = upper - order.cbegin();
-                }
+                runs.append({from, to});
                 from = to;
             }
-            const QList<int> &candidates = bestFrom < 0 ? group : sorted[bestFrom];
+            // The narrowest range: of the entries sorted from bestAt on
+            // (backwards when back), or of group itself (bestAt -1). Found
+            // again at the end: sorting more moves those already sorted.
+            qsizetype bestAt = -1;
+            bool back = false;
+            qsizetype first = 0;
+            qsizetype last = group.size();
+            // Narrowed by the run [from, to), forwards or backwards; false
+            // when stopped.
+            auto narrow = [&](qsizetype from, qsizetype to, bool fromEnd) {
+                const qsizetype at = fromEnd ? to : from;
+                QHash<qsizetype, QList<int>> &sorted = fromEnd ? sortedBack : sortedAfter;
+                auto found = sorted.find(at);
+                if (found == sorted.end()) {
+                    if (left <= std::bit_width(quint64(group.size())))
+                        return true;
+                    QList<int> order = group;
+                    const bool done =
+                        fromEnd ? sortStoppable(
+                                         order,
+                                         [&text, at, &stop](int l, int r) {
+                                             return backwards(text.at(l) + at, text.at(r) + at, at, stop) < 0;
+                                         },
+                                         stop)
+                                   : sortStoppable(
+                                         order,
+                                         [&text, at, size, &stop](int l, int r) {
+                                             return forwards(text.at(l) + at, text.at(r) + at, size - at, stop) < 0;
+                                         },
+                                         stop);
+                    if (!done)
+                        return false;
+                    found = sorted.insert(at, order);
+                }
+                const QList<int> &order = *found;
+                const QChar *run = pattern.constData() + (fromEnd ? to : from);
+                const qsizetype length = to - from;
+                qsizetype lower = 0;
+                qsizetype upper = 0;
+                if (fromEnd) {
+                    lower = std::lower_bound(order.cbegin(), order.cend(), run,
+                                             [&text, at, length, &stop](int i, const QChar *value) {
+                                                 return backwards(text.at(i) + at, value, length, stop) < 0;
+                                             })
+                            - order.cbegin();
+                    upper = std::upper_bound(order.cbegin() + lower, order.cend(), run,
+                                             [&text, at, length, &stop](const QChar *value, int i) {
+                                                 return backwards(text.at(i) + at, value, length, stop) > 0;
+                                             })
+                            - order.cbegin();
+                } else {
+                    lower = std::lower_bound(order.cbegin(), order.cend(), run,
+                                             [&text, at, length, &stop](int i, const QChar *value) {
+                                                 return forwards(text.at(i) + at, value, length, stop) < 0;
+                                             })
+                            - order.cbegin();
+                    upper = std::upper_bound(order.cbegin() + lower, order.cend(), run,
+                                             [&text, at, length, &stop](const QChar *value, int i) {
+                                                 return forwards(text.at(i) + at, value, length, stop) > 0;
+                                             })
+                            - order.cbegin();
+                }
+                if (upper - lower < last - first) {
+                    bestAt = at;
+                    back = fromEnd;
+                    first = lower;
+                    last = upper;
+                }
+                return !stop.stopped();
+            };
+            if (!runs.isEmpty() && last - first > 16 && !narrow(runs.last().first, runs.last().second, true))
+                return stopped();
+            if (runs.size() > 1 && last - first > 16 && !narrow(runs.first().first, runs.first().second, false))
+                return stopped();
+            for (qsizetype r = 1; r + 1 < runs.size() && last - first > 16; ++r) {
+                if (!narrow(runs.at(r).first, runs.at(r).second, false))
+                    return stopped();
+            }
+            const QList<int> &candidates = bestAt == -1 ? group
+                                         : back       ? sortedBack[bestAt]
+                                                      : sortedAfter[bestAt];
             for (qsizetype at = first; at < last; ++at) {
-                const QString &path = entries.at(candidates.at(at)).path;
+                const QChar *path = text.at(candidates.at(at));
                 bool alike = true;
-                for (qsizetype c = 0; alike && c < size; ++c)
-                    alike = pattern.at(c) == QLatin1Char('?') || pattern.at(c) == path.at(c);
+                qsizetype compared = 0;
+                for (qsizetype r = 0; alike && r < runs.size(); ++r) {
+                    const auto [from, to] = runs.at(r);
+                    const qsizetype same = alikeAfter(path + from, pattern.constData() + from, to - from);
+                    compared += same;
+                    alike = same == to - from;
+                }
                 if (alike)
                     matching << candidates.at(at);
+                if (stop.spend(1 + compared / 16))
+                    return stopped();
             }
-            std::sort(matching.begin(), matching.end());
+            if (!sortStoppable(
+                    matching,
+                    [&stop](int l, int r) {
+                        stop.spend(1);
+                        return l < r;
+                    },
+                    stop))
+                return stopped();
         }
         for (const int i : std::as_const(matching)) {
-            const QString alike = entries.at(i).path.left(startLength(entries.at(i).path, depth));
+            const QString &path = entries.at(i).path;
+            const QStringView alike = QStringView(path).left(startLength(path, depth));
+            if (stop.spend(1 + alike.size() / 16))
+                return stopped();
             if (alike == item || excludedSet.contains(alike))
                 continue;
             // Selected too: it, or a folder above it.
             bool selectedToo = chosen.contains(alike);
             for (qsizetype at = alike.indexOf(QLatin1Char('/')); !selectedToo && at >= 0;
                  at = alike.indexOf(QLatin1Char('/'), at + 1))
-                selectedToo = chosen.contains(QStringView(alike).left(at));
+                selectedToo = chosen.contains(alike.left(at));
             if (selectedToo)
                 continue;
-            if (hasWildcards(alike) || alike.contains(QChar::ReplacementCharacter) || chosenAndAbove.contains(alike)) {
+            if (alike.contains(QLatin1Char('*')) || alike.contains(QLatin1Char('?'))
+                || alike.contains(QChar::ReplacementCharacter) || above.contains(alike)) {
                 if (unnamed)
-                    *unnamed = alike;
+                    *unnamed = alike.toString();
                 return std::nullopt;
             }
-            excluded << alike;
+            if (!roomForOne(excludedSet, stop))
+                return stopped();
+            excluded << path.left(alike.size());
             excludedSet.insert(alike);
         }
     }

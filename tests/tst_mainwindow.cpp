@@ -20,6 +20,7 @@
 #include <QAbstractItemModel>
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QItemSelectionModel>
@@ -35,6 +36,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QDateTime>
@@ -46,9 +48,17 @@
 
 #include <sys/stat.h>
 #include <QTimer>
+#include <QUrl>
 #include <QTreeView>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QProgressDialog>
+#include <QStatusBar>
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <thread>
 
 #include "WindowTestSupport.h"
 
@@ -100,6 +110,18 @@ void closeTaskDialog()
     if (app::TaskDialog *dialog = visibleTaskDialog())
         dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
 }
+
+// Stands in for the desktop: records what QDesktopServices would open.
+class UrlRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QUrl> urls;
+
+public slots:
+    void open(const QUrl &url) { urls << url; }
+};
 
 } // namespace
 
@@ -163,6 +185,7 @@ private slots:
         // Handlers still waiting for a dialog refer to the finished test's
         // locals; they must not run during the next test.
         m_watchers.reset();
+        app::MainWindow::lookAlikesHookForTests = nullptr;
     }
 
     void startsInHomeFolder()
@@ -968,6 +991,281 @@ private slots:
         QVERIFY(QDir(out).isEmpty());
     }
 
+    // Review finding: matching names that are not UTF-8 ran on the GUI
+    // thread, where a slow match froze the window. It runs in another
+    // thread while the window goes on; past a moment a dialog shows, whose
+    // Cancel stops it, and nothing is extracted. (Made slow by the hook: it
+    // waits for Cancel.)
+    void slowLookAlikesCanBeCancelled()
+    {
+        const QString out = openUndecodable(QStringLiteral("slowlook"));
+        app::MainWindow::lookAlikesHookForTests = [](const std::atomic<bool> &stop) {
+            // At most a minute: a test gone wrong still ends.
+            const QDeadlineTimer deadline(60000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        };
+        int ticks = 0;
+        QTimer ticker;
+        connect(&ticker, &QTimer::timeout, this, [&ticks]() { ++ticks; });
+        ticker.start(10);
+        int ticksWhenShown = -1;
+        QString label;
+        bool windowModal = false;
+        bool messageShown = false;
+        whenShown<QMessageBox>([&messageShown](QMessageBox *box) {
+            messageShown = true;
+            box->accept();
+        });
+        whenShown<QProgressDialog>([&](QProgressDialog *progress) {
+            ticksWhenShown = ticks;
+            label = progress->labelText();
+            windowModal = progress->windowModality() == Qt::WindowModal;
+            // A moment more, the window still going, then Cancel.
+            QTimer::singleShot(100, progress, [progress]() {
+                if (auto *cancel = progress->findChild<QPushButton *>())
+                    cancel->click();
+            });
+        });
+        m_window->extractArchive(out, true);
+        const int ticksAfter = ticks;
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        // Shown after some 400 ms of the window going on, and it went on.
+        QVERIFY2(ticksWhenShown >= 10, qPrintable(QString::number(ticksWhenShown)));
+        QVERIFY2(ticksAfter > ticksWhenShown + 3,
+                 qPrintable(QStringLiteral("%1 %2").arg(ticksWhenShown).arg(ticksAfter)));
+        QVERIFY2(label.contains(QStringLiteral("UTF-8")), qPrintable(label));
+        QVERIFY(windowModal);
+        QTest::qWait(100);
+        QVERIFY(!messageShown);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+    }
+
+    // Review finding: Cancel hid the dialog at once, the match going on a
+    // moment, and the window went on meanwhile: a second extraction could
+    // start inside the first, whose "cancelled" note then took the
+    // second's place. The window waits for the match to end (taking no
+    // clicks or keys), another extraction refused quietly meanwhile, then
+    // notes it; one after starts. (The hook goes on 800 ms after Cancel.)
+    void cancelWaitsForTheMatchToEnd()
+    {
+        const QString out = openUndecodable(QStringLiteral("lingering"));
+        const QString second = m_tmp.filePath(QStringLiteral("lingering/second"));
+        QVERIFY(QDir().mkpath(second));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(10000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            std::this_thread::sleep_for(std::chrono::milliseconds(800));
+            ended = true;
+        };
+        bool secondTried = false;
+        bool endedWhenTried = true;
+        whenShown<QProgressDialog>([&](QProgressDialog *progress) {
+            QTimer::singleShot(100, progress, [&, progress]() {
+                if (auto *cancel = progress->findChild<QPushButton *>())
+                    cancel->click();
+                // Another extraction while the match ends.
+                QTimer::singleShot(100, m_watchers.get(), [&]() {
+                    secondTried = true;
+                    endedWhenTried = ended;
+                    m_window->extractArchive(second, false);
+                });
+            });
+        });
+        // Each note, and whether the match had ended then.
+        QList<std::pair<QString, bool>> notes;
+        connect(m_window->statusBar(), &QStatusBar::messageChanged, m_watchers.get(),
+                [&notes, &ended](const QString &message) {
+                    if (!message.isEmpty())
+                        notes.append({message, bool(ended)});
+                });
+        m_window->extractArchive(out, true);
+        QVERIFY(ended);
+        QVERIFY(secondTried);
+        QVERIFY(!endedWhenTried);
+        QTest::qWait(200);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY(QDir(second).isEmpty());
+        QVERIFY2(notes.size() == 1 && notes.first().first.contains(QStringLiteral("cancelled"))
+                     && notes.first().second,
+                 qPrintable(notes.isEmpty() ? QStringLiteral("none") : notes.last().first));
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+        // Once ended, another starts.
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        m_window->extractArchive(second, false);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QVERIFY(!QDir(second).isEmpty());
+    }
+
+    // Review finding: the window closed (by the window manager) while the
+    // match went on, and once it ended the extraction started, CeaZip
+    // quitting. Closing it stops the match, nothing is extracted, and it
+    // closes once the match has stopped. (The hook takes 3 s unless
+    // stopped.)
+    void closingWhileMatchingExtractsNothing()
+    {
+        const QString out = openUndecodable(QStringLiteral("closing"));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(3000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            ended = true;
+        };
+        bool progressShown = false;
+        whenShown<QProgressDialog>([&progressShown](QProgressDialog *) { progressShown = true; });
+        bool closing = false;
+        QTimer::singleShot(100, m_watchers.get(), [this, &closing]() {
+            closing = true;
+            m_window->close();
+        });
+        QElapsedTimer timer;
+        timer.start();
+        m_window->extractArchive(out, true);
+        QVERIFY(closing);
+        QVERIFY(ended);
+        // Stopped, not ended by itself.
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+        QTRY_VERIFY(!m_window->isVisible());
+        QTest::qWait(300);
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(!progressShown);
+        QVERIFY(QDir(out).isEmpty());
+    }
+
+    // The close prompt for files opened from archives and changed since
+    // comes as ever, once the match has stopped; its Cancel keeps the
+    // window, nothing extracted.
+    void closingWhileMatchingAsksAboutChangedFiles()
+    {
+        UrlRecorder desktop;
+        QDesktopServices::setUrlHandler(QStringLiteral("file"), &desktop, "open");
+        const auto unset = qScopeGuard([]() { QDesktopServices::unsetUrlHandler(QStringLiteral("file")); });
+        const QString out = openUndecodable(QStringLiteral("closingasks"));
+        // cafe.txt opened, then changed.
+        QModelIndex plain;
+        for (int row = 0; row < m_view->model()->rowCount(); ++row) {
+            const QModelIndex index = m_view->model()->index(row, 0);
+            if (index.data(app::ArchiveModel::PathRole).toString() == QStringLiteral("cafe.txt"))
+                plain = index;
+        }
+        QVERIFY(plain.isValid());
+        emit m_view->activated(plain);
+        QTRY_COMPARE(desktop.urls.size(), 1);
+        QTRY_VERIFY(!visibleTaskDialog());
+        const QString opened = desktop.urls.first().toLocalFile();
+        writeFile(opened, "edited\n");
+        {
+            QFile file(opened);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addSecs(10), QFileDevice::FileModificationTime));
+        }
+        QVERIFY(selectRows({QStringLiteral("caf\uFFFD.txt")}));
+        std::atomic<bool> ended(false);
+        app::MainWindow::lookAlikesHookForTests = [&ended](const std::atomic<bool> &stop) {
+            const QDeadlineTimer deadline(3000);
+            while (!stop && !deadline.hasExpired())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            ended = true;
+        };
+        int asked = 0;
+        bool endedWhenAsked = false;
+        whenShown<QMessageBox>([&](QMessageBox *box) {
+            ++asked;
+            endedWhenAsked = ended;
+            box->button(QMessageBox::Cancel)->click();
+        });
+        QTimer::singleShot(100, m_watchers.get(), [this]() { m_window->close(); });
+        m_window->extractArchive(out, true);
+        QTRY_COMPARE(asked, 1);
+        QVERIFY(endedWhenAsked);
+        QTest::qWait(200);
+        QCOMPARE(asked, 1);
+        QVERIFY(m_window->isVisible());
+        QVERIFY(!visibleTaskDialog());
+        QVERIFY(QDir(out).isEmpty());
+        QVERIFY2(m_window->statusBar()->currentMessage().contains(QStringLiteral("cancelled")),
+                 qPrintable(m_window->statusBar()->currentMessage()));
+    }
+
+    // A quick match shows nothing, and extracts as before.
+    void quickLookAlikesShowNothing()
+    {
+        const QString out = openUndecodable(QStringLiteral("quicklook"));
+        app::MainWindow::lookAlikesHookForTests = [](const std::atomic<bool> &) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        };
+        bool progressShown = false;
+        whenShown<QProgressDialog>([&progressShown](QProgressDialog *) { progressShown = true; });
+        m_window->extractArchive(out, true);
+        app::MainWindow::lookAlikesHookForTests = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        QVERIFY(!progressShown);
+        QCOMPARE(readRaw(QFile::encodeName(out + QStringLiteral("/look/")) + "caf\xe9.txt"), QByteArray("latin\n"));
+        QVERIFY(!QFileInfo::exists(out + QStringLiteral("/look/cafe.txt")));
+    }
+
+    // Review finding: a fixed bound on the work refused selections of many
+    // names that are not UTF-8, much alike, which take a fraction of a
+    // second: here every name of 9 letters of "a", "b" and Latin-1 "\xe9",
+    // all selected (each '?' matching thousands), in a folder of photos
+    // with names in Latin-1 too. All are extracted.
+    void manyUndecodableLookAlikesAreExtracted()
+    {
+        const QString dir = m_tmp.filePath(QStringLiteral("toomany"));
+        QVERIFY(QDir().mkpath(dir + QStringLiteral("/src")));
+        const QByteArray src = QFile::encodeName(dir + QStringLiteral("/src/"));
+        const QByteArray letters("ab\xe9");
+        int total = 1;
+        for (int c = 0; c < 9; ++c)
+            total *= 3;
+        for (int i = 0; i < total; ++i) {
+            QByteArray name;
+            for (int c = 0, v = i; c < 9; ++c, v /= 3)
+                name += letters.at(v % 3);
+            writeRaw(src + name, "x");
+        }
+        QVERIFY(QDir().mkpath(QString::fromLatin1(src) + QStringLiteral("photos")));
+        for (int i = 0; i < 3000; ++i)
+            writeRaw(src + "photos/DSC_" + QByteArray::number(10000 + i) + " \xdc" "bersicht.jpg", "p");
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../many.tar *"));
+        const QString archive = dir + QStringLiteral("/many.tar");
+        m_window->openArchive(archive);
+        QTRY_COMPARE_WITH_TIMEOUT(m_window->archivePath(), archive, 60000);
+        // And the folder photos.
+        QTRY_COMPARE_WITH_TIMEOUT(m_view->model()->rowCount(), total + 3000 + 1, 60000);
+        m_view->selectAll();
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        QString warned;
+        whenShown<QMessageBox>([&warned](QMessageBox *box) {
+            warned = box->text();
+            box->accept();
+        });
+        m_window->extractArchive(out, true);
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished() || !warned.isEmpty(), 120000);
+        QVERIFY2(warned.isEmpty(), qPrintable(warned));
+        const QString text = taskDialogText();
+        closeTaskDialog();
+        QVERIFY2(text.contains(QStringLiteral("Task successfully completed")), qPrintable(text));
+        // Qt lists no name that is not UTF-8: find counts them.
+        QProcess find;
+        find.start(QStringLiteral("find"), {out, QStringLiteral("-type"), QStringLiteral("f")});
+        QVERIFY(find.waitForFinished(30000));
+        QCOMPARE(find.readAllStandardOutput().count('\n'), total + 3000);
+    }
+
     // Review finding: with "./d/f1" and "d/f2" in one tar, Extract selected
     // of d asked 7-Zip for "./d" alone: f2 was left out, and it said done.
     void extractsFolderOfMixedSpellings()
@@ -1502,6 +1800,22 @@ private:
     }
 
     // A file by its name in bytes (Qt reads names as UTF-8 only).
+    // A tar of caf\xe9.txt (Latin-1) and cafe.txt in a folder named name,
+    // open, with the first selected; the folder to extract into.
+    QString openUndecodable(const QString &name)
+    {
+        const QString dir = m_tmp.filePath(name);
+        writeFile(dir + QStringLiteral("/src/cafe.txt"), "plain\n");
+        writeRaw(QFile::encodeName(dir + QStringLiteral("/src/")) + "caf\xe9.txt", "latin\n");
+        tarIn(dir + QStringLiteral("/src"), QStringLiteral("tar cf ../look.tar caf*.txt"));
+        m_window->openArchive(dir + QStringLiteral("/look.tar"));
+        [&]() { QTRY_COMPARE(m_window->archivePath(), dir + QStringLiteral("/look.tar")); }();
+        [&]() { QTRY_VERIFY(selectRows({QStringLiteral("caf\uFFFD.txt")})); }();
+        const QString out = dir + QStringLiteral("/out");
+        QDir().mkpath(out);
+        return out;
+    }
+
     static void writeRaw(const QByteArray &path, const QByteArray &data)
     {
         const int fd = ::open(path.constData(), O_WRONLY | O_CREAT | O_TRUNC, 0644);

@@ -109,7 +109,13 @@ browses folders and archives in one list:
   compressed tarball (`.tar.gz`, `.tar.zst`...) extracts to its files,
   not to the tar inside, and a folder alone in the new folder takes its
   place, so `proj-1.0.tar.gz` gives `proj-1.0/README`, not
-  `proj-1.0/proj-1.0/README`. Opening a file inside an archive extracts
+  `proj-1.0/proj-1.0/README`. Extract selected finds names that are not
+  UTF-8 by pattern (7-Zip takes them no other way) and leaves out the
+  other names that pattern matches; when one cannot be left out, it
+  refuses, saying why. Telling those names apart is quick for archives as
+  they come, but some made so take long: then a dialog shows, whose
+  *Cancel*, like closing the window meanwhile, extracts nothing.
+  Opening a file inside an archive extracts
   it to a temporary folder in `~/.cache/CeaZip`, without its executable
   bit, and opens it with its application, or browses it if it is an
   archive itself. That folder is removed when CeaZip closes, which first
@@ -119,9 +125,12 @@ browses folders and archives in one list:
   itself); one left by a crash is removed the next time CeaZip starts,
   unless such files are in it: then CeaZip asks whether to open the
   folder, delete it, or keep it. It asks the same about a folder left by
-  an older CeaZip, which recorded nothing of what it opened. A kept folder
-  (`~/.cache/CeaZip/opened-*`, marked by a `.kept` file in it) is not
-  asked about again: delete it yourself once done.
+  an older CeaZip, which recorded nothing of what it opened; but not while
+  another CeaZip of yours runs (that older one may still be using it) or
+  a program has a file in it open, works in it, or runs from it (its
+  program or a library), and Delete leaves it if one has since. A kept
+  folder (`~/.cache/CeaZip/opened-*`, marked by a `.kept` file in it) is
+  not asked about again: delete it yourself once done.
 - Files dropped on the window from a file manager: one archive is opened;
   anything else goes to *Add to archive*. Folders and archives dropped on
   the bookmarks become bookmarks.

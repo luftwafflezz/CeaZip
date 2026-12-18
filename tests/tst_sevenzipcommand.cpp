@@ -10,16 +10,20 @@
 #include <QSet>
 #include <QTest>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 using namespace ceazip::core;
 
 namespace {
 
 // Time allowed for the look-alike searches below: a sanitizer build runs
 // them some twenty times slower (the old search took seconds even without).
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 constexpr qint64 kQuick = 15000;
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 constexpr qint64 kQuick = 15000;
 #else
 constexpr qint64 kQuick = 1000;
@@ -27,6 +31,22 @@ constexpr qint64 kQuick = 1000;
 #else
 constexpr qint64 kQuick = 1000;
 #endif
+
+// Time allowed from cancel set to the search returning.
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr qint64 kCancelled = 1000;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr qint64 kCancelled = 1000;
+#else
+constexpr qint64 kCancelled = 50;
+#endif
+#else
+constexpr qint64 kCancelled = 50;
+#endif
+
+// lookAlikesCancel(): cancelled at moments all along.
+constexpr int kAllAlong = -2;
 
 // '?' any one character, '*' any run of them: plainly, for reference.
 bool wildcardMatches(QStringView pattern, QStringView name)
@@ -77,6 +97,56 @@ std::optional<QStringList> referenceLookAlikes(const QStringList &selected, cons
         }
     }
     return excluded;
+}
+
+// Names with a 200-character shared text in them, 20000 not UTF-8, all
+// selected, and every tenth's plain twin (expected: left out). Shapes: 0
+// shared start, then a number, then '?'; 1 the same between two '?'; 2
+// shared start, number, shared end; 3 shared start and end, each with its
+// '?' at varied places.
+void longNames(int shape, QList<ArchiveEntry> *entries, QStringList *selected, QStringList *expected)
+{
+    const int count = 20000;
+    const QString shared = QStringLiteral("abcdefghij").repeated(20);
+    const QChar odd = QChar::ReplacementCharacter;
+    // The shared text with c at place.
+    auto with = [&shared](qsizetype place, QChar c) {
+        QString made = shared;
+        made[place] = c;
+        return made;
+    };
+    for (int i = 0; i < count; ++i) {
+        const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+        const qsizetype place = i % shared.size();
+        const qsizetype endPlace = (i * 7 / shared.size()) % shared.size();
+        for (const QChar c : {odd, QChar(QLatin1Char('X'))}) {
+            const QChar end = c == odd ? odd : QChar(QLatin1Char('Z'));
+            QString path;
+            switch (shape) {
+            case 0:
+                path = with(place, c) + number + end;
+                break;
+            case 1:
+                path = end + with(place, c) + number + end;
+                break;
+            case 2:
+                path = with(place, c) + number + shared;
+                break;
+            default:
+                path = with(place, c) + number + with(endPlace, c);
+                break;
+            }
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/") + path;
+            if (c == odd) {
+                *entries << entry;
+                *selected << entry.path;
+            } else if (i % 10 == 0) {
+                *entries << entry;
+                *expected << entry.path;
+            }
+        }
+    }
 }
 
 } // namespace
@@ -184,13 +254,324 @@ private slots:
         QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
     }
 
+    // Review finding: names sharing a long start (or end), each with its
+    // undecodable character at another place in it, sorted the entries
+    // once per place: seconds on the GUI thread.
+    void lookAlikesShared_data()
+    {
+        QTest::addColumn<bool>("sharedStart");
+        QTest::newRow("start") << true;
+        QTest::newRow("end") << false;
+    }
+
+    void lookAlikesShared()
+    {
+        QFETCH(bool, sharedStart);
+        const int count = 20000;
+        const QString shared = QStringLiteral("abcdefghij").repeated(20);
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        for (int i = 0; i < count; ++i) {
+            const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+            QString odd = shared;
+            odd[i % shared.size()] = QChar::ReplacementCharacter;
+            QString alike = shared;
+            alike[i % shared.size()] = QLatin1Char('X');
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/") + (sharedStart ? odd + number : number + odd);
+            entries << entry;
+            selected << entry.path;
+            if (i % 10 == 0) {
+                entry.path = QStringLiteral("d/") + (sharedStart ? alike + number : number + alike);
+                entries << entry;
+                expected << entry.path;
+            }
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
+    // Review finding: still slow with an undecodable character ending each
+    // name too (no plain end to look up), or at both ends, or with one at
+    // varied places in both a shared start and a shared end.
+    void lookAlikesLong_data()
+    {
+        QTest::addColumn<int>("shape");
+        QTest::addColumn<bool>("quick");
+        // Told apart by the number before the last '?', looked up from its
+        // end in the entries sorted backwards from there: one sort.
+        QTest::newRow("shared start, '?' at the end") << 0 << true;
+        QTest::newRow("'?' at both ends, one varied") << 1 << true;
+        // Told apart by the number before the plain shared end: the same.
+        QTest::newRow("shared start and plain end") << 2 << true;
+        // The number sits between two '?' at varied places, and the starts
+        // and ends around it match thousands each: found only in the
+        // entries sorted from each pattern's own place (some 200 sorts of
+        // 22000 entries). Slow, but found all the same (Cancel stops it).
+        QTest::newRow("shared start and end") << 3 << false;
+    }
+
+    void lookAlikesLong()
+    {
+        QFETCH(int, shape);
+        QFETCH(bool, quick);
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        longNames(shape, &entries, &selected, &expected);
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        qInfo("%lld ms", elapsed);
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        if (quick)
+            QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
+    // Slow shapes stop soon once cancel is set, at whatever stage they are
+    // (gone through the names, sorting, checking, matching), measured from
+    // another thread: nullopt, cancelled, nothing unnamed. 3: the slowest
+    // shape above; 4: 20000 patterns with '*', each matched against each
+    // entry; 5: one pattern with '*' against one long name, billions of
+    // steps; 6: patterns with '*' against 300000 entries of 20 names (once
+    // each name made a string of its own, freed in one long step when
+    // cancelled); 7: 1500000 items selected, one not UTF-8 (once the sets
+    // of those selected grew in long steps). Some all along: cancelled at
+    // tenths of the time it takes uncancelled.
+    void lookAlikesCancel_data()
+    {
+        QTest::addColumn<int>("shape");
+        QTest::addColumn<int>("after");
+        QTest::newRow("before") << 3 << -1;
+        QTest::newRow("at once") << 3 << 0;
+        QTest::newRow("5 ms") << 3 << 5;
+        QTest::newRow("30 ms") << 3 << 30;
+        QTest::newRow("100 ms") << 3 << 100;
+        QTest::newRow("300 ms") << 3 << 300;
+        QTest::newRow("'*', 30 ms") << 4 << 30;
+        QTest::newRow("'*', 300 ms") << 4 << 300;
+        QTest::newRow("one long match, 30 ms") << 5 << 30;
+        QTest::newRow("one long match, 300 ms") << 5 << 300;
+        QTest::newRow("'*', many names, all along") << 6 << kAllAlong;
+        QTest::newRow("many selected, all along") << 7 << kAllAlong;
+    }
+
+    void lookAlikesCancel()
+    {
+        QFETCH(int, shape);
+        QFETCH(int, after);
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        if (shape == 3) {
+            longNames(3, &entries, &selected, &expected);
+        } else if (shape == 4) {
+            const QString shared = QStringLiteral("abcdefghij").repeated(20);
+            for (int i = 0; i < 20000; ++i) {
+                const QString number = QString::number(i).rightJustified(5, QLatin1Char('0'));
+                QString odd = shared;
+                odd[i % shared.size()] = QChar::ReplacementCharacter;
+                ArchiveEntry entry;
+                entry.path = QStringLiteral("d/*") + odd + number + QLatin1Char('*');
+                entries << entry;
+                selected << entry.path;
+                entry.path = QStringLiteral("d/") + shared + number;
+                entries << entry;
+            }
+        } else if (shape == 5) {
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("a").repeated(1000000);
+            entries << entry;
+            selected << QLatin1Char('*') + QStringLiteral("a").repeated(5000) + QChar::ReplacementCharacter
+                            + QLatin1Char('b');
+        } else if (shape == 6) {
+            // One path (shared), names of 6 letters.
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("abcdef/").repeated(19) + QStringLiteral("abcdef");
+            entries.fill(entry, 300000);
+            for (int i = 0; i < 40; ++i)
+                selected << QChar::ReplacementCharacter + QStringLiteral("*%1/*").arg(i);
+        } else {
+            selected.reserve(1500001);
+            for (int i = 0; i < 1500000; ++i)
+                selected << QStringLiteral("d/") + QString::number(i);
+            selected << QStringLiteral("d/") + QChar::ReplacementCharacter + QStringLiteral("x");
+            ArchiveEntry entry;
+            entry.path = QStringLiteral("d/ax");
+            entries << entry;
+        }
+        // Cancelled after ms (before it starts when negative).
+        struct Run
+        {
+            bool finishedFirst = false;
+            bool cancelled = false;
+            bool alike = false;
+            QString unnamed;
+            qint64 elapsed = 0;
+        };
+        auto cancelAfter = [&entries, &selected](int ms) {
+            std::atomic<bool> cancel(ms < 0);
+            std::atomic<bool> done(false);
+            Run run;
+            std::optional<QStringList> alike;
+            using Clock = std::chrono::steady_clock;
+            Clock::time_point returned;
+            std::thread worker([&]() {
+                alike = sevenZipLookAlikes(selected, entries, &run.unnamed, &cancel, &run.cancelled);
+                returned = Clock::now();
+                done = true;
+            });
+            if (ms > 0)
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            run.finishedFirst = done;
+            const Clock::time_point cancelledAt = Clock::now();
+            cancel = true;
+            worker.join();
+            run.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(returned - cancelledAt).count();
+            run.alike = alike.has_value();
+            return run;
+        };
+        QList<int> moments{after};
+        if (after == kAllAlong) {
+            QElapsedTimer timer;
+            timer.start();
+            QString unnamed;
+            const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+            const qint64 whole = timer.elapsed();
+            QVERIFY(alike);
+            qInfo("%lld ms uncancelled", whole);
+            moments.clear();
+            for (int tenth = 1; tenth <= 8; ++tenth)
+                moments << int(whole * tenth / 10);
+        }
+        int measured = 0;
+        for (const int ms : std::as_const(moments)) {
+            const Run run = cancelAfter(ms);
+            // All along, one done a little sooner than timed is no cancel.
+            if (after == kAllAlong && run.finishedFirst)
+                continue;
+            QVERIFY2(!run.finishedFirst, "done before cancelled: the shape is no longer slow");
+            ++measured;
+            QVERIFY(run.cancelled);
+            QVERIFY(!run.alike);
+            QVERIFY(run.unnamed.isEmpty());
+            if (ms >= 0)
+                QVERIFY2(run.elapsed < kCancelled,
+                         qPrintable(QStringLiteral("%1 ms after %2 ms").arg(run.elapsed).arg(ms)));
+            qInfo("returned %lld ms after cancel at %d ms", run.elapsed, ms);
+        }
+        QVERIFY(measured > 0);
+    }
+
+    // Review finding: a fixed bound on the work refused archives as they
+    // come, which the search went through in a fraction of a second.
+    void lookAlikesRealistic_data()
+    {
+        QTest::addColumn<int>("shape");
+        // 25000 photos in 10 folders, names in German with umlauts, all
+        // selected in the flat view.
+        QTest::newRow("camera names, all selected") << 0;
+        // 300000 entries all selected, one of them not UTF-8; its plain
+        // twin, not selected, is left out.
+        QTest::newRow("one not UTF-8 among 300000") << 1;
+        // The same with one in a hundred not UTF-8.
+        QTest::newRow("1% not UTF-8 among 300000") << 2;
+    }
+
+    void lookAlikesRealistic()
+    {
+        QFETCH(int, shape);
+        QRandomGenerator random(11);
+        QList<ArchiveEntry> entries;
+        QStringList selected;
+        QStringList expected;
+        auto add = [&entries](const QString &path) {
+            ArchiveEntry entry;
+            entry.path = path;
+            entries << entry;
+        };
+        // Letters past ASCII as names that are not UTF-8 show them.
+        auto undecodable = [](QString text) {
+            for (QChar &c : text) {
+                if (c.unicode() > 127)
+                    c = QChar::ReplacementCharacter;
+            }
+            return text;
+        };
+        const QStringList words{QStringLiteral("\u00dcbersicht"), QStringLiteral("Caf\u00e9"),
+                                QStringLiteral("Gr\u00f6\u00dfe"), QStringLiteral("M\u00e4dchen"),
+                                QStringLiteral("Stra\u00dfe"), QStringLiteral("H\u00e4user"),
+                                QStringLiteral("B\u00e4ckerei"), QStringLiteral("L\u00f6we"),
+                                QStringLiteral("Z\u00fcrich"), QStringLiteral("Se\u00f1or"),
+                                QStringLiteral("\u00c5ngstr\u00f6m"), QStringLiteral("na\u00efve"),
+                                QStringLiteral("R\u00e9sum\u00e9"), QStringLiteral("Brot"), QStringLiteral("Haus")};
+        auto word = [&random, &words]() { return words.at(random.bounded(int(words.size()))); };
+        if (shape == 0) {
+            QSet<QString> seen;
+            QStringList folders;
+            for (int i = 0; i < 10; ++i) {
+                const QString top = undecodable(QStringLiteral("Projekt %1 %2").arg(word()).arg(2010 + i));
+                const QString folder = top + QLatin1Char('/') + undecodable(word());
+                folders << folder;
+                add(top);
+                add(folder);
+            }
+            while (entries.size() < 25000) {
+                const QString path = folders.at(random.bounded(10)) + QLatin1Char('/')
+                                     + undecodable(QStringLiteral("DSC_%1 %2.jpg")
+                                                       .arg(random.bounded(100000), 5, 10, QLatin1Char('0'))
+                                                       .arg(word()));
+                if (seen.contains(path))
+                    continue;
+                seen.insert(path);
+                add(path);
+            }
+        } else {
+            for (int i = 0; i < 300000; ++i) {
+                const QString number = QString::number(i).rightJustified(6, QLatin1Char('0'));
+                const QString name = shape == 2 && i % 100 == 0 ? undecodable(word()) + QLatin1Char('_') + number
+                                                                 : QStringLiteral("file") + number;
+                add(QStringLiteral("d/%1/%2.txt").arg(i / 1000).arg(name));
+            }
+            if (shape == 1)
+                add(QStringLiteral("d/7/caf\uFFFD.txt"));
+        }
+        for (const ArchiveEntry &entry : std::as_const(entries))
+            selected << entry.path;
+        if (shape == 1) {
+            add(QStringLiteral("d/7/cafe.txt"));
+            expected << QStringLiteral("d/7/cafe.txt");
+        }
+        QString unnamed;
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<QStringList> alike = sevenZipLookAlikes(selected, entries, &unnamed);
+        const qint64 elapsed = timer.elapsed();
+        qInfo("%lld ms", elapsed);
+        QCOMPARE(alike, std::optional<QStringList>(expected));
+        QVERIFY2(elapsed < kQuick, qPrintable(QStringLiteral("%1 ms").arg(elapsed)));
+    }
+
     // The same names, in the same order, as each pattern matched against
     // each entry: random archives of few letters, so many look alike.
     void lookAlikesMatchReference()
     {
         QRandomGenerator random(42);
         const QString letters = QStringLiteral("ab?*\uFFFD");
-        auto name = [&random, &letters]() {
+        // Some rounds' names share a long start, or end, or both, with an
+        // undecodable character at varied places in them; or have one at
+        // their end, or at both ends.
+        const QString shared = QStringLiteral("abaabbab");
+        int sharing = 0;
+        auto name = [&random, &letters, &shared, &sharing]() {
             QString made;
             const int length = 1 + int(random.bounded(3));
             for (int c = 0; c < length; ++c) {
@@ -198,15 +579,41 @@ private slots:
                 const int pick = int(random.bounded(10));
                 made += letters.at(pick < 7 ? pick % 2 : pick - 5);
             }
-            return made;
+            auto common = [&random, &shared]() {
+                QString text = shared;
+                if (random.bounded(2) == 0)
+                    text[random.bounded(int(text.size()))] = QChar::ReplacementCharacter;
+                return text;
+            };
+            // Mostly undecodable, else a plain letter.
+            auto edge = [&random]() {
+                return random.bounded(4) == 0 ? QStringLiteral("a") : QString(QChar::ReplacementCharacter);
+            };
+            switch (sharing) {
+            case 1:
+                return common() + made;
+            case 2:
+                return made + common();
+            case 3:
+                return common() + made + common();
+            case 4:
+                return common() + made + edge();
+            case 5:
+                return edge() + common() + made + edge();
+            default:
+                return made;
+            }
         };
         int named = 0;
         int refused = 0;
         for (int round = 0; round < 20000; ++round) {
+            sharing = round % 6;
             QList<ArchiveEntry> entries;
             QSet<QString> paths;
-            // Some large enough to be narrowed by range, not checked one by one.
-            const int count = 1 + int(random.bounded(round % 10 == 0 ? 300 : 30));
+            // Some large enough to be narrowed by range, not checked one by
+            // one (over 16 of a length), with many selected: sorted then.
+            const bool large = random.bounded(4) == 0;
+            const int count = 1 + int(random.bounded(large ? 300 : 30));
             for (int i = 0; i < count; ++i) {
                 QString path = name();
                 const int depth = int(random.bounded(3));
@@ -221,7 +628,7 @@ private slots:
             }
             QStringList selected;
             for (const ArchiveEntry &entry : std::as_const(entries)) {
-                if (random.bounded(4) == 0)
+                if (random.bounded(4) < (large ? 3 : 1))
                     selected << entry.path;
             }
             // Folders above entries, selected as the tree has them.

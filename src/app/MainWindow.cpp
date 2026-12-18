@@ -36,6 +36,7 @@
 #include "core/FileTypes.h"
 #include "core/LanguageFile.h"
 #include "core/PathUtils.h"
+#include "core/ProcessScan.h"
 #include "core/Settings.h"
 #include "core/StringUtils.h"
 #include "core/backends/SevenZipCommand.h"
@@ -55,6 +56,7 @@
 #include <QDesktopServices>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEventLoop>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -66,6 +68,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QProgressDialog>
+#include <QScopeGuard>
 #include <QImageReader>
 #include <QLineEdit>
 #include <QMenu>
@@ -98,6 +101,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <iterator>
 #include <cerrno>
 #include <cstring>
 #include <sys/stat.h>
@@ -113,6 +117,28 @@ const QString kManifest = QStringLiteral(".manifest");
 // In a folder of files opened from archives left by a crash, once the user
 // chose to keep it: not asked about again.
 const QString kKeptMarker = QStringLiteral(".kept");
+
+// A folder of files opened from archives left by a CeaZip from before
+// locks and manifests (neither in it).
+bool fromOlderVersion(const QString &folder)
+{
+    return !QFileInfo::exists(folder + QStringLiteral("/.lock"))
+        && !QFileInfo::exists(folder + QLatin1Char('/') + kManifest);
+}
+
+// Those of such folders that may be in use, untold: by that older CeaZip,
+// still running (any CeaZip of this user but this one, then), or by a
+// program with a file in one open, working in it or run from it (or a
+// library). All at once: each look reads all of /proc.
+QSet<QString> olderFoldersInUse(const QStringList &folders)
+{
+    if (folders.isEmpty())
+        return {};
+    if (core::otherProcessNamed(QStringLiteral("ceazip")))
+        return QSet<QString>(folders.cbegin(), folders.cend());
+    const QHash<QString, QList<qint64>> users = core::pidsUsing(folders);
+    return QSet<QString>(users.keyBegin(), users.keyEnd());
+}
 
 // Names editors give their backups: "a.txt~", "a.txt.bak", "a.txt.orig",
 // "#a.txt#".
@@ -971,6 +997,10 @@ void MainWindow::testArchive()
 
 void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
 {
+    // One at a time: while names are matched for one, the window takes no
+    // clicks or keys, but timers and the like still come.
+    if (m_stopMatching)
+        return;
     const QString archive = archivePath();
     if (archive.isEmpty())
         return;
@@ -1067,8 +1097,12 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
     }
     // That '?' matches others too (cafe.txt for caf\uFFFD.txt): left out.
     QString unnamed;
-    const std::optional<QStringList> alike =
-        core::sevenZipLookAlikes(options.items, m_model->listing().entries, &unnamed);
+    bool cancelled = false;
+    const std::optional<QStringList> alike = lookAlikes(options.items, &unnamed, &cancelled);
+    if (cancelled) {
+        statusBar()->showMessage(tr("Extracting cancelled: nothing extracted."));
+        return;
+    }
     if (!alike) {
         QMessageBox::warning(this, tr("Extract"),
                              tr("7-Zip finds names that are not UTF-8 by pattern only, and the pattern for those "
@@ -1103,6 +1137,89 @@ void MainWindow::extractArchive(const QString &parentFolder, bool selectedOnly)
                 else if (fresh)
                     recordOwnExtraction(folder);
             });
+}
+
+std::optional<QStringList> MainWindow::lookAlikes(const QStringList &items, QString *unnamed, bool *cancelled)
+{
+    *cancelled = false;
+    const QList<core::ArchiveEntry> &listed = m_model->listing().entries;
+    // None not UTF-8: nothing to match.
+    if (std::none_of(items.cbegin(), items.cend(),
+                     [](const QString &item) { return item.contains(QChar::ReplacementCharacter); }))
+        return core::sevenZipLookAlikes(items, listed, unnamed);
+    struct Found
+    {
+        std::optional<QStringList> alike;
+        QString unnamed;
+        bool cancelled = false;
+    };
+    auto stop = std::make_shared<std::atomic<bool>>(false);
+    QFutureWatcher<Found> watcher;
+    QEventLoop loop;
+    connect(&watcher, &QFutureWatcher<Found>::finished, &loop, &QEventLoop::quit);
+    // Copies (shared, never written): read there however the window goes
+    // on meanwhile.
+    watcher.setFuture(QtConcurrent::run([items, entries = listed, stop, hook = lookAlikesHookForTests]() {
+        if (hook)
+            hook(*stop);
+        Found found;
+        found.alike = core::sevenZipLookAlikes(items, entries, &found.unnamed, stop.get(), &found.cancelled);
+        return found;
+    }));
+    // Closing the window stops it too, nothing extracted; closed after.
+    bool closed = false;
+    m_stopMatching = [&closed, &loop, stop]() {
+        closed = true;
+        *stop = true;
+        loop.quit();
+    };
+    const auto waited = qScopeGuard([this]() { m_stopMatching = nullptr; });
+    // Most are done in no time: nothing shown, and the window takes no
+    // clicks or keys meanwhile (kept for later), as if it did it itself.
+    // Then a dialog, which keeps them from the window.
+    bool slow = false;
+    QTimer::singleShot(400, &loop, [&loop, &slow]() {
+        slow = true;
+        loop.quit();
+    });
+    if (!watcher.isFinished())
+        loop.exec(QEventLoop::ExcludeUserInputEvents);
+    if (slow && !closed && !watcher.isFinished()) {
+        QProgressDialog progress(QString(), tr("Cancel"), 0, 0, this);
+        plainLabelFor(&progress);
+        progress.setLabelText(tr("Matching names that are not UTF-8..."));
+        progress.setWindowModality(Qt::WindowModal);
+        connect(&progress, &QProgressDialog::canceled, &loop, [stop, &loop]() {
+            *stop = true;
+            loop.quit();
+        });
+        progress.show();
+        if (!watcher.isFinished())
+            loop.exec();
+    }
+    // Cancelled or closed: it stops soon, the window meanwhile taking no
+    // clicks or keys again (the dialog gone), so the note shown after is
+    // the last.
+    if (*stop && !watcher.isFinished()) {
+        QEventLoop ending;
+        connect(&watcher, &QFutureWatcher<Found>::finished, &ending, &QEventLoop::quit);
+        ending.exec(QEventLoop::ExcludeUserInputEvents);
+    }
+    // Ended otherwise (CeaZip quitting): stopped, and waited for, as it
+    // is when cancelled (soon).
+    if (!watcher.isFinished())
+        *stop = true;
+    watcher.waitForFinished();
+    if (closed)
+        QTimer::singleShot(0, this, [this]() { close(); });
+    Found found = watcher.result();
+    if (found.cancelled || *stop) {
+        *cancelled = true;
+        return std::nullopt;
+    }
+    if (!found.alike)
+        *unnamed = found.unnamed;
+    return found.alike;
 }
 
 void MainWindow::afterExtraction(const QString &folder, bool madeHere, bool fresh, const QString &tar,
@@ -2884,6 +3001,15 @@ void MainWindow::removeLeftOpenedFolders()
     const QDir cache(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
     const QFileInfoList folders =
         cache.entryInfoList({QStringLiteral("opened-*")}, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+    // Those from an older CeaZip, offered below unless in use: looked for
+    // all at once.
+    QStringList older;
+    for (const QFileInfo &folder : folders) {
+        if (!folder.isSymLink() && !QFileInfo::exists(folder.filePath() + QLatin1Char('/') + kKeptMarker)
+            && fromOlderVersion(folder.filePath()))
+            older << folder.filePath();
+    }
+    const QSet<QString> olderInUse = olderFoldersInUse(older);
     QStringList kept;
     QStringList files;
     for (const QFileInfo &folder : folders) {
@@ -2901,9 +3027,12 @@ void MainWindow::removeLeftOpenedFolders()
         if (!hadLock && recent)
             continue;
         // From a CeaZip before locks and manifests: what in it was changed
-        // is not known, so all of it is offered. Not locked, which would
-        // take it for this version's next time.
+        // is not known, so all of it is offered, unless in use: then left
+        // alone this time, without a word. Not locked, which would take it
+        // for this version's next time.
         if (!hadLock && !QFileInfo::exists(folder.filePath() + QLatin1Char('/') + kManifest)) {
+            if (olderInUse.contains(folder.filePath()))
+                continue;
             QStringList inside;
             QDirIterator it(folder.filePath(), QDir::Files | QDir::Hidden | QDir::System,
                             QDirIterator::Subdirectories);
@@ -2965,6 +3094,13 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                     return;
                 }
                 QStringList failed;
+                QStringList inUse;
+                // From an older CeaZip, and in use since they were
+                // offered: looked for all at once.
+                QStringList older;
+                if (clicked == deleteButton)
+                    std::copy_if(kept.cbegin(), kept.cend(), std::back_inserter(older), fromOlderVersion);
+                const QSet<QString> olderInUse = olderFoldersInUse(older);
                 for (const QString &folder : kept) {
                     if (clicked == keepButton) {
                         QFile marker(folder + QLatin1Char('/') + kKeptMarker);
@@ -2974,6 +3110,10 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                     }
                     if (clicked != deleteButton)
                         continue;
+                    if (olderInUse.contains(folder)) {
+                        inUse << folder;
+                        continue;
+                    }
                     // Taken by a CeaZip started meanwhile: left to it.
                     QLockFile lock(folder + QStringLiteral("/.lock"));
                     if (lock.tryLock(0) && !QDir(folder).removeRecursively())
@@ -2986,12 +3126,27 @@ void MainWindow::askAboutKeptFolders(const QStringList &kept, const QStringList 
                                                                 : tr("These could not be deleted:"))
                                              + QStringLiteral("\n\n") + failed.join(QLatin1Char('\n')));
                 }
+                if (!inUse.isEmpty()) {
+                    QMessageBox::warning(this, tr("Changed files kept"),
+                                         tr("These are in use, by a CeaZip running or by another program, so "
+                                            "they were not deleted:")
+                                             + QStringLiteral("\n\n") + inUse.join(QLatin1Char('\n')));
+                }
             });
     box->open();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // Names that are not UTF-8 being matched for an extraction: stopped,
+    // nothing extracted, and the window closed once it has (from the event
+    // loop, where closing the last window quits CeaZip; not from the loop
+    // waiting for it).
+    if (m_stopMatching) {
+        m_stopMatching();
+        event->ignore();
+        return;
+    }
     if (!keepChangedOpenedFiles()) {
         event->ignore();
         return;
