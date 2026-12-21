@@ -45,14 +45,8 @@ desktop sees them (packages do this through their hooks).
 
 ### Arch Linux
 
-[`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) builds the
-`ceazip` package from the latest release (the `v0.1.0` tag), runs the
-tests, and installs it:
-
-```sh
-cd packaging/arch
-makepkg -si
-```
+The `ceazip` package's PKGBUILD is kept outside this repository, for the
+AUR. It builds the latest release tag and runs the tests.
 
 Build options:
 

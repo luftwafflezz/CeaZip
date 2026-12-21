@@ -190,7 +190,7 @@ maps LCL controls to Qt widgets as a starting point.
    whole options tab.)
 9. **Desktop integration and packaging.** freedesktop files and Flatpak or
    AppImage. (Done: the .desktop entry, AppStream metainfo, a MIME type
-   for PEA, CeaZip's own icon, and an Arch `packaging/arch/PKGBUILD`.
+   for PEA, CeaZip's own icon, and an Arch PKGBUILD, kept outside this repository for the AUR.
    Flatpak and AppImage: not yet.) (Windows shell extension and installer, macOS bundle and
    services: deferred, see "Platform scope".)
 
