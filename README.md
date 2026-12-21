@@ -46,8 +46,8 @@ desktop sees them (packages do this through their hooks).
 ### Arch Linux
 
 [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) builds the
-`ceazip-git` package from this repository, runs the tests, and installs
-it:
+`ceazip` package from the latest release (the `v0.1.0` tag), runs the
+tests, and installs it:
 
 ```sh
 cd packaging/arch
