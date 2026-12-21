@@ -476,7 +476,7 @@ QList<CreatePreset> Settings::createPresets() const
         o.method = m_settings->value(QStringLiteral("method")).toString();
         o.solid = m_settings->value(QStringLiteral("solid"), true).toBool();
         o.encryptNames = m_settings->value(QStringLiteral("encryptNames")).toBool();
-        o.zipAes = m_settings->value(QStringLiteral("zipAes"), true).toBool();
+        o.zipAes = m_settings->value(QStringLiteral("zipAes"), false).toBool();
         o.volumeSize = qMax<qint64>(0, m_settings->value(QStringLiteral("volumeSize")).toLongLong());
         if (!preset.name.isEmpty())
             presets << preset;

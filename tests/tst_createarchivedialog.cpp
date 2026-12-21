@@ -101,6 +101,8 @@ private slots:
         type->setCurrentText(QStringLiteral("zip"));
         QVERIFY(!child<QCheckBox>(dialog, "encryptNames")->isEnabled());
         QVERIFY(child<QCheckBox>(dialog, "zipAes")->isEnabled());
+        // Off unless asked: ZipCrypto opens everywhere.
+        QVERIFY(!child<QCheckBox>(dialog, "zipAes")->isChecked());
         type->setCurrentText(QStringLiteral("tar"));
         QVERIFY(!password->isEnabled());
         QVERIFY(!child<QComboBox>(dialog, "level")->isEnabled());

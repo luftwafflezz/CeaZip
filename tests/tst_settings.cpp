@@ -329,7 +329,7 @@ private slots:
         fast.options.type = ArchiveType::Zip;
         fast.options.level = CompressionLevel::Fastest;
         fast.options.method = QStringLiteral("Deflate64");
-        fast.options.zipAes = false;
+        fast.options.zipAes = true;
         CreatePreset dvd;
         dvd.name = QStringLiteral("DVD");
         dvd.options.solid = false;
@@ -349,12 +349,13 @@ private slots:
         QCOMPARE(presets[0].options.type, ArchiveType::Zip);
         QCOMPARE(presets[0].options.level, CompressionLevel::Fastest);
         QCOMPARE(presets[0].options.method, QStringLiteral("Deflate64"));
-        QVERIFY(!presets[0].options.zipAes);
+        QVERIFY(presets[0].options.zipAes);
         QCOMPARE(presets[1].options.type, ArchiveType::SevenZip);
         QVERIFY(!presets[1].options.solid);
         QVERIFY(presets[1].options.encryptNames);
         QCOMPARE(presets[1].options.volumeSize, 4480LL * 1024 * 1024);
         QVERIFY(!presets[1].options.encrypt);
+        QVERIFY(!presets[1].options.zipAes); // ZipCrypto unless asked.
     }
 
     void isNewUntilSomethingIsSaved()
