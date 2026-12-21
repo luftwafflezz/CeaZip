@@ -1,8 +1,7 @@
 # Maintainer: CeaZip contributors <https://github.com/luftwafflezz/CeaZip>
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-pkgname=ceazip-git
-_pkgname=ceazip
+pkgname=ceazip
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='File and archive manager: a C++/Qt 6 rewrite of PeaZip'
@@ -13,7 +12,7 @@ license=('LGPL-3.0-or-later' 'Zlib')
 # 7zip: run, not linked.
 # qt6-svg: icon themes drawn in SVG (Breeze), for the toolbar and menus.
 depends=('qt6-base' 'qt6-svg' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
-makedepends=('git' 'cmake' 'ninja')
+makedepends=('cmake' 'ninja')
 # qt6-imageformats: the image tools' tests on TIFF images.
 checkdepends=('desktop-file-utils' 'appstream' 'qt6-imageformats')
 optdepends=('zstd: Zstandard files'
@@ -22,24 +21,17 @@ optdepends=('zstd: Zstandard files'
             'upx: UPX-packed programs'
             'zpaq: ZPAQ archives (AUR)'
             'qt6-imageformats: the image tools on TIFF images')
-provides=("$_pkgname=$pkgver")
-conflicts=("$_pkgname")
-source=("$_pkgname::git+$url.git")
-sha256sums=('SKIP')
-
-pkgver() {
-  cd "$_pkgname"
-  local version
-  version=$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9.]\+\)[[:space:]]*$/\1/p' CMakeLists.txt | head -n1)
-  [[ $version ]] || return 1
-  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
-}
+# Replaces the earlier ceazip-git package.
+conflicts=('ceazip-git')
+replaces=('ceazip-git')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('98d905a295f00150cdaa0f7d1d67618fce008038044b269f7292e04464f6f9b6')
 
 build() {
-  cmake -S "$_pkgname" -B build -G Ninja \
+  cmake -S "CeaZip-$pkgver" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=/usr \
-    -DCMAKE_INSTALL_DOCDIR=share/doc/$_pkgname \
+    -DCMAKE_INSTALL_DOCDIR=share/doc/$pkgname \
     -Wno-dev
   cmake --build build
 }
@@ -51,7 +43,7 @@ check() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install build
-  install -Dm644 "$_pkgname"/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
-  install -Dm644 "$_pkgname"/NOTICE -t "$pkgdir"/usr/share/licenses/$pkgname/
-  cp -r "$_pkgname"/LICENSES "$pkgdir"/usr/share/licenses/$pkgname/
+  install -Dm644 "CeaZip-$pkgver"/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  install -Dm644 "CeaZip-$pkgver"/NOTICE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  cp -r "CeaZip-$pkgver"/LICENSES "$pkgdir"/usr/share/licenses/$pkgname/
 }
