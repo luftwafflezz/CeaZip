@@ -12,7 +12,7 @@ license=('LGPL-3.0-or-later' 'Zlib')
 # 7zip: run, not linked.
 # qt6-svg: icon themes drawn in SVG (Breeze), for the toolbar and menus.
 depends=('qt6-base' 'qt6-svg' 'botan' 'zlib' '7zip' 'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
-makedepends=('cmake' 'ninja')
+makedepends=('git' 'cmake' 'ninja')
 # qt6-imageformats: the image tools' tests on TIFF images.
 checkdepends=('desktop-file-utils' 'appstream' 'qt6-imageformats')
 optdepends=('zstd: Zstandard files'
@@ -24,11 +24,13 @@ optdepends=('zstd: Zstandard files'
 # Replaces the earlier ceazip-git package.
 conflicts=('ceazip-git')
 replaces=('ceazip-git')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('98d905a295f00150cdaa0f7d1d67618fce008038044b269f7292e04464f6f9b6')
+# The release tag itself: a tarball's checksum could not be kept in the
+# tree it is made from.
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
 
 build() {
-  cmake -S "CeaZip-$pkgver" -B build -G Ninja \
+  cmake -S "$pkgname" -B build -G Ninja \
     -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_INSTALL_DOCDIR=share/doc/$pkgname \
@@ -43,7 +45,7 @@ check() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install build
-  install -Dm644 "CeaZip-$pkgver"/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
-  install -Dm644 "CeaZip-$pkgver"/NOTICE -t "$pkgdir"/usr/share/licenses/$pkgname/
-  cp -r "CeaZip-$pkgver"/LICENSES "$pkgdir"/usr/share/licenses/$pkgname/
+  install -Dm644 "$pkgname"/LICENSE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  install -Dm644 "$pkgname"/NOTICE -t "$pkgdir"/usr/share/licenses/$pkgname/
+  cp -r "$pkgname"/LICENSES "$pkgdir"/usr/share/licenses/$pkgname/
 }
