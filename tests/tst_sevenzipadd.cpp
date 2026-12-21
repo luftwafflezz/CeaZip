@@ -179,9 +179,9 @@ private slots:
         s = switches(argsFor(options));
         QVERIFY(s.contains(QStringLiteral("-p")));
         QVERIFY(!s.contains(QStringLiteral("-mhe=on"))); // zip cannot.
-        QVERIFY(s.contains(QStringLiteral("-mem=AES256")));
-        options.zipAes = false;
-        QVERIFY(!switches(argsFor(options)).contains(QStringLiteral("-mem=AES256")));
+        QVERIFY(!s.contains(QStringLiteral("-mem=AES256"))); // ZipCrypto unless asked.
+        options.zipAes = true;
+        QVERIFY(switches(argsFor(options)).contains(QStringLiteral("-mem=AES256")));
 
         // No password: no encryption switches at all.
         options = SevenZipAddOptions{};

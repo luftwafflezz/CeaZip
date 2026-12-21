@@ -586,7 +586,7 @@ private slots:
         QCOMPARE(result.info.encryption, QStringLiteral("EAX256"));
     }
 
-    void zipPasswordUsesAes()
+    void zipPasswordUsesZipCryptoUnlessAsked()
     {
         select({QStringLiteral("docs")});
         createWith([](app::CreateArchiveDialog *dialog) {
@@ -597,6 +597,20 @@ private slots:
         });
         QVERIFY(test(path("docs.zip"), QStringLiteral("pw")));
         QVERIFY(!test(path("docs.zip"), QStringLiteral("wrong")));
+        QVERIFY(technicalListing(path("docs.zip"), QStringLiteral("pw")).contains(QStringLiteral("ZipCrypto")));
+    }
+
+    void zipPasswordUsesAesWhenAsked()
+    {
+        select({QStringLiteral("docs")});
+        createWith([](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("zip"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+            dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))
+                ->setText(QStringLiteral("pw"));
+            dialog->findChild<QCheckBox *>(QStringLiteral("zipAes"))->setChecked(true);
+        });
+        QVERIFY(test(path("docs.zip"), QStringLiteral("pw")));
         QVERIFY(technicalListing(path("docs.zip"), QStringLiteral("pw")).contains(QStringLiteral("AES-256")));
     }
 

@@ -455,8 +455,9 @@ private slots:
         int measured = 0;
         for (const int ms : std::as_const(moments)) {
             const Run run = cancelAfter(ms);
-            // All along, one done a little sooner than timed is no cancel.
-            if (after == kAllAlong && run.finishedFirst)
+            // All along, one done a little sooner than timed is no cancel,
+            // nor one past its last look at the flag when it was set.
+            if (after == kAllAlong && (run.finishedFirst || (run.alike && !run.cancelled)))
                 continue;
             QVERIFY2(!run.finishedFirst, "done before cancelled: the shape is no longer slow");
             ++measured;

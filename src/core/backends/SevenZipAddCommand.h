@@ -50,7 +50,7 @@ struct SevenZipAddOptions
     bool solid = true;       // 7z only; off adds -ms=off.
     bool encrypt = false;    // The password itself goes to standard input.
     bool encryptNames = false; // 7z only (-mhe=on).
-    bool zipAes = true;      // zip: AES-256, else ZipCrypto.
+    bool zipAes = false;     // zip: AES-256, else ZipCrypto (the default).
     qint64 volumeSize = 0;   // Bytes per volume; 0 for a single file.
     // PEA only: its keyfile, given to ceazip-pea (7z and zip get the
     // keyfile's hash in the password instead, see core::Secret).

@@ -180,7 +180,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_zipAes = new QCheckBox(tr("AES-256 encryption (else ZipCrypto, weaker but more compatible)"),
                              this);
     m_zipAes->setObjectName(QStringLiteral("zipAes"));
-    m_zipAes->setChecked(true);
+    m_zipAes->setChecked(false);
 
     m_split = new QComboBox(this);
     m_split->setObjectName(QStringLiteral("split"));
