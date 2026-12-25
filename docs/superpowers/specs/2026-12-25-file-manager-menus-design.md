@@ -21,13 +21,17 @@ once done, and stay when something went wrong.
 | File manager | How | Needs |
 |---|---|---|
 | Dolphin, Konqueror, Krusader | service menus | |
-| Thunar | a small plugin | `thunar` to build |
-| GNOME Files, Caja | one Python extension, filled in for each | `nautilus-python`, `python-caja` |
+| Thunar, GNOME Files, Caja | one small plugin, built for each | |
 | Nemo | Nemo actions | |
 | PCManFM, PCManFM-Qt | file-manager actions | |
 
 Which archives they offer to extract comes from the desktop entry's
 `MimeType`, through CMake.
+
+No file manager is needed to build or install CeaZip. The plugins declare the few functions they use themselves
+(`src/file-managers/ExtensionApi.h`); the file manager loading one has
+them. Another major version of those libraries would look in another
+folder, so a plugin is never loaded by one it does not fit.
 
 ## Rules for the trash
 
@@ -42,8 +46,8 @@ deleted when the trash does not take it.
 - Thunar's custom actions (`uca.xml`) are the user's own file: a package
   cannot add to it, and CeaZip should not edit it. `thunar-archive-plugin`
   has no *extract and trash*, nor folders.
-- A C extension for GNOME Files would do without `nautilus-python`, at the
-  price of one more library to build against.
+- Python extensions for GNOME Files and Caja, tried first: they do nothing
+  until the user installs `nautilus-python` or `python-caja`.
 
 ## Left out
 

@@ -130,15 +130,14 @@ private slots:
             QStringLiteral("nemo/ceazip-extract.nemo_action"),
             QStringLiteral("nemo/ceazip-trash-extracted.nemo_action"),
             QStringLiteral("libfm/ceazip-open.desktop"),    QStringLiteral("libfm/ceazip-add.desktop"),
-            QStringLiteral("libfm/ceazip-extract.desktop"), QStringLiteral("libfm/ceazip-trash-extracted.desktop"),
-            QStringLiteral("nautilus/ceazip-nautilus.py"),  QStringLiteral("caja/ceazip-caja.py")};
+            QStringLiteral("libfm/ceazip-extract.desktop"), QStringLiteral("libfm/ceazip-trash-extracted.desktop")};
         for (const QString &name : files) {
             QFile file(menus.filePath(name));
             QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
             const QString text = QString::fromUtf8(file.readAll());
             QVERIFY2(!text.contains(QStringLiteral("@CEAZIP")), qPrintable(name));
             QVERIFY2(text.contains(QStringLiteral("ceazip")), qPrintable(name));
-            if (name.contains(QStringLiteral("extract")) || name.endsWith(QStringLiteral(".py")))
+            if (name.contains(QStringLiteral("extract")))
                 QVERIFY2(text.contains(types), qPrintable(name));
         }
     }

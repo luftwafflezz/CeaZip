@@ -18,7 +18,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(CEAZIP_BUILD_TESTS "Build the Qt Test unit tests" ON)
 option(CEAZIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
-option(CEAZIP_THUNAR_PLUGIN "Build Thunar's right-click menu when thunarx-3 is found" ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 # PEA: zlib for its compression, Botan 3 for its hashes (and, later, its

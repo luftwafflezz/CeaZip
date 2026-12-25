@@ -42,20 +42,7 @@ ceazip_menus(nemo nemo/actions)
 # PCManFM-Qt and PCManFM.
 ceazip_menus(libfm file-manager/actions)
 
-# GNOME Files and Caja, through nautilus-python and python-caja.
-foreach(CEAZIP_FILE_MANAGER Nautilus Caja)
-    string(TOLOWER "${CEAZIP_FILE_MANAGER}" _lower)
-    configure_file("${_source}/ceazip-menu.py.in" "${CEAZIP_MENUS_DIR}/${_lower}/ceazip-${_lower}.py" @ONLY)
-    install(FILES "${CEAZIP_MENUS_DIR}/${_lower}/ceazip-${_lower}.py"
-            DESTINATION ${CMAKE_INSTALL_DATADIR}/${_lower}-python/extensions)
-endforeach()
-
-# Thunar's is a plugin, built when Thunar's library is there.
-if(CEAZIP_THUNAR_PLUGIN)
-    pkg_check_modules(Thunarx IMPORTED_TARGET thunarx-3)
-    if(Thunarx_FOUND)
-        add_subdirectory("${PROJECT_SOURCE_DIR}/src/thunar")
-    else()
-        message(STATUS "thunarx-3 not found: no right-click menu for Thunar")
-    endif()
-endif()
+# Thunar, GNOME Files and Caja load plugins instead. None of them is needed
+# to build those (see src/file-managers/ExtensionApi.h), only GLib, which Qt uses too.
+pkg_check_modules(GLib REQUIRED IMPORTED_TARGET gio-2.0 gobject-2.0)
+add_subdirectory("${PROJECT_SOURCE_DIR}/src/file-managers")

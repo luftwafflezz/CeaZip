@@ -41,31 +41,29 @@ language files, a menu entry, the icon, a software centre description,
 and a file type for PEA archives. Under `/usr/local`, run
 `update-mime-database /usr/local/share/mime` and
 `gtk-update-icon-cache /usr/local/share/icons/hicolor` afterwards so the
-desktop sees them (packages do this through their hooks). Caja
-and Thunar look for their right-click menus under `/usr` only, so
-those need `-DCMAKE_INSTALL_PREFIX=/usr`.
+desktop sees them (packages do this through their hooks). Thunar,
+GNOME Files and Caja look for their right-click menus under `/usr` only,
+so those need `-DCMAKE_INSTALL_PREFIX=/usr`.
 
 ### Arch Linux
 
 The `ceazip` package's PKGBUILD is kept outside this repository, for the
-AUR. It builds the latest release tag and runs the tests. Building
-Thunar's menu needs `thunar` installed.
+AUR. It builds the latest release tag and runs the tests.
 
 Build options:
 
 | Option | Default | Effect |
 |---|---|---|
 | `CEAZIP_BUILD_TESTS` | `ON` | Build the Qt Test unit tests in `tests/`. |
-| `CEAZIP_THUNAR_PLUGIN` | `ON` | Build Thunar's right-click menu, when `thunarx-3` (Thunar's development files) is found. |
 | `CEAZIP_WARNINGS_AS_ERRORS` | `OFF` | Fail the build on compiler warnings (CI turns it on). |
 
 ### Installing the dependencies
 
-CeaZip needs Qt 6.4 or later, zlib and Botan 3 (for PEA archives). On
+CeaZip needs Qt 6.4 or later, GLib, zlib and Botan 3 (for PEA archives). On
 Arch:
 
 ```sh
-sudo pacman -S base-devel cmake ninja pkgconf qt6-base zlib botan 7zip
+sudo pacman -S base-devel cmake ninja pkgconf qt6-base glib2 zlib botan 7zip
 ```
 
 On Debian or Ubuntu (24.04 or later), Botan 3 is not packaged yet: build
@@ -73,13 +71,13 @@ it from source as the CI workflow does (`.github/workflows/build.yml`),
 then:
 
 ```sh
-sudo apt install build-essential cmake ninja-build pkg-config zlib1g-dev qt6-base-dev qt6-base-dev-tools 7zip
+sudo apt install build-essential cmake ninja-build pkg-config zlib1g-dev libglib2.0-dev qt6-base-dev qt6-base-dev-tools 7zip
 ```
 
 On Fedora:
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build pkgconf zlib-devel botan3-devel qt6-qtbase-devel 7zip
+sudo dnf install gcc-c++ cmake ninja-build pkgconf zlib-devel glib2-devel botan3-devel qt6-qtbase-devel 7zip
 ```
 
 ### Using CeaZip
@@ -139,9 +137,9 @@ browses folders and archives in one list:
   deleted, and it stays where it is when the advanced filters are on or
   the disk has no trash. The menus run `ceazip --extract`,
   `--extract-and-trash` and `--add` with the files, which work from a
-  terminal or a script too. GNOME Files needs `nautilus-python`
-  (`python3-nautilus` on Debian and Ubuntu) and Caja `python-caja`
-  (`python3-caja`); restart the file manager after installing.
+  terminal or a script too. All the menus are installed with CeaZip,
+  whichever file managers you have, and need nothing else; restart the
+  file manager after installing.
 - Files dropped on the window from a file manager: one archive is opened;
   anything else goes to *Add to archive*. Folders and archives dropped on
   the bookmarks become bookmarks.
@@ -326,7 +324,7 @@ does not have stay in English.
 | `src/core/` | `ceazip_core` library: QtCore-only logic (no GUI code), including the 7-Zip command builder and output parser in `backends/`. |
 | `src/launcher/` | `ceazip_launcher` library: runs backend programs and reports their progress (QtCore only). |
 | `src/pea/` | `ceazip_pea` library and the `ceazip-pea` program: PEA archives (QtCore, zlib and Botan). See `docs/pea-format.md`. |
-| `src/thunar/` | The plugin with Thunar's right-click menu. The other file managers' are in `data/file-managers/`. |
+| `src/file-managers/` | The plugins with Thunar's, GNOME Files' and Caja's right-click menu (GLib only). The other file managers' menus are in `data/file-managers/`. |
 | `src/app/` | The `ceazip` Qt Widgets application (`ceazip_app` library plus `main.cpp`). |
 | `tests/` | Qt Test unit tests, one per module; `tests/data/` holds captured 7-Zip output. |
 | `cmake/` | Shared CMake settings (warnings, Qt defines). |
