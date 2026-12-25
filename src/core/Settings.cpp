@@ -478,6 +478,8 @@ QList<CreatePreset> Settings::createPresets() const
         o.encryptNames = m_settings->value(QStringLiteral("encryptNames")).toBool();
         o.zipAes = m_settings->value(QStringLiteral("zipAes"), false).toBool();
         o.volumeSize = qMax<qint64>(0, m_settings->value(QStringLiteral("volumeSize")).toLongLong());
+        o.tarBefore = m_settings->value(QStringLiteral("tarBefore"), false).toBool();
+        o.longWindow = m_settings->value(QStringLiteral("longWindow"), false).toBool();
         if (!preset.name.isEmpty())
             presets << preset;
     }
@@ -500,6 +502,8 @@ void Settings::setCreatePresets(const QList<CreatePreset> &presets)
         m_settings->setValue(QStringLiteral("encryptNames"), o.encryptNames);
         m_settings->setValue(QStringLiteral("zipAes"), o.zipAes);
         m_settings->setValue(QStringLiteral("volumeSize"), o.volumeSize);
+        m_settings->setValue(QStringLiteral("tarBefore"), o.tarBefore);
+        m_settings->setValue(QStringLiteral("longWindow"), o.longWindow);
     }
     m_settings->endArray();
 }

@@ -67,6 +67,10 @@ public:
     // Why they cannot be saved as a script, or nothing.
     QString scriptProblem() const;
 
+    // The folders to make the tar in (see core::tarBeforeFolder()) when not
+    // beside the archive.
+    static QStringList otherTarFolders();
+
     // The 7-Zip program shown in the command ("7z" until set).
     void setProgram(const QString &program);
     // Writes the command as an executable shell script; false on failure.
@@ -85,6 +89,15 @@ private:
     void onTypeChanged();
     void updateEnabled();
     QString defaultName() const;
+    // Several items or a folder, which the single-file types take only in
+    // a tar.
+    bool needsTar() const;
+    // Whether the inputs suit type (upx packs one program).
+    bool takesInputs(core::ArchiveType type) const;
+    bool tarBefore() const;
+    void showName();
+    void showTarBefore();
+    QString tarFolder(const QString &archive) const;
     void chooseFolder();
     void updateCommand();
     void applyPreset(int index);
@@ -103,6 +116,9 @@ private:
     QComboBox *m_level = nullptr;
     QComboBox *m_method = nullptr;
     QCheckBox *m_solid = nullptr;
+    QCheckBox *m_tarBefore = nullptr;
+    bool m_tarWanted = false; // As ticked, not as the type forces it.
+    QCheckBox *m_longWindow = nullptr;
     QLineEdit *m_password = nullptr;
     QLineEdit *m_confirmPassword = nullptr;
     QLineEdit *m_keyfile = nullptr;

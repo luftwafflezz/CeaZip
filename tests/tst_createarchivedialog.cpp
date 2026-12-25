@@ -7,6 +7,7 @@
 
 #include "core/Secret.h"
 #include "core/Settings.h"
+#include "core/backends/SevenZipLocator.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -15,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -241,7 +243,7 @@ private slots:
     void problems()
     {
         app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
-        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("xz"));
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("upx"));
         QVERIFY(dialog.problem().contains(QStringLiteral("single file")));
         child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("7z"));
         QCOMPARE(dialog.problem(), QString());
@@ -292,11 +294,115 @@ private slots:
 
     void rememberedSingleFileTypeFallsBack()
     {
-        m_settings->setCreateType(ArchiveType::Xz);
+        m_settings->setCreateType(ArchiveType::Upx);
         app::CreateArchiveDialog several({path("notes.txt"), path("b.txt")}, *m_settings);
         QCOMPARE(child<QComboBox>(several, "type")->currentText(), QStringLiteral("7z"));
         app::CreateArchiveDialog one({path("notes.txt")}, *m_settings);
-        QCOMPARE(child<QComboBox>(one, "type")->currentText(), QStringLiteral("xz"));
+        QCOMPARE(child<QComboBox>(one, "type")->currentText(), QStringLiteral("upx"));
+        // The others take several items in a tar.
+        m_settings->setCreateType(ArchiveType::Xz);
+        app::CreateArchiveDialog tarred({path("notes.txt"), path("b.txt")}, *m_settings);
+        QCOMPARE(child<QComboBox>(tarred, "type")->currentText(), QStringLiteral("xz"));
+        QVERIFY(tarred.options().tarBefore);
+    }
+
+    void tarBefore()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        auto *type = child<QComboBox>(dialog, "type");
+        auto *tar = child<QCheckBox>(dialog, "tarBefore");
+        type->setCurrentText(QStringLiteral("zstd"));
+        QVERIFY(tar->isEnabled());
+        QVERIFY(!tar->isChecked());
+        QCOMPARE(dialog.archivePath(), path("notes.txt.zst"));
+        tar->setChecked(true);
+        QVERIFY(dialog.options().tarBefore);
+        QCOMPARE(dialog.archivePath(), path("notes.tar.zst"));
+        const QString command = child<QPlainTextEdit>(dialog, "command")->toPlainText();
+        QCOMPARE(command.count(QLatin1Char('\n')), 1);
+        QVERIFY2(command.contains(QStringLiteral("-ttar")), qPrintable(command));
+        // A name typed with the extension does not get it twice.
+        for (const char *name : {"n", "n.tar", "n.tar.zst"}) {
+            child<QLineEdit>(dialog, "name")->setText(QLatin1String(name));
+            QCOMPARE(dialog.archivePath(), path("n.tar.zst"));
+        }
+        // Not for a tar, nor a program to pack; kept for the next type.
+        for (const char *other : {"tar", "upx"}) {
+            type->setCurrentText(QLatin1String(other));
+            QVERIFY(!tar->isEnabled());
+            QVERIFY(!dialog.options().tarBefore);
+        }
+        type->setCurrentText(QStringLiteral("7z"));
+        child<QLineEdit>(dialog, "name")->setText(QStringLiteral("n"));
+        QVERIFY(dialog.options().tarBefore);
+        QCOMPARE(dialog.archivePath(), path("n.tar.7z"));
+    }
+
+    void tarBeforeSetByItself()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
+        auto *type = child<QComboBox>(dialog, "type");
+        auto *tar = child<QCheckBox>(dialog, "tarBefore");
+        for (const char *single : {"gzip", "bzip2", "xz", "zstd", "brotli"}) {
+            type->setCurrentText(QLatin1String(single));
+            QVERIFY2(tar->isChecked() && !tar->isEnabled(), single);
+            QCOMPARE(dialog.problem(), QString());
+        }
+        // Only for them: 7z takes the items as they are.
+        type->setCurrentText(QStringLiteral("7z"));
+        QVERIFY(tar->isEnabled());
+        QVERIFY(!tar->isChecked());
+    }
+
+    void longWindow()
+    {
+        app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
+        auto *type = child<QComboBox>(dialog, "type");
+        auto *longWindow = child<QCheckBox>(dialog, "longWindow");
+        QVERIFY(!longWindow->isEnabled());
+        type->setCurrentText(QStringLiteral("zstd"));
+        QVERIFY(longWindow->isEnabled());
+        auto command = [&dialog]() { return child<QPlainTextEdit>(dialog, "command")->toPlainText(); };
+        QVERIFY(!command().contains(QStringLiteral("--long")));
+        longWindow->setChecked(true);
+        QVERIFY2(command().contains(QStringLiteral(" --long=31 ")), qPrintable(command()));
+        child<QCheckBox>(dialog, "tarBefore")->setChecked(true);
+        dialog.savePreset(QStringLiteral("Long tar"));
+        type->setCurrentText(QStringLiteral("brotli"));
+        QVERIFY(!dialog.options().longWindow);
+        // Presets keep both.
+        app::CreateArchiveDialog other({path("notes.txt")}, *m_settings);
+        pick(other, QStringLiteral("Long tar"));
+        QVERIFY(other.options().longWindow);
+        QVERIFY(other.options().tarBefore);
+        QCOMPARE(other.archivePath(), path("notes.tar.zst"));
+    }
+
+    void tarBeforeScriptRuns()
+    {
+        const QString sevenZip = core::findSevenZip(QString());
+        if (sevenZip.isEmpty() || QStandardPaths::findExecutable(QStringLiteral("zstd")).isEmpty())
+            QSKIP("7-Zip or zstd is not installed");
+        QVERIFY(QDir().mkpath(path("it's $HOME")));
+        writeFile(path("it's $HOME/a b.txt"), "a\n");
+        writeFile(path("it's $HOME/c.txt"), "c\n");
+        const QString folder = path("it's $HOME");
+        app::CreateArchiveDialog dialog({folder + "/a b.txt", folder + "/c.txt"}, *m_settings);
+        dialog.setProgram(sevenZip);
+        child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("zstd"));
+        child<QCheckBox>(dialog, "longWindow")->setChecked(true);
+        const QString archive = dialog.archivePath();
+        const QString script = path("make.sh");
+        QVERIFY(dialog.saveScript(script));
+        QCOMPARE(QProcess::execute(script, {}), 0);
+        QVERIFY(QFile::exists(archive));
+        // The tar is gone, and its folder.
+        QCOMPARE(QDir(folder).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size(), 3);
+        QProcess unpack;
+        unpack.start(QStringLiteral("sh"), {"-c", "zstd -dc --long=31 -- \"$1\" | tar -t", "sh", archive});
+        QVERIFY(unpack.waitForFinished(30000));
+        QCOMPARE(unpack.readAllStandardOutput(), QByteArray("a b.txt\nc.txt\n"));
+        QVERIFY(QProcess::execute(script, {}) != 0); // Exists already.
     }
 
     void nameTypedWithItsExtension()
@@ -346,7 +452,8 @@ private slots:
         QCOMPARE(dialog.archivePath(), path("notes.txt.br"));
         app::CreateArchiveDialog several({path("notes.txt"), path("b.txt")}, *m_settings);
         child<QComboBox>(several, "type")->setCurrentText(QStringLiteral("zstd"));
-        QVERIFY(!several.problem().isEmpty());
+        QCOMPARE(several.problem(), QString()); // In a tar.
+        QVERIFY(several.archivePath().endsWith(QStringLiteral(".tar.zst")));
     }
 
     void zpaqType()
@@ -488,11 +595,11 @@ private slots:
     {
         {
             app::CreateArchiveDialog dialog({path("notes.txt")}, *m_settings);
-            child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("gzip"));
-            dialog.savePreset(QStringLiteral("Gz"));
+            child<QComboBox>(dialog, "type")->setCurrentText(QStringLiteral("upx"));
+            dialog.savePreset(QStringLiteral("Packed"));
         }
         app::CreateArchiveDialog dialog({path("notes.txt"), path("b.txt")}, *m_settings);
-        pick(dialog, QStringLiteral("Gz"));
+        pick(dialog, QStringLiteral("Packed"));
         QCOMPARE(child<QComboBox>(dialog, "type")->currentText(), QStringLiteral("7z"));
         QCOMPARE(dialog.problem(), QString());
     }

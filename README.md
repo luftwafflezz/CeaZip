@@ -137,6 +137,14 @@ browses folders and archives in one list:
   `~/.local/share/CeaZip/Scripts`; a password is asked when the script
   runs, and the script stops if its archive exists already), and keeps
   named presets of its options (never the password).
+  *TAR before*, as PeaZip's, puts the items in a tar first and archives
+  that (`docs.tar.zst`, `docs.tar.7z`); it is set by itself when several
+  items or a folder go in a type that holds one file (gzip, bzip2, xz,
+  zstd, brotli). The tar is made in a hidden folder beside the archive,
+  which needs room for it meanwhile, and removed afterwards. For zstd,
+  *Long window* passes `--long=31`, which finds repeats up to 2 GB apart
+  (good for large tars); CeaZip extracts such archives as any other, while
+  `zstd` itself needs `--long=31` again.
 - **Keyfiles.** Wherever a password is asked or set, a keyfile can be
   given too, or instead. As in PeaZip, for 7z, zip and the other formats
   that take only a password, the keyfile's SHA-256 (of its first 100 MB,

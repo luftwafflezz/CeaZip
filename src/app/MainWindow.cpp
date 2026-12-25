@@ -1906,54 +1906,117 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
         return;
     const QString archive = dialog.archivePath();
     const core::SevenZipAddOptions options = dialog.options();
-    const QString folder = QFileInfo(archive).absolutePath();
-    const bool pea = options.type == core::ArchiveType::Pea;
+    // What reads the inputs: 7-Zip writing a tar, with TAR before.
+    const core::ArchiveType reader = options.tarBefore ? core::ArchiveType::Tar : options.type;
     // zip, tar, wim and the single-file types read a pipe as a file, and
     // wait on it forever (7z, zpaq and PEA leave it out or fail).
-    if (options.type != core::ArchiveType::SevenZip && options.type != core::ArchiveType::Zpaq && !pea) {
+    if (reader != core::ArchiveType::SevenZip && reader != core::ArchiveType::Zpaq
+        && reader != core::ArchiveType::Pea) {
         // gzip, bzip2 and xz read what a link names.
-        const bool single = options.type == core::ArchiveType::Gzip || options.type == core::ArchiveType::Bzip2
-                            || options.type == core::ArchiveType::Xz;
+        const bool single = reader == core::ArchiveType::Gzip || reader == core::ArchiveType::Bzip2
+                            || reader == core::ArchiveType::Xz;
         const QStringList special = core::specialFiles(dialog.inputs(), 10, single);
         if (!special.isEmpty()) {
             QMessageBox::warning(this, tr("Cannot add"),
                                  tr("These are pipes, sockets or devices, which a %1 archive cannot hold: move "
                                     "them out, or choose 7z.\n\n%2")
-                                     .arg(core::archiveExtension(options.type).remove(QLatin1Char('.')), special.join(QLatin1Char('\n'))));
+                                     .arg(core::archiveExtension(reader).remove(QLatin1Char('.')), special.join(QLatin1Char('\n'))));
             return;
         }
     }
-    // Split archives start with their first volume.
-    const QString created = pea ? QFileInfo(core::peaFirstVolume(archive, options.volumeSize > 0)).fileName()
-                                : QFileInfo(archive).fileName()
-                                      + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
-    core::CreateCommand command =
-        core::createArchiveCommand(program, archive, dialog.inputs(), options);
     // Read when accepted: it may have gone since.
     const std::optional<core::Secret> secret = dialog.secret();
     if (!secret) {
         QMessageBox::warning(this, tr("Keyfile"), tr("The keyfile could not be read."));
         return;
     }
-    QByteArray input = core::sevenZipAddPasswordInput(secret->combined());
-    if (pea) {
-        // ceazip-pea removes what it wrote when it fails or is stopped.
-        command.program = peaProgram();
-        if (command.program.isEmpty())
-            return;
-        input = options.encrypt ? peaPasswordInput(secret->peaPassword()) : QByteArray();
-    } else if (!core::sevenZipWrites(options.type)) {
-        const std::optional<core::StreamTool> tool = core::streamToolForType(options.type);
-        command.program = tool ? streamProgram(*tool)
-                               : externalProgram(options.type == core::ArchiveType::Upx
-                                                     ? QStringLiteral("upx")
-                                                     : QStringLiteral("zpaq"));
-        if (command.program.isEmpty())
-            return;
-        input.clear();
+    if (options.tarBefore)
+        startTarBefore(archive, dialog.inputs(), options, *secret);
+    else
+        startCreating(archive, dialog.inputs(), options, *secret, nullptr);
+}
+
+QString MainWindow::creatorProgram(core::ArchiveType type)
+{
+    if (core::sevenZipWrites(type))
+        return sevenZipProgram();
+    if (type == core::ArchiveType::Pea)
+        return peaProgram();
+    if (const std::optional<core::StreamTool> tool = core::streamToolForType(type))
+        return streamProgram(*tool);
+    return externalProgram(type == core::ArchiveType::Upx ? QStringLiteral("upx") : QStringLiteral("zpaq"));
+}
+
+void MainWindow::startTarBefore(const QString &archive, const QStringList &inputs,
+                                const core::SevenZipAddOptions &options, const core::Secret &secret)
+{
+    // Found before a tar that may take long.
+    if (creatorProgram(options.type).isEmpty())
+        return;
+    const core::CreateStages stages = core::createArchiveStages(options);
+    const QString parent = core::tarBeforeFolder(archive, inputs, CreateArchiveDialog::otherTarFolders());
+    QDir().mkpath(parent);
+    // Removed with the last of the tasks using it.
+    const auto tarFolder = std::make_shared<QTemporaryDir>(parent + QStringLiteral("/.ceazip-tar-XXXXXX"));
+    if (!tarFolder->isValid()) {
+        QMessageBox::warning(this, tr("Add to archive"),
+                             tr("No temporary folder could be made in %1 for the tar.").arg(parent));
+        return;
     }
+    const QString tar = tarFolder->filePath(core::innerTarName(archive, options.type));
+    QStringList arguments = core::sevenZipAddArguments(tar, inputs, stages.tarOptions);
+    std::unique_ptr<QTemporaryFile> list;
+    if (!spillToListFile(arguments, inputs, true, list))
+        return;
+    launcher::TaskRunner *runner =
+        runTask(tr("Creating %1").arg(QFileInfo(tar).fileName()), arguments, QString(), QByteArray());
+    if (!runner)
+        return;
+    if (list)
+        list.release()->setParent(runner);
+    // With warnings it stays, to be read once the archive is made.
+    if (auto *dialog = qobject_cast<TaskDialog *>(runner->parent()))
+        dialog->setCloseWhenSucceeded(true);
+    connect(runner, &launcher::TaskRunner::finished, this,
+            [this, archive, tar, stages, secret, tarFolder](const launcher::TaskResult &result) {
+                if (!result.completed()) {
+                    tarFolder->remove();
+                    return;
+                }
+                // In a window of its own, once this one is closed.
+                QTimer::singleShot(0, this, [this, archive, tar, stages, secret, tarFolder]() {
+                    // The name may have been taken while the tar was made.
+                    const QString free =
+                        core::uniqueArchivePath(archive, stages.archiveOptions.volumeSize > 0,
+                                                [](const QString &path) { return QFileInfo::exists(path); });
+                    startCreating(free, {tar}, stages.archiveOptions, secret, tarFolder);
+                });
+            });
+}
+
+void MainWindow::startCreating(const QString &archive, const QStringList &inputs,
+                               const core::SevenZipAddOptions &options, const core::Secret &secret,
+                               const std::shared_ptr<QTemporaryDir> &tarFolder)
+{
+    const QString program = creatorProgram(options.type);
+    if (program.isEmpty())
+        return;
+    const QString folder = QFileInfo(archive).absolutePath();
+    const bool pea = options.type == core::ArchiveType::Pea;
+    // Split archives start with their first volume.
+    const QString created = pea ? QFileInfo(core::peaFirstVolume(archive, options.volumeSize > 0)).fileName()
+                                : QFileInfo(archive).fileName()
+                                      + (options.volumeSize > 0 ? QStringLiteral(".001") : QString());
+    core::CreateCommand command = core::createArchiveCommand(program, archive, inputs, options);
+    command.program = program;
+    QByteArray input;
+    // ceazip-pea removes what it wrote when it fails or is stopped.
+    if (pea)
+        input = options.encrypt ? peaPasswordInput(secret.peaPassword()) : QByteArray();
+    else if (core::sevenZipWrites(options.type))
+        input = core::sevenZipAddPasswordInput(secret.combined());
     // zpaq's codes are 7-Zip's: 1 is a warning (a file it could not read).
-    const bool zpaqType = options.type == core::ArchiveType::Zpaq;
+    const bool sevenZipStyle = pea || core::sevenZipWrites(options.type) || options.type == core::ArchiveType::Zpaq;
     // Inputs too many for the command line: 7-Zip and ceazip-pea read a
     // list; zpaq and the single-file tools cannot.
     std::unique_ptr<QTemporaryFile> list;
@@ -1962,14 +2025,18 @@ void MainWindow::createArchiveFrom(const QStringList &inputs)
                              tr("Too many items for one command: put them in a folder and add that."));
         return;
     }
-    if (!spillToListFile(command.arguments, dialog.inputs(), !pea, list))
+    if (!spillToListFile(command.arguments, inputs, !pea, list))
         return;
     launcher::TaskRunner *runner = runTask(tr("Creating %1").arg(QFileInfo(archive).fileName()),
-                                           command.arguments, folder, input, command.program, pea || zpaqType);
+                                           command.arguments, folder, input, command.program, sevenZipStyle);
     if (!runner)
         return;
     if (list)
         list.release()->setParent(runner);
+    if (tarFolder) {
+        connect(runner, &launcher::TaskRunner::finished, this,
+                [tarFolder](const launcher::TaskResult &) { tarFolder->remove(); });
+    }
     if (!core::sevenZipWrites(options.type) && !pea) {
         // Stopped or failed, zstd and brotli leave a cut-off file that
         // looks whole, zpaq one that is not. The name was free: nothing

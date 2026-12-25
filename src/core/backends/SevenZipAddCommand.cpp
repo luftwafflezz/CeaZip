@@ -120,6 +120,11 @@ bool takesSingleFile(ArchiveType type)
         || type == ArchiveType::Zstd || type == ArchiveType::Brotli || type == ArchiveType::Upx;
 }
 
+bool canTarBefore(ArchiveType type)
+{
+    return type != ArchiveType::Tar && type != ArchiveType::Upx;
+}
+
 bool sevenZipWrites(ArchiveType type)
 {
     return type != ArchiveType::Zstd && type != ArchiveType::Brotli && type != ArchiveType::Zpaq
@@ -160,6 +165,12 @@ QString archiveExtension(ArchiveType type)
         return QStringLiteral(".pea");
     }
     return QString();
+}
+
+QString archiveExtension(const SevenZipAddOptions &options)
+{
+    const QString extension = archiveExtension(options.type);
+    return options.tarBefore ? archiveExtension(ArchiveType::Tar) + extension : extension;
 }
 
 QStringList sevenZipAddArguments(const QString &archive, const QStringList &inputs,

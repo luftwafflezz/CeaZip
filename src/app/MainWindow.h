@@ -292,6 +292,16 @@ private:
     void createArchive();
     // The Add to archive dialog for inputs (absolute paths), then the task.
     void createArchiveFrom(const QStringList &inputs);
+    // The program writing type, warning when it is not installed (then
+    // empty).
+    QString creatorProgram(core::ArchiveType type);
+    // Runs the task creating archive from inputs. tarFolder, when given,
+    // holds the one input, a tar made for it, and goes once done.
+    void startCreating(const QString &archive, const QStringList &inputs, const core::SevenZipAddOptions &options,
+                       const core::Secret &secret, const std::shared_ptr<QTemporaryDir> &tarFolder);
+    // The same with a tar of the inputs made first.
+    void startTarBefore(const QString &archive, const QStringList &inputs, const core::SevenZipAddOptions &options,
+                        const core::Secret &secret);
     // The one file selected in a folder on disk; empty otherwise.
     QString selectedDiskFile() const;
     void splitFile();

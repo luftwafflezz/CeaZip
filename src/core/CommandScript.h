@@ -36,4 +36,13 @@ QString commandLine(const QString &program, const QStringList &arguments);
 QString commandScript(const QString &program, const QStringList &arguments,
                       const QStringList &mustNotExist);
 
+// The same for an archive of a tar: tarArguments write the file tarName in
+// a new folder made in folder, arguments read it, and it is removed at the
+// end. Both name it as tarPlaceholder(folder, tarName).
+QString tarPlaceholder(const QString &folder, const QString &tarName);
+QString tarBeforeScript(const QString &sevenZip, const QStringList &tarArguments,
+                        const QString &program, const QStringList &arguments,
+                        const QString &folder, const QString &tarName,
+                        const QStringList &mustNotExist);
+
 } // namespace ceazip::core

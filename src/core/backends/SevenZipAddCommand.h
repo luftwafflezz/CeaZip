@@ -52,6 +52,10 @@ struct SevenZipAddOptions
     bool encryptNames = false; // 7z only (-mhe=on).
     bool zipAes = false;     // zip: AES-256, else ZipCrypto (the default).
     qint64 volumeSize = 0;   // Bytes per volume; 0 for a single file.
+    // The inputs go in a tar first, and that tar in the archive (PeaZip's
+    // "TAR before"); see createArchiveStages().
+    bool tarBefore = false;
+    bool longWindow = false; // zstd: a 2 GB window (--long=31).
     // PEA only: its keyfile, given to ceazip-pea (7z and zip get the
     // keyfile's hash in the password instead, see core::Secret).
     QString keyfile;
@@ -91,6 +95,9 @@ QStringList sevenZipMethods(ArchiveType type);
 bool canEncrypt(ArchiveType type);
 // Whether type compresses a single file (gzip, bzip2, xz, zstd, brotli, upx).
 bool takesSingleFile(ArchiveType type);
+// Whether a tar of the inputs can be made first: all but tar itself, and
+// upx, which packs programs.
+bool canTarBefore(ArchiveType type);
 // Whether 7-Zip writes type (and can split it into volumes).
 bool sevenZipWrites(ArchiveType type);
 // Whether type can be split into volumes: 7-Zip's types, and PEA.
@@ -98,6 +105,8 @@ bool writesVolumes(ArchiveType type);
 // ".7z", ".zip", ".tar", ".gz", ".bz2", ".xz", ".wim", ".zst", ".br", ".zpaq";
 // none for upx (a packed program keeps its name).
 QString archiveExtension(ArchiveType type);
+// The same, after ".tar" when the inputs go in a tar first (".tar.zst").
+QString archiveExtension(const SevenZipAddOptions &options);
 
 // The archive's name without extension for inputs: one item's name (a
 // file without its last extension, unless singleFileType keeps it whole);
