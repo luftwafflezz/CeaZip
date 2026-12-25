@@ -48,18 +48,58 @@ QString commandLine(const QString &program, const QStringList &arguments)
     return words.join(QLatin1Char(' '));
 }
 
-QString commandScript(const QString &program, const QStringList &arguments,
-                      const QStringList &mustNotExist)
+namespace {
+
+QString scriptStart(const QStringList &mustNotExist)
 {
-    // PeaZip's save_pj writes the command line alone; a shebang makes the
-    // file runnable. A password is asked when the script runs.
     QString script = QStringLiteral("#!/bin/sh\n# Created by CeaZip.\n");
     for (const QString &path : mustNotExist) {
         const QString quoted = shellQuoted(path);
         script += QStringLiteral("if [ -e %1 ]; then echo %1' exists already.' >&2; exit 1; fi\n")
                       .arg(quoted);
     }
-    return script + commandLine(program, arguments) + QLatin1Char('\n');
+    return script;
+}
+
+QString tarFolderPattern(const QString &folder)
+{
+    return folder + QStringLiteral("/.ceazip-tar-XXXXXX");
+}
+
+} // namespace
+
+QString commandScript(const QString &program, const QStringList &arguments,
+                      const QStringList &mustNotExist)
+{
+    // PeaZip's save_pj writes the command line alone; a shebang makes the
+    // file runnable. A password is asked when the script runs.
+    return scriptStart(mustNotExist) + commandLine(program, arguments) + QLatin1Char('\n');
+}
+
+QString tarPlaceholder(const QString &folder, const QString &tarName)
+{
+    return tarFolderPattern(folder) + QLatin1Char('/') + tarName;
+}
+
+QString tarBeforeScript(const QString &sevenZip, const QStringList &tarArguments,
+                        const QString &program, const QStringList &arguments,
+                        const QString &folder, const QString &tarName,
+                        const QStringList &mustNotExist)
+{
+    const QString placeholder = tarPlaceholder(folder, tarName);
+    auto line = [&](const QString &command, const QStringList &words) {
+        QStringList quoted{shellQuoted(command)};
+        for (const QString &word : words)
+            quoted << (word == placeholder ? QStringLiteral("\"$tmp\"/") + shellQuoted(tarName) : shellQuoted(word));
+        return quoted.join(QLatin1Char(' '));
+    };
+    QString script = scriptStart(mustNotExist);
+    script += QStringLiteral("mkdir -p ") + shellQuoted(folder) + QStringLiteral(" || exit 1\n");
+    script += QStringLiteral("tmp=$(mktemp -d ") + shellQuoted(tarFolderPattern(folder)) + QStringLiteral(") || exit 1\n");
+    script += QStringLiteral("trap 'rm -rf \"$tmp\"' EXIT\ntrap 'exit 1' HUP INT TERM\n");
+    // 7-Zip's 1 is a warning (a file it could not read): the tar is good.
+    script += line(sevenZip, tarArguments) + QStringLiteral(" || [ $? -eq 1 ] || exit 1\n");
+    return script + line(program, arguments) + QLatin1Char('\n');
 }
 
 } // namespace ceazip::core

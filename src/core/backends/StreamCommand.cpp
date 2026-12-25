@@ -28,6 +28,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace ceazip::core {
 
 QString streamToolName(StreamTool tool)
@@ -52,7 +54,7 @@ QString findStreamTool(StreamTool tool)
 }
 
 QStringList streamCompressArguments(StreamTool tool, const QString &input, const QString &output,
-                                    CompressionLevel level)
+                                    CompressionLevel level, bool longWindow)
 {
     if (tool == StreamTool::Zstd) {
         // compose_zstd_cl: all threads, quiet, the level; setarchivecomplevel's
@@ -76,6 +78,9 @@ QStringList streamCompressArguments(StreamTool tool, const QString &input, const
             args << QStringLiteral("--ultra") << QStringLiteral("-22");
             break;
         }
+        // Repeats up to 2 GB apart; streamExtractArguments() reads it back.
+        if (longWindow)
+            args << QStringLiteral("--long=31");
         return args << QStringLiteral("-o") << output << QStringLiteral("--") << input;
     }
     // compose_brotli_cl, with setarchivecomplevel's Brotli levels.
@@ -182,7 +187,41 @@ CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archi
     if (program.isEmpty())
         program = streamToolName(*tool);
     return {program,
-            streamCompressArguments(*tool, linkTarget(inputs.first()), archive, options.level)};
+            streamCompressArguments(*tool, linkTarget(inputs.first()), archive, options.level,
+                                    options.longWindow)};
+}
+
+CreateStages createArchiveStages(const SevenZipAddOptions &options)
+{
+    CreateStages stages;
+    stages.tarOptions.type = ArchiveType::Tar;
+    // Exclusions are for the inputs: "*.tar" must not drop the tar itself.
+    stages.tarOptions.filters = options.filters;
+    stages.archiveOptions = options;
+    stages.archiveOptions.filters = Filters{};
+    stages.archiveOptions.tarBefore = false;
+    return stages;
+}
+
+QString innerTarName(const QString &archive, ArchiveType type)
+{
+    return withoutArchiveExtension(QFileInfo(archive).fileName(), type);
+}
+
+QString tarBeforeFolder(const QString &archive, const QStringList &inputs, const QStringList &others)
+{
+    auto heldByAnInput = [&inputs](const QString &folder) {
+        const QString inside = linkTarget(folder) + QLatin1Char('/');
+        return std::any_of(inputs.cbegin(), inputs.cend(), [&inside](const QString &input) {
+            const QString target = linkTarget(input);
+            return inside.startsWith(target.endsWith(QLatin1Char('/')) ? target : target + QLatin1Char('/'));
+        });
+    };
+    const QString own = QFileInfo(archive).absolutePath();
+    if (!heldByAnInput(own))
+        return own;
+    const auto free = std::find_if_not(others.cbegin(), others.cend(), heldByAnInput);
+    return free == others.cend() ? own : *free;
 }
 
 ArchiveListing streamListing(const QString &archive)

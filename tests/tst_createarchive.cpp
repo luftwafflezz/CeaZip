@@ -21,6 +21,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QHash>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -231,6 +232,86 @@ private slots:
         QCOMPARE(process.exitCode(), 0);
         QCOMPARE(process.readAllStandardOutput(), QByteArray("notes\n"));
         QTRY_COMPARE(currentName(), archive);
+    }
+
+    void createsTarBefore_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::addColumn<QString>("extension");
+        for (const char *type : {"7z", "zip", "gzip", "bzip2", "xz", "wim", "zstd", "brotli", "zpaq", "pea"}) {
+            const QHash<QString, QString> special{
+                {"gzip", "gz"}, {"bzip2", "bz2"}, {"zstd", "zst"}, {"brotli", "br"}};
+            QTest::newRow(type) << type << special.value(QLatin1String(type), QLatin1String(type));
+        }
+    }
+
+    void createsTarBefore()
+    {
+        QFETCH(QString, type);
+        QFETCH(QString, extension);
+        if (QStringList{"zstd", "brotli", "zpaq"}.contains(type) && QStandardPaths::findExecutable(type).isEmpty()) {
+            if (qEnvironmentVariableIsSet("CEAZIP_REQUIRE_7Z"))
+                QFAIL(qPrintable(type + QStringLiteral(" is not installed")));
+            QSKIP("not installed");
+        }
+        // Encrypted where it can be: the tar is not, the archive is.
+        const bool encrypt = type == QStringLiteral("7z");
+        select({QStringLiteral("docs")});
+        createWith([&](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(type);
+            dialog->findChild<QCheckBox *>(QStringLiteral("tarBefore"))->setChecked(true);
+            dialog->findChild<QCheckBox *>(QStringLiteral("longWindow"))->setChecked(true);
+            if (encrypt) {
+                dialog->findChild<QLineEdit *>(QStringLiteral("password"))->setText(QStringLiteral("pw"));
+                dialog->findChild<QLineEdit *>(QStringLiteral("confirmPassword"))->setText(QStringLiteral("pw"));
+            }
+        });
+        const QString archive = QStringLiteral("docs.tar.") + extension;
+        QVERIFY(QFile::exists(path(archive)));
+        QTRY_COMPARE(currentName(), archive);
+        // Nothing is left of the tar.
+        QStringList left = QDir(m_work->path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+        QCOMPARE(left, (QStringList{"docs", archive, "notes.txt"}));
+        if (encrypt) {
+            QVERIFY(test(path(archive), QStringLiteral("pw")));
+            QVERIFY(!test(path(archive), QStringLiteral("no")));
+            return;
+        }
+        if (type == QStringLiteral("zpaq") || type == QStringLiteral("pea"))
+            return;
+        // Extracted by CeaZip, it gives the files back.
+        QVERIFY(QDir(path("docs")).removeRecursively());
+        m_window->openArchive(path(archive));
+        QTRY_COMPARE(m_window->location(), core::archiveLocation(path(archive)));
+        QTRY_COMPARE(names(), QStringList{QStringLiteral("docs.tar")});
+        m_window->extractArchive(m_work->path(), false);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path("docs/sub/b.txt")) && taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QVERIFY(!QFile::exists(path("docs/docs.tar")));
+    }
+
+    void stoppedTarBeforeLeavesNothing()
+    {
+        QFile big(path("docs/big.bin"));
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        QVERIFY(big.resize(qint64(20) << 30)); // Sparse: slow to tar, no space taken.
+        big.close();
+        select({QStringLiteral("docs")});
+        testsupport::whenShown<app::CreateArchiveDialog>(m_watchers.get(), [](app::CreateArchiveDialog *dialog) {
+            dialog->findChild<QComboBox *>(QStringLiteral("type"))->setCurrentText(QStringLiteral("gzip"));
+            dialog->accept();
+        });
+        addAction()->trigger();
+        QTRY_VERIFY(visibleTaskDialog());
+        QVERIFY(!taskDialogFinished());
+        for (QPushButton *button : visibleTaskDialog()->findChildren<QPushButton *>()) {
+            if (button->text() == QStringLiteral("Stop"))
+                button->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(taskDialogFinished(), 30000);
+        closeTaskDialog();
+        QCOMPARE(QDir(m_work->path()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+                 (QStringList{"docs", "notes.txt"}));
     }
 
     void createsZpaqArchives()

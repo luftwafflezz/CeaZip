@@ -80,7 +80,9 @@ arguments in `compose_archive_cl`'s order:
 ## Checks before running
 
 - gzip, bzip2 and xz take a single file (PeaZip's
-  `txt_error_input_multi`; its "TAR before" option is a later piece).
+  `txt_error_input_multi`; with several items or a folder, "TAR before" is set by itself:
+  the items go in a tar first, made in a temporary folder beside the
+  archive, and the tar in the archive, `docs.tar.gz`).
 - The password and its confirmation must match.
 - The folder must exist and be writable; the name must not be empty or
   contain `/`.

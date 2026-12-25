@@ -62,6 +62,50 @@ private slots:
                  (QStringList{"-q", "1"}));
     }
 
+    void longWindow()
+    {
+        QCOMPARE(streamCompressArguments(StreamTool::Zstd, QStringLiteral("/h/a"), QStringLiteral("/h/a.zst"),
+                                         CompressionLevel::Ultra, true),
+                 (QStringList{"-T0", "-q", "--ultra", "-22", "--long=31", "-o", "/h/a.zst", "--", "/h/a"}));
+        QVERIFY(!streamCompressArguments(StreamTool::Brotli, QStringLiteral("a"), QStringLiteral("b"),
+                                         CompressionLevel::Normal, true)
+                     .contains(QStringLiteral("--long=31")));
+    }
+
+    void tarBeforeStages()
+    {
+        SevenZipAddOptions options;
+        options.type = ArchiveType::SevenZip;
+        options.tarBefore = true;
+        options.encrypt = true;
+        options.volumeSize = 1000;
+        options.filters.enabled = true;
+        options.filters.exclude = {QStringLiteral("*.tar")};
+        const CreateStages stages = createArchiveStages(options);
+        // Exclusions choose what goes in the tar, and do not drop it.
+        QCOMPARE(stages.tarOptions.type, ArchiveType::Tar);
+        QCOMPARE(stages.tarOptions.volumeSize, 0);
+        QVERIFY(!stages.tarOptions.encrypt);
+        QVERIFY(!sevenZipFilterSwitches(stages.tarOptions.filters, false).isEmpty());
+        QVERIFY(sevenZipFilterSwitches(stages.archiveOptions.filters, false).isEmpty());
+        QVERIFY(stages.archiveOptions.encrypt);
+        QCOMPARE(stages.archiveOptions.volumeSize, 1000);
+        QCOMPARE(archiveExtension(options), QStringLiteral(".tar.7z"));
+        QCOMPARE(innerTarName(QStringLiteral("/h/d - 1.tar.7z"), ArchiveType::SevenZip), QStringLiteral("d - 1.tar"));
+    }
+
+    void tarBeforeFolders()
+    {
+        const QStringList others{QStringLiteral("/none/in/cache"), QStringLiteral("/other")};
+        QCOMPARE(tarBeforeFolder(QStringLiteral("/none/a.tar.gz"), {QStringLiteral("/none/in")}, others),
+                 QStringLiteral("/none"));
+        // Inside an input, the tar would hold its own folder.
+        QCOMPARE(tarBeforeFolder(QStringLiteral("/none/in/a.tar.gz"), {QStringLiteral("/none/in")}, others),
+                 QStringLiteral("/other"));
+        QCOMPARE(tarBeforeFolder(QStringLiteral("/none/inside/a.tar.gz"), {QStringLiteral("/none/in")}, others),
+                 QStringLiteral("/none/inside"));
+    }
+
     void extractAndTest()
     {
         // Not quiet: zstd's reasons are warnings.

@@ -156,6 +156,13 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     m_solid = new QCheckBox(tr("Solid"), this);
     m_solid->setObjectName(QStringLiteral("solid"));
     m_solid->setChecked(true);
+    m_tarBefore = new QCheckBox(tr("TAR before"), this);
+    m_tarBefore->setObjectName(QStringLiteral("tarBefore"));
+    m_tarBefore->setToolTip(tr("Archive data in TAR format before than in specified type."));
+    m_longWindow = new QCheckBox(tr("Long window, 2 GB (--long=31)"), this);
+    m_longWindow->setObjectName(QStringLiteral("longWindow"));
+    m_longWindow->setToolTip(tr("Finds repeats up to 2 GB apart. Creating and extracting may take over 2 GB of "
+                                "memory, and other programs may need zstd's --long=31 to extract."));
 
     m_password = new QLineEdit(this);
     m_password->setObjectName(QStringLiteral("password"));
@@ -239,6 +246,8 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     form->addRow(tr("Compression"), m_level);
     form->addRow(tr("Method"), m_method);
     form->addRow(QString(), m_solid);
+    form->addRow(QString(), m_tarBefore);
+    form->addRow(QString(), m_longWindow);
     form->addRow(tr("Password"), m_password);
     form->addRow(tr("Confirm password"), m_confirmPassword);
     form->addRow(tr("Keyfile"), keyfileRow);
@@ -260,7 +269,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
 
     // The last choices; 7z when the last type cannot take these inputs.
     ArchiveType remembered = m_settings.createType();
-    if (core::takesSingleFile(remembered) && (inputs.size() != 1 || isFolder(inputs.first())))
+    if (!takesInputs(remembered))
         remembered = ArchiveType::SevenZip;
     m_type->setCurrentIndex(m_type->findData(int(remembered)));
     m_level->setCurrentIndex(int(m_settings.createLevel()));
@@ -273,6 +282,10 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
     // On every choice, also of the preset shown: it goes back to it.
     connect(m_preset, &QComboBox::activated, this, &CreateArchiveDialog::applyPreset);
     connect(m_type, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::onTypeChanged);
+    connect(m_tarBefore, &QCheckBox::toggled, this, [this](bool on) {
+        m_tarWanted = on;
+        showName();
+    });
     connect(m_split, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateEnabled);
     connect(m_password, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
     connect(m_keyfile, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateEnabled);
@@ -282,7 +295,7 @@ CreateArchiveDialog::CreateArchiveDialog(const QStringList &inputs, core::Settin
         connect(edit, &QLineEdit::textChanged, this, &CreateArchiveDialog::updateCommand);
     for (QComboBox *box : {m_type, m_level, m_method, m_split, m_volumeUnit})
         connect(box, &QComboBox::currentIndexChanged, this, &CreateArchiveDialog::updateCommand);
-    for (QCheckBox *check : {m_solid, m_encryptNames, m_zipAes})
+    for (QCheckBox *check : {m_solid, m_tarBefore, m_longWindow, m_encryptNames, m_zipAes})
         connect(check, &QCheckBox::toggled, this, &CreateArchiveDialog::updateCommand);
     connect(m_volumeSize, &QSpinBox::valueChanged, this, &CreateArchiveDialog::updateCommand);
     updateCommand();
@@ -295,17 +308,47 @@ core::ArchiveType CreateArchiveDialog::type() const
 
 QString CreateArchiveDialog::defaultName() const
 {
-    return core::baseArchiveName(m_inputs, core::takesSingleFile(type()), isFolder);
+    return core::baseArchiveName(m_inputs, core::takesSingleFile(type()) && !tarBefore(), isFolder);
 }
 
-void CreateArchiveDialog::onTypeChanged()
+bool CreateArchiveDialog::needsTar() const
+{
+    return core::takesSingleFile(type()) && (m_inputs.size() != 1 || isFolder(m_inputs.first()));
+}
+
+bool CreateArchiveDialog::takesInputs(ArchiveType type) const
+{
+    return !core::takesSingleFile(type) || core::canTarBefore(type)
+        || (m_inputs.size() == 1 && !isFolder(m_inputs.first()));
+}
+
+bool CreateArchiveDialog::tarBefore() const
+{
+    return core::canTarBefore(type()) && (m_tarWanted || needsTar());
+}
+
+void CreateArchiveDialog::showTarBefore()
+{
+    // As PeaZip, set by itself where the type takes one file only.
+    const QSignalBlocker blocker(m_tarBefore);
+    m_tarBefore->setChecked(tarBefore());
+    m_tarBefore->setEnabled(core::canTarBefore(type()) && !needsTar());
+}
+
+void CreateArchiveDialog::showName()
 {
     // The name follows the type (notes.txt.gz, notes.7z) until edited.
     if (m_name->text().isEmpty() || m_name->text() == m_shownDefault) {
         m_shownDefault = defaultName();
         m_name->setText(m_shownDefault);
     }
-    m_extension->setText(core::archiveExtension(type()));
+    m_extension->setText(core::archiveExtension(options()));
+}
+
+void CreateArchiveDialog::onTypeChanged()
+{
+    showTarBefore();
+    showName();
 
     const QString current = m_method->currentText();
     m_method->clear();
@@ -322,6 +365,7 @@ void CreateArchiveDialog::updateEnabled()
     m_level->setEnabled(t != ArchiveType::Tar && t != ArchiveType::Wim);
     m_method->setEnabled(m_method->count() > 0);
     m_solid->setEnabled(t == ArchiveType::SevenZip);
+    m_longWindow->setEnabled(t == ArchiveType::Zstd);
     const bool encrypt = core::canEncrypt(t);
     // Left enabled with text, so a password the type cannot keep can be
     // cleared.
@@ -340,9 +384,12 @@ void CreateArchiveDialog::updateEnabled()
 
 QString CreateArchiveDialog::archivePath() const
 {
-    const QString name = m_folder->text() + QLatin1Char('/')
-        + core::withoutArchiveExtension(m_name->text(), type()) + core::archiveExtension(type());
-    return core::uniqueArchivePath(QDir::cleanPath(name), options().volumeSize > 0,
+    const core::SevenZipAddOptions chosen = options();
+    QString stem = core::withoutArchiveExtension(m_name->text(), type());
+    if (chosen.tarBefore)
+        stem = core::withoutArchiveExtension(stem, ArchiveType::Tar);
+    const QString name = m_folder->text() + QLatin1Char('/') + stem + core::archiveExtension(chosen);
+    return core::uniqueArchivePath(QDir::cleanPath(name), chosen.volumeSize > 0,
                                    [](const QString &path) { return QFileInfo::exists(path); });
 }
 
@@ -353,6 +400,8 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     options.level = kLevels[qBound(0, m_level->currentIndex(), 5)];
     options.method = m_method->currentText();
     options.solid = m_solid->isChecked();
+    options.tarBefore = tarBefore();
+    options.longWindow = options.type == ArchiveType::Zstd && m_longWindow->isChecked();
     options.encrypt =
         core::canEncrypt(options.type) && !(m_password->text().isEmpty() && m_keyfile->text().isEmpty());
     if (options.encrypt && options.type == ArchiveType::Pea && !m_keyfile->text().isEmpty())
@@ -369,8 +418,8 @@ core::SevenZipAddOptions CreateArchiveDialog::options() const
     }
     options.encryptNames = m_encryptNames->isChecked();
     options.zipAes = m_zipAes->isChecked();
-    // Options > Filters, for what 7-Zip writes.
-    if (core::sevenZipWrites(options.type))
+    // Options > Filters, for what 7-Zip writes (the tar too).
+    if (core::sevenZipWrites(options.type) || options.tarBefore)
         options.filters = m_settings.filters();
     if (!core::writesVolumes(options.type))
         options.volumeSize = 0;
@@ -403,7 +452,7 @@ QString CreateArchiveDialog::problem() const
         return tr("%1 is not a folder.").arg(m_folder->text());
     if (!folder.isWritable())
         return tr("%1 cannot be written to.").arg(m_folder->text());
-    if (core::takesSingleFile(type()) && (m_inputs.size() != 1 || isFolder(m_inputs.first())))
+    if (!takesInputs(type()))
         return tr("The %1 type compresses a single file; choose 7z, zip or tar for several items.")
             .arg(typeName(type()));
     if (!core::canEncrypt(type()) && !m_password->text().isEmpty())
@@ -429,7 +478,7 @@ QString CreateArchiveDialog::problem() const
                       "turn the filters off (Options menu) to add it.")
                 .arg(QDir::toNativeSeparators(*wild));
     }
-    if (type() == ArchiveType::Zpaq) {
+    if (type() == ArchiveType::Zpaq && !tarBefore()) {
         const QStringList repeated = core::zpaqRepeatedInputs(m_inputs);
         if (!repeated.isEmpty())
             return tr("zpaq would store %1 once, under another selected name: leave it out.")
@@ -464,9 +513,29 @@ void CreateArchiveDialog::updateCommand()
 {
     if (!m_command)
         return;
-    const core::CreateCommand command =
-        core::createArchiveCommand(m_program, archivePath(), m_inputs, options());
+    const QString archive = archivePath();
+    if (tarBefore()) {
+        const core::CreateStages stages = core::createArchiveStages(options());
+        const QString tar = core::tarPlaceholder(tarFolder(archive), core::innerTarName(archive, type()));
+        const core::CreateCommand command =
+            core::createArchiveCommand(m_program, archive, {tar}, stages.archiveOptions);
+        m_command->setPlainText(
+            core::commandLine(m_program, core::sevenZipAddArguments(tar, m_inputs, stages.tarOptions))
+            + QLatin1Char('\n') + core::commandLine(command.program, command.arguments));
+        return;
+    }
+    const core::CreateCommand command = core::createArchiveCommand(m_program, archive, m_inputs, options());
     m_command->setPlainText(core::commandLine(command.program, command.arguments));
+}
+
+QStringList CreateArchiveDialog::otherTarFolders()
+{
+    return {QStandardPaths::writableLocation(QStandardPaths::CacheLocation), QDir::tempPath()};
+}
+
+QString CreateArchiveDialog::tarFolder(const QString &archive) const
+{
+    return core::tarBeforeFolder(archive, m_inputs, otherTarFolders());
 }
 
 bool CreateArchiveDialog::saveScript(const QString &path) const
@@ -481,10 +550,22 @@ bool CreateArchiveDialog::saveScript(const QString &path) const
     QStringList guarded{archive};
     if (options().volumeSize > 0)
         guarded << archive + QStringLiteral(".001");
-    const core::CreateCommand command =
-        core::createArchiveCommand(m_program, archive, m_inputs, options());
-    const QByteArray script =
-        core::commandScript(command.program, command.arguments, guarded).toUtf8();
+    QByteArray script;
+    if (tarBefore()) {
+        const core::CreateStages stages = core::createArchiveStages(options());
+        const QString folder = tarFolder(archive);
+        const QString name = core::innerTarName(archive, type());
+        const QString tar = core::tarPlaceholder(folder, name);
+        const core::CreateCommand command =
+            core::createArchiveCommand(m_program, archive, {tar}, stages.archiveOptions);
+        script = core::tarBeforeScript(m_program, core::sevenZipAddArguments(tar, m_inputs, stages.tarOptions),
+                                       command.program, command.arguments, folder, name, guarded)
+                     .toUtf8();
+    } else {
+        const core::CreateCommand command =
+            core::createArchiveCommand(m_program, archive, m_inputs, options());
+        script = core::commandScript(command.program, command.arguments, guarded).toUtf8();
+    }
     // Whole or not at all: never a cut-off script.
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(script) != script.size())
@@ -595,8 +676,9 @@ void CreateArchiveDialog::setOptions(const core::SevenZipAddOptions &options)
 {
     // As at start: 7z when the type cannot take these inputs.
     ArchiveType type = options.type;
-    if (core::takesSingleFile(type) && (m_inputs.size() != 1 || isFolder(m_inputs.first())))
+    if (!takesInputs(type))
         type = ArchiveType::SevenZip;
+    m_tarWanted = options.tarBefore;
     m_type->setCurrentIndex(m_type->findData(int(type)));
     onTypeChanged();
     m_level->setCurrentIndex(int(options.level));
@@ -604,6 +686,7 @@ void CreateArchiveDialog::setOptions(const core::SevenZipAddOptions &options)
     if (method >= 0)
         m_method->setCurrentIndex(method);
     m_solid->setChecked(options.solid);
+    m_longWindow->setChecked(options.longWindow);
     m_encryptNames->setChecked(options.encryptNames);
     m_zipAes->setChecked(options.zipAes);
     if (options.volumeSize <= 0) {

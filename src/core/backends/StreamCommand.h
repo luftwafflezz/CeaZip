@@ -43,7 +43,7 @@ std::optional<StreamTool> streamToolFor(const QString &path);
 QString findStreamTool(StreamTool tool);
 
 QStringList streamCompressArguments(StreamTool tool, const QString &input, const QString &output,
-                                    CompressionLevel level);
+                                    CompressionLevel level, bool longWindow = false);
 QStringList streamExtractArguments(StreamTool tool, const QString &archive, const QString &output);
 QStringList streamTestArguments(StreamTool tool, const QString &archive);
 
@@ -67,6 +67,21 @@ struct CreateCommand
 // or zstd, brotli, zpaq or upx (found on PATH, else by name) for their types.
 CreateCommand createArchiveCommand(const QString &sevenZip, const QString &archive,
                                    const QStringList &inputs, const SevenZipAddOptions &options);
+
+// The two steps of an archive with options.tarBefore: the tar of the
+// inputs, by 7-Zip, then the archive of that tar.
+struct CreateStages
+{
+    SevenZipAddOptions tarOptions;
+    SevenZipAddOptions archiveOptions;
+};
+CreateStages createArchiveStages(const SevenZipAddOptions &options);
+// The name of the tar inside archive ("docs.tar" for "docs.tar.zst").
+QString innerTarName(const QString &archive, ArchiveType type);
+// The folder to keep the tar in meanwhile (in one of its own there): the
+// archive's, or when an input holds that one, which would then be
+// archived too, the first of others none holds.
+QString tarBeforeFolder(const QString &archive, const QStringList &inputs, const QStringList &others);
 
 // The listing of such a file, without running anything: its one item,
 // named after it without the extension (".tzst" gives ".tar").
