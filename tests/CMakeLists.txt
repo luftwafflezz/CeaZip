@@ -102,3 +102,19 @@ add_dependencies(tst_securedelete ceazip-pea)
 target_compile_definitions(tst_menutasks PRIVATE CEAZIP_PEA_DIR="$<TARGET_FILE_DIR:ceazip-pea>")
 add_dependencies(tst_menutasks ceazip-pea)
 target_compile_definitions(tst_desktopfiles PRIVATE CEAZIP_MENUS_DIR="${CEAZIP_MENUS_DIR}")
+
+# The menu plugins, one test for each.
+foreach(_manager thunar nautilus caja)
+    string(TOUPPER "${_manager}" _upper)
+    set(_test tst_menuplugin_${_manager})
+    qt_add_executable(${_test} tst_menuplugin.cpp)
+    target_link_libraries(${_test} PRIVATE Qt6::Test PkgConfig::GLib ceazip_options)
+    target_include_directories(${_test} PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    # QT_NO_KEYWORDS: GLib has a "signals" too.
+    target_compile_definitions(${_test} PRIVATE CEAZIP_FOR_${_upper} QT_NO_KEYWORDS
+                                                CEAZIP_PLUGIN="$<TARGET_FILE:ceazip_${_manager}>")
+    # Its functions, for the plugin.
+    set_target_properties(${_test} PROPERTIES ENABLE_EXPORTS ON)
+    add_dependencies(${_test} ceazip_${_manager})
+    add_test(NAME ${_test} COMMAND ${_test})
+endforeach()

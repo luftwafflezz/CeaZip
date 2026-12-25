@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
-// CeaZip: right-click menu for Thunar, a plugin it loads
+// CeaZip: right-click menu for Thunar, GNOME Files and Caja, a plugin each
+// loads
 // Copyright (C) 2026 _luftwaffle and CeaZip contributors
 //
-// Thunar's custom actions are the user's own file (uca.xml), which no
-// package can add to: a plugin is the way in for everyone. It only starts
-// ceazip (see app/MenuTasks.h), and uses neither Qt nor CeaZip's libraries.
+// Built once for each (see ExtensionApi.h). They have no menu files a
+// package can add to, as the others have (data/file-managers). It only
+// starts ceazip (see app/MenuTasks.h), and uses neither Qt nor CeaZip's
+// libraries.
 
 #include "ArchiveTypes.h"
-
-#include <gtk/gtk.h>
-
-// One of its headers does not say that it is C.
-extern "C" {
-#include <thunarx/thunarx.h>
-}
+#include "ExtensionApi.h"
 
 #include <algorithm>
 #include <iterator>
@@ -23,23 +19,13 @@ extern "C" {
 
 namespace {
 
-struct CeaZipThunarMenu
-{
-    GObject parent;
-};
-
-struct CeaZipThunarMenuClass
-{
-    GObjectClass parent;
-};
-
 using Arguments = std::vector<std::string>;
 
 const char kIcon[] = "io.github.luftwafflezz.CeaZip";
 // The archives of CeaZip's desktop entry, each ending in ';'.
 const std::string kArchiveTypes = ";" CEAZIP_ARCHIVE_TYPES;
 
-void run(ThunarxMenuItem *, gpointer data)
+void run(FmMenuItem *, gpointer data)
 {
     const auto *arguments = static_cast<const Arguments *>(data);
     std::vector<gchar *> argv{const_cast<gchar *>("ceazip")};
@@ -54,24 +40,24 @@ void run(ThunarxMenuItem *, gpointer data)
     }
 }
 
-void append(ThunarxMenu *menu, const char *name, const char *label, const char *icon, Arguments arguments)
+void append(FmMenu *menu, const char *name, const char *label, const char *icon, Arguments arguments)
 {
-    ThunarxMenuItem *item = thunarx_menu_item_new(name, label, "", icon);
+    FmMenuItem *item = CEAZIP_API(menu_item_new)(name, label, "", icon);
     g_signal_connect_data(item, "activate", G_CALLBACK(run), new Arguments(std::move(arguments)),
                           [](gpointer data, GClosure *) { delete static_cast<Arguments *>(data); }, GConnectFlags(0));
-    thunarx_menu_append_item(menu, item);
+    CEAZIP_API(menu_append_item)(menu, item);
     g_object_unref(item);
 }
 
 // The path of a file on the disk; empty for the trash, a network place...
-std::string localPath(ThunarxFileInfo *file)
+std::string localPath(FmFile *file)
 {
-    gchar *scheme = thunarx_file_info_get_uri_scheme(file);
+    gchar *scheme = CEAZIP_API(file_info_get_uri_scheme)(file);
     const bool local = g_strcmp0(scheme, "file") == 0;
     g_free(scheme);
     if (!local)
         return {};
-    GFile *location = thunarx_file_info_get_location(file);
+    GFile *location = CEAZIP_API(file_info_get_location)(file);
     gchar *path = g_file_get_path(location);
     const std::string result = path ? path : "";
     g_free(path);
@@ -79,9 +65,9 @@ std::string localPath(ThunarxFileInfo *file)
     return result;
 }
 
-bool isArchive(ThunarxFileInfo *file)
+bool isArchive(FmFile *file)
 {
-    gchar *type = thunarx_file_info_get_mime_type(file);
+    gchar *type = CEAZIP_API(file_info_get_mime_type)(file);
     const bool found = type && kArchiveTypes.find(';' + std::string(type) + ';') != std::string::npos;
     g_free(type);
     return found;
@@ -95,20 +81,20 @@ Arguments with(const char *option, const Arguments &paths)
 }
 
 // The CeaZip submenu, as a list of one.
-GList *submenu(const char *name, ThunarxMenu *menu)
+GList *submenu(const char *name, FmMenu *menu)
 {
-    ThunarxMenuItem *top = thunarx_menu_item_new(name, "CeaZip", "", kIcon);
-    thunarx_menu_item_set_menu(top, menu);
+    FmMenuItem *top = CEAZIP_API(menu_item_new)(name, "CeaZip", "", kIcon);
+    CEAZIP_SET_SUBMENU(top, menu);
     g_object_unref(menu);
     return g_list_append(nullptr, top);
 }
 
-GList *fileItems(ThunarxMenuProvider *, GtkWidget *, GList *files)
+GList *selectionItems(GList *files)
 {
     Arguments paths;
     bool archives = true;
     for (GList *each = files; each; each = each->next) {
-        auto *file = THUNARX_FILE_INFO(each->data);
+        auto *file = static_cast<FmFile *>(each->data);
         paths.push_back(localPath(file));
         if (paths.back().empty())
             return nullptr;
@@ -116,8 +102,8 @@ GList *fileItems(ThunarxMenuProvider *, GtkWidget *, GList *files)
     }
     if (paths.empty())
         return nullptr;
-    ThunarxMenu *menu = thunarx_menu_new();
-    if (paths.size() == 1 && thunarx_file_info_is_directory(THUNARX_FILE_INFO(files->data)))
+    FmMenu *menu = CEAZIP_API(menu_new)();
+    if (paths.size() == 1 && CEAZIP_API(file_info_is_directory)(static_cast<FmFile *>(files->data)))
         append(menu, "CeaZip::open", "Open in CeaZip", kIcon, paths);
     if (archives) {
         append(menu, "CeaZip::extract", "Extract Here", "archive-extract", with("--extract", paths));
@@ -128,53 +114,52 @@ GList *fileItems(ThunarxMenuProvider *, GtkWidget *, GList *files)
     return submenu("CeaZip::selection", menu);
 }
 
-GList *folderItems(ThunarxMenuProvider *, GtkWidget *, ThunarxFileInfo *folder)
+GList *folderItems(FmFile *folder)
 {
     const std::string path = localPath(folder);
     if (path.empty())
         return nullptr;
-    ThunarxMenu *menu = thunarx_menu_new();
+    FmMenu *menu = CEAZIP_API(menu_new)();
     append(menu, "CeaZip::open-here", "Open in CeaZip", kIcon, {path});
     return submenu("CeaZip::folder", menu);
+}
+
+void addMenus(gpointer interface, gpointer)
+{
+    auto *provider = static_cast<FmMenuProviderInterface *>(interface);
+#if defined(CEAZIP_FOR_NAUTILUS)
+    provider->selectionItems = [](FmMenuProvider *, GList *files) { return selectionItems(files); };
+    provider->folderItems = [](FmMenuProvider *, FmFile *folder) { return folderItems(folder); };
+#else
+    provider->selectionItems = [](FmMenuProvider *, FmWindow *, GList *files) { return selectionItems(files); };
+    provider->folderItems = [](FmMenuProvider *, FmWindow *, FmFile *folder) { return folderItems(folder); };
+#endif
 }
 
 GType menuType = 0;
 
 } // namespace
 
-// What Thunar calls, by name.
-extern "C" {
-
-G_MODULE_EXPORT void thunar_extension_initialize(ThunarxProviderPlugin *plugin);
-G_MODULE_EXPORT void thunar_extension_shutdown();
-G_MODULE_EXPORT void thunar_extension_list_types(const GType **types, gint *count);
-
-void thunar_extension_initialize(ThunarxProviderPlugin *plugin)
+void CEAZIP_ENTRY(initialize)(FmModule *module)
 {
-    if (const gchar *mismatch = thunarx_check_version(THUNARX_MAJOR_VERSION, THUNARX_MINOR_VERSION, 0)) {
-        g_warning("CeaZip's menu does not fit this Thunar: %s", mismatch);
-        return;
-    }
-    // Its types stay registered.
-    thunarx_provider_plugin_set_resident(plugin, TRUE);
-    const GTypeInfo info = {sizeof(CeaZipThunarMenuClass), nullptr, nullptr, nullptr, nullptr, nullptr,
-                            sizeof(CeaZipThunarMenu),      0,       nullptr, nullptr};
-    menuType = thunarx_provider_plugin_register_type(plugin, G_TYPE_OBJECT, "CeaZipThunarMenu", &info, GTypeFlags(0));
-    const GInterfaceInfo provider = {[](gpointer iface, gpointer) {
-                                         auto *menus = static_cast<ThunarxMenuProviderIface *>(iface);
-                                         menus->get_file_menu_items = fileItems;
-                                         menus->get_folder_menu_items = folderItems;
-                                     },
-                                     nullptr, nullptr};
-    thunarx_provider_plugin_add_interface(plugin, menuType, THUNARX_TYPE_MENU_PROVIDER, &provider);
+    const GTypeInfo info = {sizeof(GObjectClass), nullptr, nullptr, nullptr, nullptr, nullptr,
+                            sizeof(GObject),      0,       nullptr, nullptr};
+    const GInterfaceInfo provider = {addMenus, nullptr, nullptr};
+#if defined(CEAZIP_FOR_THUNAR)
+    // Its type stays registered.
+    thunarx_provider_plugin_set_resident(module, TRUE);
+    menuType = thunarx_provider_plugin_register_type(module, G_TYPE_OBJECT, CEAZIP_MENU_TYPE, &info, GTypeFlags(0));
+    thunarx_provider_plugin_add_interface(module, menuType, CEAZIP_API(menu_provider_get_type)(), &provider);
+#else
+    menuType = g_type_module_register_type(module, G_TYPE_OBJECT, CEAZIP_MENU_TYPE, &info, GTypeFlags(0));
+    g_type_module_add_interface(module, menuType, CEAZIP_API(menu_provider_get_type)(), &provider);
+#endif
 }
 
-void thunar_extension_shutdown() {}
+void CEAZIP_ENTRY(shutdown)() {}
 
-void thunar_extension_list_types(const GType **types, gint *count)
+void CEAZIP_ENTRY(list_types)(const GType **types, int *count)
 {
     *types = &menuType;
     *count = menuType ? 1 : 0;
 }
-
-} // extern "C"

@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(CeaZip
-    VERSION 0.2.0
+    VERSION 0.2.1
     DESCRIPTION "Archive manager for Linux, a C++/Qt 6 translation of PeaZip"
     HOMEPAGE_URL "https://github.com/luftwafflezz/CeaZip"
     LANGUAGES CXX)
@@ -18,7 +18,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(CEAZIP_BUILD_TESTS "Build the Qt Test unit tests" ON)
 option(CEAZIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
-option(CEAZIP_THUNAR_PLUGIN "Build Thunar's right-click menu when thunarx-3 is found" ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 # PEA: zlib for its compression, Botan 3 for its hashes (and, later, its
