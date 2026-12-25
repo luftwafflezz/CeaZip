@@ -5,6 +5,7 @@
 
 #include "AppIcon.h"
 #include "MainWindow.h"
+#include "MenuTasks.h"
 #include "PeaZipTranslator.h"
 #include "Startup.h"
 #include "TextSafety.h"
@@ -38,8 +39,24 @@ int main(int argc, char *argv[])
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("path"),
                                  QCoreApplication::translate("main", "Folder or archive to open."),
-                                 QStringLiteral("[path]"));
+                                 QStringLiteral("[path...]"));
+    // What the file managers' menus run (data/file-managers).
+    const QCommandLineOption extractOption(
+        QStringLiteral("extract"),
+        QCoreApplication::translate("main", "Extract the archives given, each into a new folder beside it."));
+    const QCommandLineOption trashOption(
+        QStringLiteral("extract-and-trash"),
+        QCoreApplication::translate("main", "The same, then move each archive extracted without a problem to the trash."));
+    const QCommandLineOption addOption(
+        QStringLiteral("add"), QCoreApplication::translate("main", "Add the files and folders given to a new archive."));
+    parser.addOptions({extractOption, trashOption, addOption});
     parser.process(app);
+    const int tasksAsked = int(parser.isSet(extractOption)) + int(parser.isSet(trashOption)) + int(parser.isSet(addOption));
+    if (tasksAsked > 1 || (tasksAsked == 1 && parser.positionalArguments().isEmpty())) {
+        qCritical("%s", qPrintable(QCoreApplication::translate(
+                            "main", "Give one of --extract, --extract-and-trash and --add, and the files it is for.")));
+        return 2;
+    }
 
     ceazip::core::Settings settings;
     const bool imported =
@@ -59,6 +76,20 @@ int main(int argc, char *argv[])
         ceazip::app::translatorFor(settings.languageFile(), ceazip::core::languageFolders());
     if (translator)
         QCoreApplication::installTranslator(translator.get());
+
+    if (tasksAsked == 1) {
+        // The window stays hidden: only its dialogs show, and closing one
+        // does not end CeaZip while there is more to do.
+        QApplication::setQuitOnLastWindowClosed(false);
+        ceazip::app::MainWindow window(settings, nullptr, ceazip::app::MainWindow::Purpose::MenuTask);
+        ceazip::app::MenuTasks tasks(window, settings);
+        QObject::connect(&tasks, &ceazip::app::MenuTasks::finished, &app, &QCoreApplication::quit);
+        if (parser.isSet(addOption))
+            tasks.add(parser.positionalArguments());
+        else
+            tasks.extract(parser.positionalArguments(), parser.isSet(trashOption));
+        return QApplication::exec();
+    }
 
     ceazip::app::MainWindow window(settings);
     QString startMessage;

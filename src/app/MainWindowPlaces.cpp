@@ -254,7 +254,7 @@ void MainWindow::fillBookmarksMenu()
 
 void MainWindow::recordHistory()
 {
-    if (!m_settings.saveHistory())
+    if (!m_settings.saveHistory() || m_purpose == Purpose::MenuTask)
         return;
     const core::Location here = location();
     if (here.isInArchive()) {

@@ -35,6 +35,15 @@
     <binary>ceazip</binary>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-25">
+      <description>
+        <ul>
+          <li>Right-click menus for Dolphin, Thunar, GNOME Files, Nemo, Caja and PCManFM: open a folder in CeaZip, add to an archive, extract, and extract and move the archive to the trash</li>
+          <li>TAR before, and a long window for Zstandard, when creating archives</li>
+          <li>Files are no longer misplaced when the home folder has no trash yet</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-11"/>
   </releases>
 </component>

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Nemo Action]
+Name=Open in CeaZip
+Comment=Browse this folder in CeaZip
+Exec=ceazip %P
+Icon-Name=io.github.luftwafflezz.CeaZip
+Selection=none
+Extensions=any;
+UriScheme=file
+Dependencies=ceazip;

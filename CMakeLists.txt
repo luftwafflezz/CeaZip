@@ -6,7 +6,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(CeaZip
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Archive manager for Linux, a C++/Qt 6 translation of PeaZip"
     HOMEPAGE_URL "https://github.com/luftwafflezz/CeaZip"
     LANGUAGES CXX)
@@ -18,6 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(CEAZIP_BUILD_TESTS "Build the Qt Test unit tests" ON)
 option(CEAZIP_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(CEAZIP_THUNAR_PLUGIN "Build Thunar's right-click menu when thunarx-3 is found" ON)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 # PEA: zlib for its compression, Botan 3 for its hashes (and, later, its
@@ -43,6 +44,7 @@ install(FILES data/io.github.luftwafflezz.CeaZip.desktop DESTINATION ${CMAKE_INS
 install(FILES data/io.github.luftwafflezz.CeaZip.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(FILES data/ceazip-mime.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages RENAME ceazip.xml)
 install(DIRECTORY data/icons/hicolor DESTINATION ${CMAKE_INSTALL_DATADIR}/icons)
+include(cmake/CeaZipFileManagers.cmake)
 
 if(CEAZIP_BUILD_TESTS)
     enable_testing()

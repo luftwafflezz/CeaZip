@@ -27,7 +27,7 @@ add_library(ceazip_pea STATIC
 )
 add_library(CeaZip::Pea ALIAS ceazip_pea)
 target_include_directories(ceazip_pea PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(ceazip_pea PUBLIC Qt6::Core PRIVATE ZLIB::ZLIB PkgConfig::Botan ceazip_options)
+target_link_libraries(ceazip_pea PUBLIC Qt6::Core PRIVATE CeaZip::Core ZLIB::ZLIB PkgConfig::Botan ceazip_options)
 
 # ceazip-pea, run by CeaZip for tasks on PEA archives. Built beside ceazip,
 # where CeaZip looks for it first.

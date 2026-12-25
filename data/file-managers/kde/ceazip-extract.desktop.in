@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Desktop Entry]
+Type=Service
+MimeType=@CEAZIP_ARCHIVE_TYPES@
+X-KDE-Protocols=file
+X-KDE-Submenu=CeaZip
+Icon=io.github.luftwafflezz.CeaZip
+Actions=extract;extractAndTrash;
+
+[Desktop Action extract]
+Name=Extract Here
+Icon=archive-extract
+Exec=ceazip --extract %F
+
+[Desktop Action extractAndTrash]
+Name=Extract Here and Move Archive to Trash
+Icon=archive-extract
+Exec=ceazip --extract-and-trash %F

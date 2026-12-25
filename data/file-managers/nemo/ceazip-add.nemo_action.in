@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Nemo Action]
+Name=Add to Archive with CeaZip…
+Comment=Create an archive of the selected files and folders
+Exec=ceazip --add %F
+Icon-Name=archive-insert
+Selection=notnone
+Extensions=any;
+UriScheme=file
+Dependencies=ceazip;

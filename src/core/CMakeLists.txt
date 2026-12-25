@@ -22,6 +22,10 @@ add_library(ceazip_core STATIC
     Location.cpp
     NavigationHistory.h
     NavigationHistory.cpp
+    ArchiveVolumes.h
+    ArchiveVolumes.cpp
+    Trash.h
+    Trash.cpp
     ArchiveTree.h
     ArchiveTree.cpp
     CommandScript.h

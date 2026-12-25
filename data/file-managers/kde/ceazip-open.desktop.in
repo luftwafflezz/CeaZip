@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Desktop Entry]
+Type=Service
+MimeType=inode/directory;
+X-KDE-RequiredNumberOfUrls=1
+X-KDE-Protocols=file
+X-KDE-Submenu=CeaZip
+Icon=io.github.luftwafflezz.CeaZip
+Actions=open;
+
+[Desktop Action open]
+Name=Open in CeaZip
+Icon=io.github.luftwafflezz.CeaZip
+Exec=ceazip %f

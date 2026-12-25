@@ -70,8 +70,13 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
+    // MenuTask: never shown, it runs one task a file manager's menu asked
+    // for (see MenuTasks). It records no history, and leaves the folders of
+    // a crashed CeaZip to a window the user can see.
+    enum class Purpose { Browser, MenuTask };
+
     // settings must outlive the window.
-    explicit MainWindow(core::Settings &settings, QWidget *parent = nullptr);
+    explicit MainWindow(core::Settings &settings, QWidget *parent = nullptr, Purpose purpose = Purpose::Browser);
     ~MainWindow() override;
 
     // Goes into the archive at path (see navigate()).
@@ -85,6 +90,19 @@ public:
     // selectedOnly, only the selected items are extracted, keeping their
     // paths inside the archive. Runs in a task window.
     void extractArchive(const QString &parentFolder, bool selectedOnly);
+
+    // Called once a task is over and its dialogs are closed, with whether
+    // all of it was done, without a warning.
+    using TaskEnd = std::function<void(bool done)>;
+
+    // extractArchive() of the whole archive, always into a folder made for
+    // it: nothing there already is skipped, replaced or merged with. Its
+    // dialogs close by themselves once done.
+    void extractArchiveBeside(const QString &parentFolder, const TaskEnd &end);
+
+    // The Add to archive dialog for inputs (absolute paths), then the task,
+    // whose dialogs close by themselves once done.
+    void createArchiveOf(const QStringList &inputs, const TaskEnd &end);
 
     // The archive shown, or an empty string.
     QString archivePath() const;
@@ -108,6 +126,10 @@ public:
     static inline std::function<void(const std::atomic<bool> &)> lookAlikesHookForTests;
 
 signals:
+    // The archive openArchive() was given is shown, or could not be (the
+    // user told why, and that message closed).
+    void archiveOpened();
+    void archiveNotOpened();
     // CeaZip should start again with arguments (the place shown) and this
     // window close: a new language is read at start, as in PeaZip.
     void restartRequested(const QStringList &arguments);
@@ -137,6 +159,22 @@ private:
         // Set to stop a listing read in another thread (PEA).
         std::shared_ptr<std::atomic<bool>> stop;
     };
+
+    // A task run for another part of CeaZip, held by each of its steps: the
+    // last one gone, it is over.
+    struct Ticket
+    {
+        explicit Ticket(TaskEnd whenOver)
+            : end(std::move(whenOver))
+        {
+        }
+        ~Ticket() { end(done); }
+        Q_DISABLE_COPY_MOVE(Ticket)
+
+        TaskEnd end;
+        bool done = false;
+    };
+    using TicketPtr = std::shared_ptr<Ticket>; // Null for the window's own tasks.
 
     // The archive whose listing ArchiveModel holds, and how the file was
     // when it was listed.
@@ -248,12 +286,18 @@ private:
     launcher::TaskRunner *runTask(const QString &title, const QStringList &arguments,
                                   const QString &outputFolder, const QByteArray &input,
                                   const QString &program = QString(), bool sevenZipStyle = false);
-    void extractStream(core::StreamTool tool, const QString &archive, const QString &folder);
-    void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected);
-    void extractAce(const QString &archive, const QString &folder, bool selectedOnly);
+    void extract(const QString &parentFolder, bool selectedOnly, const TicketPtr &ticket);
+    // The runner's dialog closes by itself once done, for a ticket's task.
+    static void closeWhenDone(launcher::TaskRunner *runner, const TicketPtr &ticket);
+    void extractStream(core::StreamTool tool, const QString &archive, const QString &folder,
+                       const TicketPtr &ticket);
+    void extractZpaq(const QString &archive, const QString &folder, const QStringList &selected,
+                     const TicketPtr &ticket);
+    void extractAce(const QString &archive, const QString &folder, bool selectedOnly, const TicketPtr &ticket);
     // ceazip-pea: beside CeaZip, else on PATH; empty after telling the user.
     QString peaProgram();
-    void extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly);
+    void extractPea(const QString &archive, const QString &parentFolder, bool selectedOnly,
+                    const TicketPtr &ticket);
     // Extracts one file of the archive shown to a temporary folder, then
     // opens it: browsed if CeaZip can browse it, else with its application.
     void openArchivedFile(const core::ArchiveEntry &entry);
@@ -272,7 +316,7 @@ private:
     // the files are. fresh: folder was not there before (madeHere, or for
     // a selection): what is in it is the extraction's.
     void afterExtraction(const QString &folder, bool madeHere, bool fresh, const QString &tar,
-                         launcher::TaskRunner *runner);
+                         launcher::TaskRunner *runner, const TicketPtr &ticket);
     // Files under path, extracted there by CeaZip, recorded as opened
     // files are when path is in their folder: not offered on closing.
     void recordOwnExtraction(const QString &path);
@@ -284,24 +328,25 @@ private:
     void extractThroughStaging(const QString &archive, const QString &folder,
                                const QString &program,
                                const std::function<QStringList(const QString &staging)> &arguments,
-                               bool sevenZipStyle = false);
+                               bool sevenZipStyle, const TicketPtr &ticket);
     // Warn and return true when there are names leading out of the folder.
     bool refuseUnsafeNames(const QString &archive, const QStringList &unsafe);
     // Warn and return true when the shown ACE archive is encrypted.
     bool refuseEncryptedAce(const QString &archive);
     void createArchive();
     // The Add to archive dialog for inputs (absolute paths), then the task.
-    void createArchiveFrom(const QStringList &inputs);
+    void createArchiveFrom(const QStringList &inputs, const TicketPtr &ticket = nullptr);
     // The program writing type, warning when it is not installed (then
     // empty).
     QString creatorProgram(core::ArchiveType type);
     // Runs the task creating archive from inputs. tarFolder, when given,
     // holds the one input, a tar made for it, and goes once done.
     void startCreating(const QString &archive, const QStringList &inputs, const core::SevenZipAddOptions &options,
-                       const core::Secret &secret, const std::shared_ptr<QTemporaryDir> &tarFolder);
+                       const core::Secret &secret, const std::shared_ptr<QTemporaryDir> &tarFolder,
+                       const TicketPtr &ticket);
     // The same with a tar of the inputs made first.
     void startTarBefore(const QString &archive, const QStringList &inputs, const core::SevenZipAddOptions &options,
-                        const core::Secret &secret);
+                        const core::Secret &secret, const TicketPtr &ticket);
     // The one file selected in a folder on disk; empty otherwise.
     QString selectedDiskFile() const;
     void splitFile();
@@ -348,6 +393,7 @@ private:
     bool browsePackages() const;
 
     core::Settings &m_settings;
+    const Purpose m_purpose;
     QFileSystemModel *m_diskModel = nullptr;
     ArchiveModel *m_model = nullptr;
     FoldersFirstProxy *m_proxy = nullptr;

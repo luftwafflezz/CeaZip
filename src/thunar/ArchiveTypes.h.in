@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+//
+// CeaZip: the archives of its desktop entry, made by CMake
+// Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+#pragma once
+
+#define CEAZIP_ARCHIVE_TYPES "@CEAZIP_ARCHIVE_TYPES@"
