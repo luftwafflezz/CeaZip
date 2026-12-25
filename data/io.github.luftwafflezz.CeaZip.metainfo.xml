@@ -35,11 +35,6 @@
     <binary>ceazip</binary>
   </provides>
   <releases>
-    <release version="0.2.1" date="2026-12-25">
-      <description>
-        <p>The right-click menus need no file manager to build CeaZip, and no Python bindings in GNOME Files and Caja.</p>
-      </description>
-    </release>
     <release version="0.2.0" date="2026-12-25">
       <description>
         <ul>

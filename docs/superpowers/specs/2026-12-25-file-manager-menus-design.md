@@ -28,9 +28,7 @@ once done, and stay when something went wrong.
 Which archives they offer to extract comes from the desktop entry's
 `MimeType`, through CMake.
 
-No file manager is needed to build or install CeaZip (changed in 0.2.1:
-0.2.0 needed Thunar to build, and Python bindings for GNOME Files and
-Caja). The plugins declare the few functions they use themselves
+No file manager is needed to build or install CeaZip. The plugins declare the few functions they use themselves
 (`src/file-managers/ExtensionApi.h`); the file manager loading one has
 them. Another major version of those libraries would look in another
 folder, so a plugin is never loaded by one it does not fit.
@@ -48,7 +46,7 @@ deleted when the trash does not take it.
 - Thunar's custom actions (`uca.xml`) are the user's own file: a package
   cannot add to it, and CeaZip should not edit it. `thunar-archive-plugin`
   has no *extract and trash*, nor folders.
-- Python extensions for GNOME Files and Caja, as in 0.2.0: they do nothing
+- Python extensions for GNOME Files and Caja, tried first: they do nothing
   until the user installs `nautilus-python` or `python-caja`.
 
 ## Left out
