@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Nemo Action]
+Name=Extract Here with CeaZip
+Comment=Extract each selected archive into a new folder beside it
+Exec=ceazip --extract %F
+Icon-Name=archive-extract
+Selection=notnone
+Mimetypes=@CEAZIP_ARCHIVE_TYPES@
+UriScheme=file
+Dependencies=ceazip;

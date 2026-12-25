@@ -8,6 +8,8 @@ add_library(ceazip_app STATIC
     MainWindow.h
     MainWindow.cpp
     MainWindowPlaces.cpp
+    MenuTasks.h
+    MenuTasks.cpp
     CreateArchiveDialog.h
     CreateArchiveDialog.cpp
     SecureDeleteDialog.h

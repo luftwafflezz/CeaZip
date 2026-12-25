@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Desktop Entry]
+Type=Action
+Name=Extract Here with CeaZip
+Tooltip=Extract each selected archive into a new folder beside it
+Icon=archive-extract
+Profiles=main;
+
+[X-Action-Profile main]
+MimeTypes=@CEAZIP_ARCHIVE_TYPES@
+Schemes=file;
+SelectionCount=>0
+Exec=ceazip --extract %F

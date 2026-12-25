@@ -114,6 +114,35 @@ private slots:
             QVERIFY2(!type.contains(QStringLiteral("lz4")) && !type.contains(QStringLiteral("lzip")), qPrintable(type));
     }
 
+    // The file managers' menus: filled in by CMake, for the archives the
+    // desktop entry lists.
+    void menus()
+    {
+        QFile entry(dataFile(QStringLiteral(".desktop")));
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        QString types = QString::fromUtf8(entry.readAll());
+        types = types.mid(types.indexOf(QStringLiteral("\nMimeType=")) + 10).section(QLatin1Char('\n'), 0, 0);
+        const QDir menus(QStringLiteral(CEAZIP_MENUS_DIR));
+        const QStringList files = {
+            QStringLiteral("kde/ceazip-open.desktop"),      QStringLiteral("kde/ceazip-add.desktop"),
+            QStringLiteral("kde/ceazip-extract.desktop"),   QStringLiteral("nemo/ceazip-open.nemo_action"),
+            QStringLiteral("nemo/ceazip-open-here.nemo_action"), QStringLiteral("nemo/ceazip-add.nemo_action"),
+            QStringLiteral("nemo/ceazip-extract.nemo_action"),
+            QStringLiteral("nemo/ceazip-trash-extracted.nemo_action"),
+            QStringLiteral("libfm/ceazip-open.desktop"),    QStringLiteral("libfm/ceazip-add.desktop"),
+            QStringLiteral("libfm/ceazip-extract.desktop"), QStringLiteral("libfm/ceazip-trash-extracted.desktop"),
+            QStringLiteral("nautilus/ceazip-nautilus.py"),  QStringLiteral("caja/ceazip-caja.py")};
+        for (const QString &name : files) {
+            QFile file(menus.filePath(name));
+            QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+            const QString text = QString::fromUtf8(file.readAll());
+            QVERIFY2(!text.contains(QStringLiteral("@CEAZIP")), qPrintable(name));
+            QVERIFY2(text.contains(QStringLiteral("ceazip")), qPrintable(name));
+            if (name.contains(QStringLiteral("extract")) || name.endsWith(QStringLiteral(".py")))
+                QVERIFY2(text.contains(types), qPrintable(name));
+        }
+    }
+
     // The metainfo's release is CMake's version.
     void metainfoVersion()
     {

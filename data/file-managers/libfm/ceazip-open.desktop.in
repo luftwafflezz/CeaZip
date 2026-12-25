@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Desktop Entry]
+Type=Action
+Name=Open in CeaZip
+Tooltip=Browse this folder in CeaZip
+Icon=io.github.luftwafflezz.CeaZip
+Profiles=main;
+TargetLocation=true
+
+[X-Action-Profile main]
+MimeTypes=inode/directory;
+Schemes=file;
+SelectionCount==1
+Exec=ceazip %f

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+#
+# CeaZip: right-click menu for @CEAZIP_FILE_MANAGER@ (through its Python bindings)
+# Copyright (C) 2026 _luftwaffle and CeaZip contributors
+
+from gi.repository import Gio, GObject, @CEAZIP_FILE_MANAGER@ as FileManager
+
+ICON = "io.github.luftwafflezz.CeaZip"
+# The archives of CeaZip's desktop entry.
+ARCHIVE_TYPES = frozenset(filter(None, "@CEAZIP_ARCHIVE_TYPES@".split(";")))
+
+
+def run(_item, arguments):
+    try:
+        Gio.Subprocess.new(["ceazip", *arguments], Gio.SubprocessFlags.NONE)
+    except Exception as error:  # Never takes the file manager down.
+        print("CeaZip could not be started:", error)
+
+
+class CeaZipMenu@CEAZIP_FILE_MANAGER@(GObject.GObject, FileManager.MenuProvider):
+    def _menu(self, place, choices):
+        top = FileManager.MenuItem(name=f"CeaZip::{place}", label="CeaZip", tip="", icon=ICON)
+        menu = FileManager.Menu()
+        top.set_submenu(menu)
+        for name, label, arguments in choices:
+            item = FileManager.MenuItem(name=f"CeaZip::{place}::{name}", label=label, tip="", icon="")
+            item.connect("activate", run, arguments)
+            menu.append_item(item)
+        return [top]
+
+    # The last argument is the selection: some versions pass a window first.
+    def get_file_items(self, *arguments):
+        files = arguments[-1]
+        paths = [file.get_location().get_path() for file in files]
+        if not paths or None in paths or any(file.get_uri_scheme() != "file" for file in files):
+            return []
+        choices = []
+        if len(files) == 1 and files[0].is_directory():
+            choices.append(("open", "Open in CeaZip", paths))
+        if all(file.get_mime_type() in ARCHIVE_TYPES for file in files):
+            choices.append(("extract", "Extract Here", ["--extract", *paths]))
+            choices.append(("extract-and-trash", "Extract Here and Move Archive to Trash",
+                            ["--extract-and-trash", *paths]))
+        choices.append(("add", "Add to Archive…", ["--add", *paths]))
+        return self._menu("Selection", choices)
+
+    def get_background_items(self, *arguments):
+        folder = arguments[-1]
+        path = folder.get_location().get_path()
+        if path is None or folder.get_uri_scheme() != "file":
+            return []
+        return self._menu("Folder", [("open", "Open in CeaZip", [path])])

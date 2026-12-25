@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+[Desktop Entry]
+Type=Action
+Name=Extract Here with CeaZip and Trash Archive
+Tooltip=Extract each selected archive, then move it to the trash
+Icon=archive-extract
+Profiles=main;
+
+[X-Action-Profile main]
+MimeTypes=@CEAZIP_ARCHIVE_TYPES@
+Schemes=file;
+SelectionCount=>0
+Exec=ceazip --extract-and-trash %F

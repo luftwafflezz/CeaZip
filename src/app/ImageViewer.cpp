@@ -19,6 +19,8 @@
 
 #include "app/ImageViewer.h"
 
+#include "core/Trash.h"
+
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QFileInfo>
@@ -234,7 +236,7 @@ void ImageViewer::trashCurrent()
                               tr("Move %1 to the trash?").arg(QFileInfo(path).fileName()))
         != QMessageBox::Yes)
         return;
-    if (!QFile::moveToTrash(path)) {
+    if (!core::moveToTrash(path)) {
         QMessageBox::warning(this, tr("Move to the trash"),
                              tr("%1 could not be moved to the trash.").arg(QFileInfo(path).fileName()));
         return;

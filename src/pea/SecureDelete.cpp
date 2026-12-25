@@ -19,6 +19,8 @@
 
 #include "pea/SecureDelete.h"
 
+#include "core/Trash.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -499,9 +501,9 @@ WipeResult wipe(const QStringList &paths, WipeLevel level, const RawProgress &pr
                 return result;
             }
             const bool folder = QFileInfo(path).isDir() && !QFileInfo(path).isSymLink();
-            QFile file(path);
-            if (!file.moveToTrash())
-                result.failed << tr("%1: cannot be moved to the trash: %2").arg(path, file.errorString());
+            QString error;
+            if (!core::moveToTrash(path, &error))
+                result.failed << tr("%1: cannot be moved to the trash: %2").arg(path, error);
             else if (folder)
                 ++result.folders;
             else
