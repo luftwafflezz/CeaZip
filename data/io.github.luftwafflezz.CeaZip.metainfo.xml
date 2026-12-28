@@ -35,6 +35,13 @@
     <binary>ceazip</binary>
   </provides>
   <releases>
+    <release version="0.2.1" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Updated Arabic, Korean, Russian and Simplified Chinese translations from PeaZip</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-25">
       <description>
         <ul>
