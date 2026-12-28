@@ -1,14 +1,14 @@
 # Translations
 
 These language files are PeaZip's, by its volunteer translators, copied
-from [PeaZip](https://github.com/peazip/PeaZip) revision `a0fcc32`
+from [PeaZip](https://github.com/peazip/PeaZip) revision `f666346`
 (`res/share/lang/`) by `tools/peazip/import_translations.py`. They are
 maintained in [PeaZip-Translations](https://github.com/peazip/PeaZip-Translations).
 Each file's header names its translators; keep it.
 
 | File | Language | Translated by |
 |---|---|---|
-| `ar.txt` | Arabic - عربي | Translated by: MFM Dawdeh; Last rev. by:فتحي الداودية |
+| `ar.txt` | Arabic - عربي | Translated by: MFM Dawdeh; Last rev. by: Jalal Al Rashdi - jssrom |
 | `az.txt` | Azerbaijani | Translated by: khanhkhanhlele |
 | `bg.txt` | Български / Bulgarian | Превод: Любомир Симеонов; Корекция: Живко Жеков |
 | `by-cr.txt` | Belarusian-Cyrillic | Translated by: MiHLitvin (mih@mail-me.com, 18PzsMtLSzDqBhvwP7x32KRyS5ydt7xwnv) |
@@ -38,7 +38,7 @@ Each file's header names its translators; keep it.
 | `it.txt` | Italian - Italiano | Tradotto da: Giorgio Tani |
 | `ja.txt` | Japanese - 日本語 | Translated by: taka; Last rev. by: Umoxfo |
 | `kab.txt` | Kabyle / Taqbaylit | Translated by: Agurzil |
-| `ko.txt` | Korean - 한국어 | 번역자: Sleepy, EhangB; 최근 교정: 20261017 by EhangB |
+| `ko.txt` | Korean - 한국어 | 번역자: Sleepy, EhangB; 최근 교정: 20261214 by EhangB |
 | `lv.txt` | Latviski | Translated by: Viesturs Eihentals |
 | `nl.txt` | Dutch - Nederlands | Translated by: Koos van Riemsdijk - Stephan Paternotte |
 | `no.txt` | Norwegian - Norsk | Oversatt av: Rune C. Akselsen, Arne Hanssen og Imre Eilertsen |
@@ -46,7 +46,7 @@ Each file's header names its translators; keep it.
 | `pt-br.txt` | Portuguese (Brazil) - Português (Brasil) | Translated by: Giorgio Tani |
 | `pt-pt.txt` | Portuguese (Portugal) - Português | Tradução: Hugo Carvalho, José Carlos, Sérgio Marques |
 | `ro.txt` | Romanian - Română | Translated by: Vik Thor |
-| `ru.txt` | Русский | Перевод: Rytikov Slava, Dmitry Tsvetkov, xoxmodav, ViktorOn, Aleksandr (Git- @Vertuhai) |
+| `ru.txt` | Русский | Перевод: Rytikov Slava, Dmitry Tsvetkov, xoxmodav, ViktorOn, Aleksandr (Git- @Vertuhai), ashed |
 | `si.txt` | Sinhala - සිංහල | පරිවර්තනය: හර්ෂිනී හේවාවිතාරණ; Last rev. by: (please update the translation) |
 | `sk.txt` | Slovak | Translated by: Marek Hakl |
 | `sl.txt` | Slovenski jezik | Prevod         : Jadran Rudec, jrudec@gmail.com |
