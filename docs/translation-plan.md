@@ -9,7 +9,7 @@ without checking their licenses first.
 ## Source revision
 
 Surveyed revision: `peazip/PeaZip` commit
-`a0fcc32813a0b9ec4ac513eeeee4e324c177016a` (2026-12-07), PeaZip 11.x.
+`f66634611dc81739ab3d066622f120c2c58ba110` (2026-12-23), PeaZip 11.x.
 Record the revision you translate from in each file header (see
 [file-header.md](file-header.md)), and update this line if we move to a
 newer upstream release.
